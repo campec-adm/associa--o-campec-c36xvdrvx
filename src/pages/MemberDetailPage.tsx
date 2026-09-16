@@ -1,0 +1,557 @@
+import React, { useState, useEffect, useCallback } from 'react'
+import { useParams, useNavigate } from 'react-router-dom'
+import {
+  ArrowLeft,
+  User,
+  MapPin,
+  Landmark,
+  CreditCard,
+  Gift,
+  History,
+  Edit2,
+  Calendar,
+  Phone,
+  Mail,
+  ShieldCheck,
+  CheckCircle,
+  Clock,
+  AlertCircle,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useToast } from '@/hooks/use-toast'
+import { getMemberById, getMemberAuditLogs } from '@/services/members'
+import { getMemberPayments } from '@/services/payments'
+import { getMemberBenefits } from '@/services/benefits'
+import { getMemberAppointments } from '@/services/services'
+import { Member, Payment, MemberBenefit, MemberAuditLog, Appointment } from '@/types/association'
+import { MemberModal } from '@/components/MemberModal'
+
+export default function MemberDetailPage() {
+  const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
+  const { toast } = useToast()
+
+  const [member, setMember] = useState<Member | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [editModalOpen, setEditModalOpen] = useState(false)
+
+  // Sub-dados
+  const [payments, setPayments] = useState<Payment[]>([])
+  const [benefits, setBenefits] = useState<MemberBenefit[]>([])
+  const [appointments, setAppointments] = useState<Appointment[]>([])
+  const [auditLogs, setAuditLogs] = useState<MemberAuditLog[]>([])
+
+  const fetchAllDetails = useCallback(async () => {
+    if (!id) return
+    try {
+      setLoading(true)
+      const m = await getMemberById(id)
+      setMember(m)
+
+      // Busca dados relacionados em paralelo
+      const [pRes, bRes, aRes, logRes] = await Promise.all([
+        getMemberPayments(id).catch(() => []),
+        getMemberBenefits(id).catch(() => []),
+        getMemberAppointments(id).catch(() => []),
+        getMemberAuditLogs(id).catch(() => ({ items: [] })),
+      ])
+
+      setPayments(pRes)
+      setBenefits(bRes)
+      setAppointments(aRes)
+      setAuditLogs(logRes.items || [])
+    } catch (err: unknown) {
+      console.error(err)
+      toast({
+        title: 'Erro ao carregar detalhes',
+        description: 'Associado não encontrado ou falha de conexão.',
+        variant: 'destructive',
+      })
+      navigate('/associados')
+    } finally {
+      setLoading(false)
+    }
+  }, [id, navigate, toast])
+
+  useEffect(() => {
+    fetchAllDetails()
+  }, [fetchAllDetails])
+
+  if (loading || !member) {
+    return (
+      <div className="flex h-96 items-center justify-center">
+        <p className="text-sm text-slate-500">Carregando detalhes do associado...</p>
+      </div>
+    )
+  }
+
+  const isIsento = member.vinculo === 'funcionario' || member.vinculo === 'diretoria'
+
+  const memberInitials = member.nome
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((s) => s[0].toUpperCase())
+    .join('')
+
+  return (
+    <div className="space-y-6">
+      {/* Back button */}
+      <div>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => navigate('/associados')}
+          className="gap-1.5 text-slate-600 hover:text-[#0F3A4D]"
+        >
+          <ArrowLeft className="h-4 w-4" /> Voltar para lista de associados
+        </Button>
+      </div>
+
+      {/* Header Profile Card */}
+      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
+          <div className="flex items-center gap-4">
+            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#0F3A4D] text-xl font-bold text-teal-200 shadow-md">
+              {memberInitials}
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xl font-bold text-[#1A2B3C]">{member.nome}</h2>
+                {isIsento ? (
+                  <span className="inline-flex items-center gap-1 rounded-full px-3 py-0.5 text-xs font-semibold bg-[#E6F7EF] text-[#2E9E6B] border border-[#2E9E6B]/30 shadow-xs">
+                    ● Isento de mensalidade ({member.vinculo})
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full px-3 py-0.5 text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                    Associado Contribuinte
+                  </span>
+                )}
+                {member.usuario_sistema && (
+                  <Badge variant="outline" className="text-blue-700 bg-blue-50 border-blue-200">
+                    Acesso Sistema: {member.perfil || 'Usuário'}
+                  </Badge>
+                )}
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-4 text-xs text-slate-500">
+                <span>
+                  CPF:{' '}
+                  <strong className="text-slate-700 font-mono">
+                    {member.cpf || 'Não informado'}
+                  </strong>
+                </span>
+                <span>
+                  Cód. Controle:{' '}
+                  <strong className="text-slate-700 font-mono">{member.controle || '-'}</strong>
+                </span>
+                <span>
+                  Categoria: <strong className="text-slate-700">{member.categoria || '-'}</strong>
+                </span>
+                <span>
+                  Valor Mensal:{' '}
+                  <strong className={isIsento ? 'text-[#2E9E6B]' : 'text-slate-700'}>
+                    {isIsento ? 'R$ 0,00 (Isento)' : `R$ ${(member.valormensal || 0).toFixed(2)}`}
+                  </strong>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              onClick={() => setEditModalOpen(true)}
+              className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-2 h-9 text-xs shadow-sm"
+            >
+              <Edit2 className="h-3.5 w-3.5" /> Editar Cadastro
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* Tabs with Sections */}
+      <Tabs defaultValue="pessoais" className="w-full">
+        <TabsList className="grid w-full grid-cols-2 md:grid-cols-6 bg-slate-100/80 p-1 rounded-xl">
+          <TabsTrigger value="pessoais" className="gap-1.5 text-xs">
+            <User className="h-3.5 w-3.5" /> Dados Pessoais
+          </TabsTrigger>
+          <TabsTrigger value="endereco" className="gap-1.5 text-xs">
+            <MapPin className="h-3.5 w-3.5" /> Endereço
+          </TabsTrigger>
+          <TabsTrigger value="bancarios" className="gap-1.5 text-xs">
+            <Landmark className="h-3.5 w-3.5" /> Dados Bancários
+          </TabsTrigger>
+          <TabsTrigger value="mensalidades" className="gap-1.5 text-xs">
+            <CreditCard className="h-3.5 w-3.5" /> Mensalidades ({payments.length})
+          </TabsTrigger>
+          <TabsTrigger value="beneficios" className="gap-1.5 text-xs">
+            <Gift className="h-3.5 w-3.5" /> Benefícios & Agenda
+          </TabsTrigger>
+          <TabsTrigger value="auditoria" className="gap-1.5 text-xs">
+            <History className="h-3.5 w-3.5" /> Auditoria ({auditLogs.length})
+          </TabsTrigger>
+        </TabsList>
+
+        {/* 1. Aba Dados Pessoais */}
+        <TabsContent value="pessoais" className="mt-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h3 className="text-sm font-bold text-[#0F3A4D] mb-4 uppercase tracking-wider">
+              Informações Cadastrais
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-xs">
+              <div>
+                <span className="text-slate-500 block mb-1">Nome Completo</span>
+                <span className="font-semibold text-slate-800 text-sm">{member.nome}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-1">CPF</span>
+                <span className="font-mono font-medium text-slate-800">{member.cpf || '-'}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-1">Data de Nascimento</span>
+                <span className="font-medium text-slate-800">
+                  {member.dtanasc ? new Date(member.dtanasc).toLocaleDateString('pt-BR') : '-'}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-1">Telefone</span>
+                <span className="font-medium text-slate-800 flex items-center gap-1.5">
+                  <Phone className="h-3.5 w-3.5 text-slate-400" /> {member.telefone || '-'}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-1">E-mail</span>
+                <span className="font-medium text-slate-800 flex items-center gap-1.5">
+                  <Mail className="h-3.5 w-3.5 text-slate-400" /> {member.email || '-'}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-1">Data de Adesão</span>
+                <span className="font-medium text-slate-800 flex items-center gap-1.5">
+                  <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                  {member.adesao ? new Date(member.adesao).toLocaleDateString('pt-BR') : '-'}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-1">Direito a Seguro</span>
+                <span className="font-medium text-slate-800">
+                  {member.direito_seguro === 'S' ? 'Sim (Habilitado)' : 'Não'}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-1">Nº Averb. S.C.C</span>
+                <span className="font-medium text-slate-800">{member.NUAvebcSCC || '-'}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-1">Nº Ctrl Consignatário</span>
+                <span className="font-medium text-slate-800">{member.NumCtrlConsigrio || '-'}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-1">Captação</span>
+                <span className="font-medium text-slate-800">{member.captacao || '-'}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-1">Inclusão por</span>
+                <span className="font-medium text-slate-800">
+                  {member.usuario_inclusao || 'Sistema'}{' '}
+                  {member.data_inclusao &&
+                    `em ${new Date(member.data_inclusao).toLocaleDateString('pt-BR')}`}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-1">Última alteração</span>
+                <span className="font-medium text-slate-800">
+                  {member.usuario_alteracao || 'Sistema'}{' '}
+                  {member.data_alteracao &&
+                    `em ${new Date(member.data_alteracao).toLocaleDateString('pt-BR')}`}
+                </span>
+              </div>
+            </div>
+          </div>
+        </TabsContent>
+
+        {/* 2. Aba Endereço */}
+        <TabsContent value="endereco" className="mt-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h3 className="text-sm font-bold text-[#0F3A4D] mb-4 uppercase tracking-wider">
+              Endereço Residencial / Correspondência
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-xs">
+              <div className="md:col-span-2">
+                <span className="text-slate-500 block mb-1">Logradouro</span>
+                <span className="font-semibold text-slate-800 text-sm">
+                  {member.endereco || '-'}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-1">Número</span>
+                <span className="font-medium text-slate-800">{member.numero || '-'}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-1">Complemento</span>
+                <span className="font-medium text-slate-800">{member.compl || '-'}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-1">Bairro</span>
+                <span className="font-medium text-slate-800">{member.bairro || '-'}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-1">Cidade / UF</span>
+                <span className="font-medium text-slate-800">
+                  {member.cidade || '-'} / {member.estado || 'SP'}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-1">CEP</span>
+                <span className="font-mono font-medium text-slate-800">{member.cep || '-'}</span>
+              </div>
+            </div>
+          </div>
+        </TabsContent>
+
+        {/* 3. Aba Dados Bancários */}
+        <TabsContent value="bancarios" className="mt-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h3 className="text-sm font-bold text-[#0F3A4D] mb-4 uppercase tracking-wider">
+              Contas e Parâmetros de Desconto
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-6 text-xs">
+              <div>
+                <span className="text-slate-500 block mb-1">Banco</span>
+                <span className="font-semibold text-slate-800 text-sm">{member.banco || '-'}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-1">Agência</span>
+                <span className="font-mono font-medium text-slate-800">
+                  {member.agencia || '-'} {member.dgagen ? `-${member.dgagen}` : ''}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-1">Conta Corrente</span>
+                <span className="font-mono font-medium text-slate-800">
+                  {member.conta || '-'} {member.dgconta ? `-${member.dgconta}` : ''}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-1">Forma de Desconto</span>
+                <span className="font-medium text-slate-800">
+                  Código {member.formadesconto || '-'}
+                </span>
+              </div>
+            </div>
+          </div>
+        </TabsContent>
+
+        {/* 4. Aba Mensalidades */}
+        <TabsContent value="mensalidades" className="mt-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-bold text-[#0F3A4D] uppercase tracking-wider">
+                Histórico de Cobranças do Associado
+              </h3>
+              {isIsento && (
+                <span className="text-xs font-semibold text-[#2E9E6B] bg-[#E6F7EF] px-2.5 py-1 rounded-full border border-[#2E9E6B]/30">
+                  Isento de mensalidades (Vínculo {member.vinculo})
+                </span>
+              )}
+            </div>
+
+            {payments.length === 0 ? (
+              <p className="text-xs text-slate-500 py-6 text-center">
+                Nenhum registro de mensalidade emitido para este associado até o momento.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-[#F1F5F9] text-slate-700 font-semibold border-b">
+                      <th className="p-2.5">Mês de Referência</th>
+                      <th className="p-2.5">Forma de Cobrança</th>
+                      <th className="p-2.5">Valor</th>
+                      <th className="p-2.5">Desconto</th>
+                      <th className="p-2.5">Status</th>
+                      <th className="p-2.5">Data Pagamento</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {payments.map((p) => (
+                      <tr key={p.id} className="hover:bg-slate-50">
+                        <td className="p-2.5 font-medium">
+                          {p.mes_referencia
+                            ? new Date(p.mes_referencia).toLocaleDateString('pt-BR', {
+                                month: 'long',
+                                year: 'numeric',
+                              })
+                            : '-'}
+                        </td>
+                        <td className="p-2.5 capitalize">{p.forma_cobranca}</td>
+                        <td className="p-2.5 font-medium">R$ {p.valor.toFixed(2)}</td>
+                        <td className="p-2.5 text-slate-500">R$ {(p.desconto || 0).toFixed(2)}</td>
+                        <td className="p-2.5">
+                          {p.status === 'pago' ? (
+                            <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100">
+                              Pago
+                            </Badge>
+                          ) : p.status === 'atrasado' ? (
+                            <Badge className="bg-red-100 text-red-800 hover:bg-red-100">
+                              Atrasado
+                            </Badge>
+                          ) : (
+                            <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">
+                              Pendente
+                            </Badge>
+                          )}
+                        </td>
+                        <td className="p-2.5 text-slate-500">
+                          {p.data_pagamento
+                            ? new Date(p.data_pagamento).toLocaleDateString('pt-BR')
+                            : '-'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </TabsContent>
+
+        {/* 5. Aba Benefícios & Agenda */}
+        <TabsContent value="beneficios" className="mt-4 space-y-6">
+          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h3 className="text-sm font-bold text-[#0F3A4D] mb-4 uppercase tracking-wider">
+              Benefícios Vinculados
+            </h3>
+            {benefits.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4 text-center">
+                Nenhum benefício vinculado a este associado.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {benefits.map((b) => (
+                  <div
+                    key={b.id}
+                    className="rounded-lg border border-teal-100 bg-teal-50/40 p-3 text-xs"
+                  >
+                    <div className="font-bold text-[#0F3A4D] text-sm">
+                      {b.expand?.benefit?.nome || 'Benefício'}
+                    </div>
+                    <div className="text-slate-600 mt-1">
+                      {b.expand?.benefit?.descricao || 'Sem descrição cadastrada.'}
+                    </div>
+                    <div className="text-[11px] text-teal-800 mt-2 font-medium">
+                      Início:{' '}
+                      {b.data_inicio ? new Date(b.data_inicio).toLocaleDateString('pt-BR') : '-'}{' '}
+                      &bull; Status: {b.status || 'Ativo'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h3 className="text-sm font-bold text-[#0F3A4D] mb-4 uppercase tracking-wider">
+              Agendamentos Futuros / Histórico de Atendimentos
+            </h3>
+            {appointments.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4 text-center">
+                Nenhum atendimento agendado para este associado.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-[#F1F5F9] text-slate-700 font-semibold border-b">
+                      <th className="p-2.5">Data / Hora</th>
+                      <th className="p-2.5">Serviço</th>
+                      <th className="p-2.5">Profissional</th>
+                      <th className="p-2.5">Status</th>
+                      <th className="p-2.5">Observação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {appointments.map((a) => (
+                      <tr key={a.id} className="hover:bg-slate-50">
+                        <td className="p-2.5 font-medium">
+                          {new Date(a.data_hora).toLocaleString('pt-BR', {
+                            dateStyle: 'short',
+                            timeStyle: 'short',
+                          })}
+                        </td>
+                        <td className="p-2.5 capitalize">{a.expand?.service?.tipo || '-'}</td>
+                        <td className="p-2.5 font-semibold text-[#0F3A4D]">
+                          {a.expand?.service?.prestador || '-'}
+                        </td>
+                        <td className="p-2.5">
+                          <Badge variant="outline">{a.status}</Badge>
+                        </td>
+                        <td className="p-2.5 text-slate-500">{a.observacao || '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </TabsContent>
+
+        {/* 6. Aba Auditoria */}
+        <TabsContent value="auditoria" className="mt-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h3 className="text-sm font-bold text-[#0F3A4D] mb-4 uppercase tracking-wider">
+              Histórico de Alterações (Auditoria do Registro)
+            </h3>
+            {auditLogs.length === 0 ? (
+              <p className="text-xs text-slate-500 py-6 text-center">
+                Nenhuma alteração registrada após a criação deste cadastro.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-[#F1F5F9] text-slate-700 font-semibold border-b">
+                      <th className="p-2.5">Data / Hora</th>
+                      <th className="p-2.5">Usuário Responsável</th>
+                      <th className="p-2.5">Campo Alterado</th>
+                      <th className="p-2.5">Valor Anterior</th>
+                      <th className="p-2.5">Novo Valor</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {auditLogs.map((log) => (
+                      <tr key={log.id} className="hover:bg-slate-50">
+                        <td className="p-2.5 text-slate-500 whitespace-nowrap">
+                          {log.data ? new Date(log.data).toLocaleString('pt-BR') : '-'}
+                        </td>
+                        <td className="p-2.5 font-medium text-slate-800">
+                          {log.usuario || 'Sistema'}
+                        </td>
+                        <td className="p-2.5 font-mono text-teal-800 font-medium">{log.campo}</td>
+                        <td className="p-2.5 text-slate-500 max-w-xs truncate">
+                          {log.valor_antigo || '(vazio)'}
+                        </td>
+                        <td className="p-2.5 font-semibold text-slate-800 max-w-xs truncate">
+                          {log.valor_novo || '(vazio)'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </TabsContent>
+      </Tabs>
+
+      {/* Modal Editar */}
+      <MemberModal
+        open={editModalOpen}
+        onOpenChange={setEditModalOpen}
+        memberToEdit={member}
+        onSuccess={fetchAllDetails}
+      />
+    </div>
+  )
+}

@@ -1,0 +1,104 @@
+import React from 'react'
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { Toaster } from '@/components/ui/toaster'
+import { Toaster as Sonner } from '@/components/ui/sonner'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { AuthProvider, useAuth } from '@/contexts/AuthContext'
+import { ProtectedRoute } from '@/components/ProtectedRoute'
+
+import Layout from '@/components/Layout'
+import Index from '@/pages/Index'
+import LoginPage from '@/pages/LoginPage'
+import MembersPage from '@/pages/MembersPage'
+import MemberDetailPage from '@/pages/MemberDetailPage'
+import PaymentsPage from '@/pages/PaymentsPage'
+import BenefitsPage from '@/pages/BenefitsPage'
+import ServicesPage from '@/pages/ServicesPage'
+import UsersPage from '@/pages/UsersPage'
+import NotFound from '@/pages/NotFound'
+
+// Redireciona usuário autenticado para fora de /login
+function PublicOnlyRoute({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated, isLoading } = useAuth()
+  if (isLoading) return null
+  if (isAuthenticated) {
+    return <Navigate to="/" replace />
+  }
+  return <>{children}</>
+}
+
+const App = () => (
+  <BrowserRouter>
+    <AuthProvider>
+      <TooltipProvider>
+        <Toaster />
+        <Sonner />
+        <Routes>
+          {/* Rota pública de Login */}
+          <Route
+            path="/login"
+            element={
+              <PublicOnlyRoute>
+                <LoginPage />
+              </PublicOnlyRoute>
+            }
+          />
+
+          {/* Rotas protegidas dentro do Layout */}
+          <Route
+            element={
+              <ProtectedRoute>
+                <Layout />
+              </ProtectedRoute>
+            }
+          >
+            {/* 1. Início (Dashboard) */}
+            <Route path="/" element={<Index />} />
+
+            {/* 2. Associados e Detalhes */}
+            <Route path="/associados" element={<MembersPage />} />
+            <Route path="/associados/:id" element={<MemberDetailPage />} />
+
+            {/* 3. Mensalidades (Admin & Analista) */}
+            <Route
+              path="/mensalidades"
+              element={
+                <ProtectedRoute allowedPerfis={['admin', 'analista']}>
+                  <PaymentsPage />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* 4. Benefícios (Admin & Analista) */}
+            <Route
+              path="/beneficios"
+              element={
+                <ProtectedRoute allowedPerfis={['admin', 'analista']}>
+                  <BenefitsPage />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* 5. Serviços & Agenda Semanal */}
+            <Route path="/servicos" element={<ServicesPage />} />
+
+            {/* 6. Usuários (Somente Admin) */}
+            <Route
+              path="/usuarios"
+              element={
+                <ProtectedRoute allowedPerfis={['admin']}>
+                  <UsersPage />
+                </ProtectedRoute>
+              }
+            />
+          </Route>
+
+          {/* Rota não encontrada */}
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </TooltipProvider>
+    </AuthProvider>
+  </BrowserRouter>
+)
+
+export default App

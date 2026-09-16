@@ -1,0 +1,72 @@
+import pb from '@/lib/pocketbase/client'
+import { Payment } from '@/types/association'
+
+export async function getPayments(
+  page = 1,
+  perPage = 25,
+  status?: string,
+  forma?: string,
+  mesReferencia?: string,
+) {
+  const filters: string[] = []
+
+  if (status && status !== 'todos') {
+    filters.push(`status = '${status}'`)
+  }
+
+  if (forma && forma !== 'todas') {
+    filters.push(`forma_cobranca = '${forma}'`)
+  }
+
+  if (mesReferencia && mesReferencia !== 'todos') {
+    filters.push(`mes_referencia ~ '${mesReferencia}'`)
+  }
+
+  const filter = filters.length > 0 ? filters.join(' && ') : ''
+
+  return await pb.collection('payments').getList<Payment>(page, perPage, {
+    filter,
+    sort: '-mes_referencia',
+    expand: 'member',
+  })
+}
+
+export async function getMemberPayments(memberId: string) {
+  return await pb.collection('payments').getFullList<Payment>({
+    filter: `member = '${memberId}'`,
+    sort: '-mes_referencia',
+  })
+}
+
+export async function updatePayment(id: string, data: Partial<Payment>) {
+  return await pb.collection('payments').update<Payment>(id, data)
+}
+
+export async function createPayment(data: Partial<Payment>) {
+  return await pb.collection('payments').create<Payment>(data)
+}
+
+export async function deletePayment(id: string) {
+  return await pb.collection('payments').delete(id)
+}
+
+export async function generateBatchPayments(
+  mesReferencia: string,
+  formaCobranca: string,
+  memberId?: string,
+) {
+  return await pb.send<{
+    success: boolean
+    created: number
+    skipped: number
+    total_eligible: number
+    mes_referencia: string
+  }>('/backend/v1/mensalidades/gerar', {
+    method: 'POST',
+    body: {
+      mes_referencia: mesReferencia,
+      forma_cobranca: formaCobranca,
+      member_id: memberId,
+    },
+  })
+}

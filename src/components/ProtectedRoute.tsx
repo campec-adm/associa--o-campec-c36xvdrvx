@@ -1,0 +1,54 @@
+import React from 'react'
+import { Navigate, useLocation } from 'react-router-dom'
+import { useAuth } from '@/contexts/AuthContext'
+import { PerfilType } from '@/types/association'
+import { Loader2 } from 'lucide-react'
+
+interface ProtectedRouteProps {
+  children: React.ReactNode
+  allowedPerfis?: PerfilType[]
+}
+
+export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedPerfis }) => {
+  const { isAuthenticated, isLoading, perfil, user } = useAuth()
+  const location = useLocation()
+
+  if (isLoading) {
+    return (
+      <div className="flex h-screen w-full items-center justify-center bg-[#F5F7FA]">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="h-10 w-10 animate-spin text-[#0F3A4D]" />
+          <p className="text-sm font-medium text-[#5A6D7E]">Carregando sistema de gestão...</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (!isAuthenticated) {
+    return <Navigate to="/login" state={{ from: location }} replace />
+  }
+
+  // Verifica se o usuário tem flag de acesso ao sistema
+  if (user && user.usuario_sistema === false) {
+    return (
+      <div className="flex h-screen w-full items-center justify-center bg-[#F5F7FA] p-6">
+        <div className="max-w-md rounded-xl bg-white p-8 text-center shadow-lg border border-red-100">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-red-100 text-[#C0392B]">
+            <span className="text-2xl font-bold">!</span>
+          </div>
+          <h2 className="text-xl font-bold text-[#1A2B3C]">Acesso Bloqueado</h2>
+          <p className="mt-2 text-sm text-[#5A6D7E]">
+            Seu usuário está configurado como sem acesso ao sistema (Usuário do Sistema: Não). Entre
+            em contato com um administrador da associação.
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  if (allowedPerfis && !allowedPerfis.includes(perfil)) {
+    return <Navigate to="/" replace />
+  }
+
+  return <>{children}</>
+}

@@ -1,0 +1,351 @@
+import React, { useState, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
+import {
+  Users,
+  UserCheck,
+  ShieldCheck,
+  CreditCard,
+  AlertTriangle,
+  Cake,
+  TrendingUp,
+  ArrowRight,
+  PieChart as PieIcon,
+  Calendar,
+  Sparkles,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import pb from '@/lib/pocketbase/client'
+import { Member, Payment } from '@/types/association'
+import { useAuth } from '@/contexts/AuthContext'
+
+export default function IndexPage() {
+  const navigate = useNavigate()
+  const { user } = useAuth()
+
+  const [loading, setLoading] = useState(true)
+  const [stats, setStats] = useState({
+    totalAssociados: 0,
+    ativos: 0,
+    isentos: 0,
+    emDia: 0,
+    categoriaCounts: {} as Record<string, number>,
+    aniversariantes: [] as Member[],
+    atrasados: [] as Payment[],
+  })
+
+  useEffect(() => {
+    async function loadDashboardData() {
+      try {
+        setLoading(true)
+
+        // 1. Busca todos os associados para métricas e aniversariantes
+        const members = await pb.collection('members').getFullList<Member>({
+          sort: 'nome',
+        })
+
+        const totalAssociados = members.length
+        const isentos = members.filter(
+          (m) => m.vinculo === 'funcionario' || m.vinculo === 'diretoria',
+        ).length
+        const ativos = members.filter((m) => !m.data_exclusao).length
+
+        // Distribuição por categoria
+        const catMap: Record<string, number> = {}
+        members.forEach((m) => {
+          const catKey = m.categoria ? `Cat. ${m.categoria}` : 'Sem Categoria'
+          catMap[catKey] = (catMap[catKey] || 0) + 1
+        })
+
+        // Aniversariantes do mês atual
+        const currentMonth = new Date().getMonth() + 1 // 1..12
+        const aniversariantes = members.filter((m) => {
+          if (!m.dtanasc) return false
+          const birthMonth = new Date(m.dtanasc).getUTCMonth() + 1
+          return birthMonth === currentMonth
+        })
+
+        // 2. Busca pagamentos para alertas de atraso e mensalidades em dia
+        const payments = await pb.collection('payments').getFullList<Payment>({
+          sort: '-mes_referencia',
+          expand: 'member',
+        })
+
+        const emDiaCount = payments.filter((p) => p.status === 'pago').length
+        const atrasados = payments.filter((p) => p.status === 'atrasado').slice(0, 5)
+
+        setStats({
+          totalAssociados,
+          ativos,
+          isentos,
+          emDia: emDiaCount,
+          categoriaCounts: catMap,
+          aniversariantes,
+          atrasados,
+        })
+      } catch (err) {
+        console.error('Falha ao carregar métricas do dashboard', err)
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    loadDashboardData()
+  }, [])
+
+  const monthNames = [
+    'Janeiro',
+    'Fevereiro',
+    'Março',
+    'Abril',
+    'Maio',
+    'Junho',
+    'Julho',
+    'Agosto',
+    'Setembro',
+    'Outubro',
+    'Novembro',
+    'Dezembro',
+  ]
+  const currentMonthName = monthNames[new Date().getMonth()]
+
+  return (
+    <div className="space-y-6">
+      {/* Welcome Banner */}
+      <div className="rounded-2xl bg-gradient-to-r from-[#0F3A4D] to-[#15536e] p-6 text-white shadow-md">
+        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-teal-200 mb-2">
+              <Sparkles className="h-3.5 w-3.5 text-[#2E9E6B]" />
+              Painel de Controle Institucional
+            </div>
+            <h2 className="text-xl sm:text-2xl font-bold">
+              Olá, {user?.nome_completo || user?.name || 'Administrador'}!
+            </h2>
+            <p className="text-xs sm:text-sm text-teal-100/80 mt-1">
+              Bem-vindo ao sistema de Gestão da Associação SACCAMPEC. Acompanhe os indicadores em
+              tempo real.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              onClick={() => navigate('/associados')}
+              className="bg-[#2E9E6B] text-white hover:bg-[#258257] text-xs h-9 font-semibold gap-1.5 shadow-sm"
+            >
+              Ver Associados <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* Cards de Resumo no Topo */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Total Associados */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm flex items-center justify-between">
+          <div>
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+              Total de Associados
+            </span>
+            <div className="text-2xl font-bold text-[#1A2B3C] mt-1">{stats.totalAssociados}</div>
+            <span className="text-[11px] text-teal-700 font-medium mt-1 block">
+              Base cadastrada no sistema
+            </span>
+          </div>
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-teal-50 text-[#0F3A4D]">
+            <Users className="h-6 w-6 text-[#0F3A4D]" />
+          </div>
+        </div>
+
+        {/* Ativos */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm flex items-center justify-between">
+          <div>
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+              Associados Ativos
+            </span>
+            <div className="text-2xl font-bold text-[#2E9E6B] mt-1">{stats.ativos}</div>
+            <span className="text-[11px] text-emerald-600 font-medium mt-1 block">
+              Sem data de exclusão
+            </span>
+          </div>
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-[#2E9E6B]">
+            <UserCheck className="h-6 w-6 text-[#2E9E6B]" />
+          </div>
+        </div>
+
+        {/* Isentos */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm flex items-center justify-between">
+          <div>
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+              Isentos de Mensalidade
+            </span>
+            <div className="text-2xl font-bold text-[#0F3A4D] mt-1">{stats.isentos}</div>
+            <span className="text-[11px] text-teal-800 font-medium mt-1 block">
+              Funcionários e Diretoria
+            </span>
+          </div>
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-teal-50 text-[#0F3A4D]">
+            <ShieldCheck className="h-6 w-6 text-[#2E9E6B]" />
+          </div>
+        </div>
+
+        {/* Mensalidades em Dia */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm flex items-center justify-between">
+          <div>
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+              Mensalidades Pagas
+            </span>
+            <div className="text-2xl font-bold text-[#2E9E6B] mt-1">{stats.emDia}</div>
+            <span className="text-[11px] text-slate-500 font-medium mt-1 block">
+              Pagamentos confirmados
+            </span>
+          </div>
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-[#2E9E6B]">
+            <CreditCard className="h-6 w-6 text-[#2E9E6B]" />
+          </div>
+        </div>
+      </div>
+
+      {/* Middle Grid: Distribuição por Categoria & Alertas */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Distribuição por Categoria (Gráfico / Visualização de Barras Percentuais) */}
+        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-sm font-bold text-[#0F3A4D] flex items-center gap-2">
+              <PieIcon className="h-4 w-4 text-[#2E9E6B]" />
+              Distribuição por Categoria
+            </h3>
+          </div>
+
+          <div className="space-y-4">
+            {Object.keys(stats.categoriaCounts).length === 0 ? (
+              <p className="text-xs text-slate-400 py-6 text-center">Nenhum dado registrado.</p>
+            ) : (
+              Object.entries(stats.categoriaCounts).map(([cat, count]) => {
+                const total = stats.totalAssociados || 1
+                const pct = Math.round((count / total) * 100)
+                return (
+                  <div key={cat} className="space-y-1">
+                    <div className="flex justify-between text-xs font-medium text-slate-700">
+                      <span>{cat}</span>
+                      <span>
+                        {count} associados (<strong>{pct}%</strong>)
+                      </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-[#0F3A4D] to-[#2E9E6B] transition-all duration-500"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                )
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Aniversariantes do Mês */}
+        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-sm font-bold text-[#0F3A4D] flex items-center gap-2">
+              <Cake className="h-4 w-4 text-[#E07B39]" />
+              Aniversariantes de {currentMonthName} ({stats.aniversariantes.length})
+            </h3>
+          </div>
+
+          <div className="space-y-3 max-h-72 overflow-y-auto">
+            {stats.aniversariantes.length === 0 ? (
+              <p className="text-xs text-slate-400 py-6 text-center">
+                Nenhum aniversariante registrado neste mês.
+              </p>
+            ) : (
+              stats.aniversariantes.map((m) => {
+                const birthDate = m.dtanasc ? new Date(m.dtanasc) : null
+                const day = birthDate ? String(birthDate.getUTCDate()).padStart(2, '0') : '--'
+                return (
+                  <div
+                    key={m.id}
+                    onClick={() => navigate(`/associados/${m.id}`)}
+                    className="flex items-center justify-between rounded-lg p-2.5 hover:bg-slate-50 transition-colors cursor-pointer border border-slate-100"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-orange-50 text-[#E07B39] font-bold text-xs">
+                        {day}
+                      </div>
+                      <div>
+                        <div className="font-semibold text-xs text-[#1A2B3C] line-clamp-1">
+                          {m.nome}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {m.telefone || 'Sem telefone'}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="text-xs text-teal-800 font-medium">Ver perfil &rarr;</span>
+                  </div>
+                )
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Alertas de Mensalidades em Atraso */}
+        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-sm font-bold text-[#C0392B] flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-[#C0392B]" />
+              Mensalidades em Atraso
+            </h3>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => navigate('/mensalidades')}
+              className="text-xs text-slate-600 h-7"
+            >
+              Ver todas
+            </Button>
+          </div>
+
+          <div className="space-y-3">
+            {stats.atrasados.length === 0 ? (
+              <div className="py-6 text-center">
+                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 text-[#2E9E6B] mb-2">
+                  ✓
+                </div>
+                <p className="text-xs font-semibold text-slate-700">Tudo em dia!</p>
+                <p className="text-[11px] text-slate-400">
+                  Nenhuma mensalidade em atraso no momento.
+                </p>
+              </div>
+            ) : (
+              stats.atrasados.map((p) => (
+                <div
+                  key={p.id}
+                  className="rounded-lg border border-red-100 bg-red-50/40 p-3 text-xs space-y-1"
+                >
+                  <div className="flex justify-between font-bold text-slate-800">
+                    <span>{p.expand?.member?.nome || 'Associado'}</span>
+                    <span className="text-[#C0392B]">R$ {p.valor.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-[11px] text-slate-500">
+                    <span>
+                      Ref:{' '}
+                      {p.mes_referencia
+                        ? new Date(p.mes_referencia).toLocaleDateString('pt-BR', {
+                            month: 'short',
+                            year: 'numeric',
+                          })
+                        : '-'}
+                    </span>
+                    <span className="capitalize">{p.forma_cobranca}</span>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

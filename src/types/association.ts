@@ -1,0 +1,140 @@
+export type VinculoType = 'associado' | 'funcionario' | 'diretoria'
+export type PerfilType = 'atendente' | 'analista' | 'admin'
+export type PaymentStatus = 'pago' | 'pendente' | 'atrasado'
+export type PaymentMethod = 'holerite' | 'boleto' | 'debito'
+export type ServiceType = 'advogado' | 'pilates' | 'massagista' | 'outros'
+export type AppointmentStatus = 'agendado' | 'realizado' | 'cancelado'
+export type BenefitStatus = 'ativo' | 'inativo'
+
+export interface User {
+  id: string
+  email: string
+  name?: string
+  nome_completo?: string
+  perfil?: PerfilType
+  usuario_sistema?: boolean
+  avatar?: string
+  created: string
+  updated: string
+}
+
+export interface Member {
+  id: string
+  controle?: number
+  categoria?: number
+  cpf?: string
+  nome: string
+  dtanasc?: string
+  endereco?: string
+  numero?: string
+  bairro?: string
+  compl?: string
+  cidade?: string
+  estado?: string
+  cep?: string
+  telefone?: string
+  email?: string
+  formadesconto?: number
+  banco?: string
+  agencia?: string
+  dgagen?: string
+  conta?: string
+  dgconta?: string
+  valormensal?: number
+  adesao?: string
+  motivo_exclusao?: string
+  data_exclusao?: string
+  data_inclusao?: string
+  usuario_inclusao?: string
+  usuario_alteracao?: string
+  data_alteracao?: string
+  direito_seguro?: string
+  NUAvebcSCC?: string
+  NumCtrlConsigrio?: string
+  captacao?: string
+  vinculo?: VinculoType
+  usuario_sistema?: boolean
+  perfil?: PerfilType
+  created: string
+  updated: string
+}
+
+export interface Payment {
+  id: string
+  member: string
+  mes_referencia: string
+  valor: number
+  desconto?: number
+  status: PaymentStatus
+  forma_cobranca: PaymentMethod
+  data_pagamento?: string
+  observacao?: string
+  created: string
+  updated: string
+  expand?: {
+    member?: Member
+  }
+}
+
+export interface Benefit {
+  id: string
+  nome: string
+  descricao?: string
+  icone?: string
+  situacao: BenefitStatus
+  created: string
+  updated: string
+}
+
+export interface MemberBenefit {
+  id: string
+  member: string
+  benefit: string
+  data_inicio?: string
+  data_fim?: string
+  status?: string
+  created: string
+  updated: string
+  expand?: {
+    member?: Member
+    benefit?: Benefit
+  }
+}
+
+export interface ServiceItem {
+  id: string
+  tipo: ServiceType
+  prestador: string
+  descricao?: string
+  dias_semana?: string
+  horario?: string
+  created: string
+  updated: string
+}
+
+export interface Appointment {
+  id: string
+  service: string
+  member: string
+  data_hora: string
+  status: AppointmentStatus
+  observacao?: string
+  created: string
+  updated: string
+  expand?: {
+    service?: ServiceItem
+    member?: Member
+  }
+}
+
+export interface MemberAuditLog {
+  id: string
+  member?: string
+  campo: string
+  valor_antigo?: string
+  valor_novo?: string
+  usuario?: string
+  data?: string
+  created: string
+  updated: string
+}

@@ -1,0 +1,534 @@
+import React, { useState, useEffect } from 'react'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
+import { useToast } from '@/hooks/use-toast'
+import { createMember, updateMember } from '@/services/members'
+import { Member, VinculoType, PerfilType } from '@/types/association'
+import { useAuth } from '@/contexts/AuthContext'
+import { UserCheck, ShieldAlert } from 'lucide-react'
+
+interface MemberModalProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  memberToEdit?: Member | null
+  onSuccess: () => void
+}
+
+export const MemberModal: React.FC<MemberModalProps> = ({
+  open,
+  onOpenChange,
+  memberToEdit,
+  onSuccess,
+}) => {
+  const { toast } = useToast()
+  const { user } = useAuth()
+  const [loading, setLoading] = useState(false)
+
+  const [formData, setFormData] = useState<Partial<Member>>({
+    nome: '',
+    cpf: '',
+    controle: undefined,
+    categoria: 1,
+    dtanasc: '',
+    endereco: '',
+    numero: '',
+    bairro: '',
+    compl: '',
+    cidade: 'São Paulo',
+    estado: 'SP',
+    cep: '',
+    telefone: '',
+    email: '',
+    formadesconto: 1,
+    banco: '',
+    agencia: '',
+    dgagen: '',
+    conta: '',
+    dgconta: '',
+    valormensal: 85.0,
+    adesao: new Date().toISOString().substring(0, 10),
+    direito_seguro: 'S',
+    vinculo: 'associado',
+    usuario_sistema: false,
+    perfil: undefined,
+  })
+
+  useEffect(() => {
+    if (memberToEdit) {
+      setFormData({
+        ...memberToEdit,
+        dtanasc: memberToEdit.dtanasc ? memberToEdit.dtanasc.substring(0, 10) : '',
+        adesao: memberToEdit.adesao ? memberToEdit.adesao.substring(0, 10) : '',
+      })
+    } else {
+      setFormData({
+        nome: '',
+        cpf: '',
+        controle: undefined,
+        categoria: 1,
+        dtanasc: '',
+        endereco: '',
+        numero: '',
+        bairro: '',
+        compl: '',
+        cidade: 'São Paulo',
+        estado: 'SP',
+        cep: '',
+        telefone: '',
+        email: '',
+        formadesconto: 1,
+        banco: '',
+        agencia: '',
+        dgagen: '',
+        conta: '',
+        dgconta: '',
+        valormensal: 85.0,
+        adesao: new Date().toISOString().substring(0, 10),
+        direito_seguro: 'S',
+        vinculo: 'associado',
+        usuario_sistema: false,
+        perfil: undefined,
+      })
+    }
+  }, [memberToEdit, open])
+
+  const isIsento = formData.vinculo === 'funcionario' || formData.vinculo === 'diretoria'
+
+  const handleChange = (field: keyof Member, value: unknown) => {
+    setFormData((prev) => {
+      const next = { ...prev, [field]: value }
+      // Se for isento, zera mensalidade
+      if (field === 'vinculo' && (value === 'funcionario' || value === 'diretoria')) {
+        next.valormensal = 0
+      } else if (
+        field === 'vinculo' &&
+        value === 'associado' &&
+        (!prev.valormensal || prev.valormensal === 0)
+      ) {
+        next.valormensal = 85.0
+      }
+      return next
+    })
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!formData.nome?.trim()) {
+      toast({
+        title: 'Campo obrigatório',
+        description: 'O nome do associado é obrigatório.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    if (formData.usuario_sistema && !formData.perfil) {
+      toast({
+        title: 'Perfil obrigatório',
+        description: 'Quando "Usuário do Sistema" for Sim, o campo Perfil deve ser selecionado.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setLoading(true)
+    try {
+      const currentUserName = user?.nome_completo || user?.name || user?.email || 'Sistema'
+
+      const payload = {
+        ...formData,
+        valormensal: isIsento ? 0 : Number(formData.valormensal) || 0,
+        controle: formData.controle ? Number(formData.controle) : undefined,
+        categoria: formData.categoria ? Number(formData.categoria) : 1,
+        formadesconto: formData.formadesconto ? Number(formData.formadesconto) : 1,
+        dtanasc: formData.dtanasc ? `${formData.dtanasc} 00:00:00.000Z` : undefined,
+        adesao: formData.adesao ? `${formData.adesao} 00:00:00.000Z` : undefined,
+      }
+
+      if (memberToEdit) {
+        payload.usuario_alteracao = currentUserName
+        payload.data_alteracao = new Date().toISOString()
+        await updateMember(memberToEdit.id, payload)
+        toast({ title: 'Sucesso', description: 'Associado atualizado com sucesso!' })
+      } else {
+        payload.usuario_inclusao = currentUserName
+        payload.data_inclusao = new Date().toISOString()
+        await createMember(payload)
+        toast({ title: 'Sucesso', description: 'Novo associado cadastrado com sucesso!' })
+      }
+
+      onSuccess()
+      onOpenChange(false)
+    } catch (err: unknown) {
+      toast({
+        title: 'Erro ao salvar',
+        description: err instanceof Error ? err.message : 'Falha ao processar operação',
+        variant: 'destructive',
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-[760px] max-h-[90vh] overflow-y-auto rounded-xl border-t-4 border-t-[#2E9E6B] p-6 shadow-2xl">
+        <DialogHeader>
+          <DialogTitle className="text-xl font-bold text-[#0F3A4D]">
+            {memberToEdit ? 'Editar Associado' : 'Novo Associado'}
+          </DialogTitle>
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} className="space-y-6 py-2">
+          {/* Seção 1: Identificação Principal */}
+          <div>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-[#0F3A4D] border-b pb-1 mb-3">
+              1. Identificação
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <Label className="text-xs font-medium">Nome Completo *</Label>
+                <Input
+                  required
+                  value={formData.nome || ''}
+                  onChange={(e) => handleChange('nome', e.target.value)}
+                  placeholder="Nome do associado"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-medium">CPF</Label>
+                <Input
+                  value={formData.cpf || ''}
+                  onChange={(e) => handleChange('cpf', e.target.value.replace(/\D/g, ''))}
+                  placeholder="Apenas números"
+                  className="h-9 text-xs"
+                  maxLength={11}
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-medium">Código Controle</Label>
+                <Input
+                  type="number"
+                  value={formData.controle ?? ''}
+                  onChange={(e) => handleChange('controle', e.target.value)}
+                  placeholder="Ex: 48550"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-medium">Categoria</Label>
+                <Input
+                  type="number"
+                  value={formData.categoria ?? 1}
+                  onChange={(e) => handleChange('categoria', e.target.value)}
+                  placeholder="Ex: 6"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-medium">Data de Nascimento</Label>
+                <Input
+                  type="date"
+                  value={formData.dtanasc || ''}
+                  onChange={(e) => handleChange('dtanasc', e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Seção 2: Vínculo & Regras de Mensalidade */}
+          <div className="rounded-lg bg-teal-50/50 p-3.5 border border-teal-200/60">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-[#0F3A4D] mb-3 flex items-center gap-1.5">
+              <UserCheck className="h-4 w-4 text-[#2E9E6B]" />
+              2. Vínculo Associativo & Regras de Cobrança
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <Label className="text-xs font-medium">Vínculo com a Associação</Label>
+                <Select
+                  value={formData.vinculo || 'associado'}
+                  onValueChange={(val) => handleChange('vinculo', val as VinculoType)}
+                >
+                  <SelectTrigger className="h-9 text-xs bg-white">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="associado">Associado Padrão</SelectItem>
+                    <SelectItem value="funcionario">Funcionário (Isento)</SelectItem>
+                    <SelectItem value="diretoria">Diretoria (Isento)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div>
+                <Label className="text-xs font-medium">
+                  Valor Mensal (R$)
+                  {isIsento && (
+                    <span className="ml-1 text-[11px] font-bold text-[#2E9E6B]">(ISENTO)</span>
+                  )}
+                </Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  disabled={isIsento}
+                  value={isIsento ? 0 : (formData.valormensal ?? 85.0)}
+                  onChange={(e) => handleChange('valormensal', parseFloat(e.target.value) || 0)}
+                  className="h-9 text-xs bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-medium">Data de Adesão</Label>
+                <Input
+                  type="date"
+                  value={formData.adesao || ''}
+                  onChange={(e) => handleChange('adesao', e.target.value)}
+                  className="h-9 text-xs bg-white"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-medium">Direito a Seguro?</Label>
+                <Select
+                  value={formData.direito_seguro || 'S'}
+                  onValueChange={(val) => handleChange('direito_seguro', val)}
+                >
+                  <SelectTrigger className="h-9 text-xs bg-white">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="S">Sim (S)</SelectItem>
+                    <SelectItem value="N">Não (N)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex flex-col justify-end">
+                <div className="flex items-center gap-2">
+                  <Switch
+                    id="user-sys"
+                    checked={formData.usuario_sistema || false}
+                    onCheckedChange={(checked) => handleChange('usuario_sistema', checked)}
+                  />
+                  <Label htmlFor="user-sys" className="text-xs font-medium cursor-pointer">
+                    Acesso ao Sistema?
+                  </Label>
+                </div>
+              </div>
+
+              <div>
+                <Label className="text-xs font-medium">
+                  Perfil no Sistema
+                  {formData.usuario_sistema && <span className="text-red-500">*</span>}
+                </Label>
+                <Select
+                  disabled={!formData.usuario_sistema}
+                  value={formData.perfil || 'none'}
+                  onValueChange={(val) =>
+                    handleChange('perfil', val === 'none' ? undefined : (val as PerfilType))
+                  }
+                >
+                  <SelectTrigger className="h-9 text-xs bg-white disabled:bg-slate-100">
+                    <SelectValue placeholder="Selecione o perfil" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Nenhum</SelectItem>
+                    <SelectItem value="atendente">Atendente</SelectItem>
+                    <SelectItem value="analista">Analista</SelectItem>
+                    <SelectItem value="admin">Administrador</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </div>
+
+          {/* Seção 3: Contato & Endereço */}
+          <div>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-[#0F3A4D] border-b pb-1 mb-3">
+              3. Contato & Endereço
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="sm:col-span-2">
+                <Label className="text-xs font-medium">Telefone / WhatsApp</Label>
+                <Input
+                  value={formData.telefone || ''}
+                  onChange={(e) => handleChange('telefone', e.target.value)}
+                  placeholder="Ex: 11987654321"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <Label className="text-xs font-medium">E-mail</Label>
+                <Input
+                  type="email"
+                  value={formData.email || ''}
+                  onChange={(e) => handleChange('email', e.target.value)}
+                  placeholder="email@exemplo.com"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="sm:col-span-3">
+                <Label className="text-xs font-medium">Logradouro / Endereço</Label>
+                <Input
+                  value={formData.endereco || ''}
+                  onChange={(e) => handleChange('endereco', e.target.value)}
+                  placeholder="Rua, Avenida, etc."
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-medium">Número</Label>
+                <Input
+                  value={formData.numero || ''}
+                  onChange={(e) => handleChange('numero', e.target.value)}
+                  placeholder="123"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-medium">Bairro</Label>
+                <Input
+                  value={formData.bairro || ''}
+                  onChange={(e) => handleChange('bairro', e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-medium">Complemento</Label>
+                <Input
+                  value={formData.compl || ''}
+                  onChange={(e) => handleChange('compl', e.target.value)}
+                  placeholder="Apto, Bloco"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-medium">Cidade</Label>
+                <Input
+                  value={formData.cidade || ''}
+                  onChange={(e) => handleChange('cidade', e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-medium">Estado (UF)</Label>
+                <Input
+                  value={formData.estado || ''}
+                  onChange={(e) => handleChange('estado', e.target.value)}
+                  maxLength={2}
+                  className="h-9 text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Seção 4: Dados Bancários & Consignação */}
+          <div>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-[#0F3A4D] border-b pb-1 mb-3">
+              4. Dados Bancários & Desconto
+            </h4>
+            <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
+              <div>
+                <Label className="text-xs font-medium">Forma Desconto</Label>
+                <Input
+                  type="number"
+                  value={formData.formadesconto ?? 1}
+                  onChange={(e) => handleChange('formadesconto', e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-medium">Banco</Label>
+                <Input
+                  value={formData.banco || ''}
+                  onChange={(e) => handleChange('banco', e.target.value)}
+                  placeholder="001"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-medium">Agência</Label>
+                <Input
+                  value={formData.agencia || ''}
+                  onChange={(e) => handleChange('agencia', e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-medium">Díg. Agência</Label>
+                <Input
+                  value={formData.dgagen || ''}
+                  onChange={(e) => handleChange('dgagen', e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-medium">Conta</Label>
+                <Input
+                  value={formData.conta || ''}
+                  onChange={(e) => handleChange('conta', e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-medium">Díg. Conta</Label>
+                <Input
+                  value={formData.dgconta || ''}
+                  onChange={(e) => handleChange('dgconta', e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="border-t border-slate-100 pt-4">
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              disabled={loading}
+              className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D]"
+            >
+              {loading ? 'Salvando...' : memberToEdit ? 'Atualizar Associado' : 'Salvar Cadastro'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
