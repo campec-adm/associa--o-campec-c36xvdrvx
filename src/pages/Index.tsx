@@ -18,6 +18,8 @@ import { Badge } from '@/components/ui/badge'
 import pb from '@/lib/pocketbase/client'
 import { Member, Payment } from '@/types/association'
 import { useAuth } from '@/contexts/AuthContext'
+import { getCategoriaLabel } from '@/lib/constants/categories'
+import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip } from 'recharts'
 
 export default function IndexPage() {
   const navigate = useNavigate()
@@ -53,7 +55,7 @@ export default function IndexPage() {
         // Distribuição por categoria
         const catMap: Record<string, number> = {}
         members.forEach((m) => {
-          const catKey = m.categoria ? `Cat. ${m.categoria}` : 'Sem Categoria'
+          const catKey = m.categoria ? getCategoriaLabel(m.categoria, true) : 'Sem Categoria'
           catMap[catKey] = (catMap[catKey] || 0) + 1
         })
 
@@ -208,39 +210,132 @@ export default function IndexPage() {
 
       {/* Middle Grid: Distribuição por Categoria & Alertas */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Distribuição por Categoria (Gráfico / Visualização de Barras Percentuais) */}
+        {/* Distribuição por Categoria (Gráfico de Pizza & Lista) */}
         <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-bold text-[#0F3A4D] flex items-center gap-2">
               <PieIcon className="h-4 w-4 text-[#2E9E6B]" />
               Distribuição por Categoria
             </h3>
+            <span className="text-[11px] text-slate-400">Total: {stats.totalAssociados}</span>
           </div>
 
           <div className="space-y-4">
             {Object.keys(stats.categoriaCounts).length === 0 ? (
               <p className="text-xs text-slate-400 py-6 text-center">Nenhum dado registrado.</p>
             ) : (
-              Object.entries(stats.categoriaCounts).map(([cat, count]) => {
-                const total = stats.totalAssociados || 1
-                const pct = Math.round((count / total) * 100)
-                return (
-                  <div key={cat} className="space-y-1">
-                    <div className="flex justify-between text-xs font-medium text-slate-700">
-                      <span>{cat}</span>
-                      <span>
-                        {count} associados (<strong>{pct}%</strong>)
-                      </span>
-                    </div>
-                    <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                      <div
-                        className="h-full bg-gradient-to-r from-[#0F3A4D] to-[#2E9E6B] transition-all duration-500"
-                        style={{ width: `${pct}%` }}
+              <>
+                {/* Gráfico de Pizza Oficial */}
+                <div className="h-52 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={Object.entries(stats.categoriaCounts).map(([name, value]) => ({
+                          name,
+                          value,
+                        }))}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={45}
+                        outerRadius={75}
+                        paddingAngle={3}
+                        dataKey="value"
+                      >
+                        {Object.entries(stats.categoriaCounts).map((_, index) => {
+                          const colors = [
+                            '#0F3A4D',
+                            '#2E9E6B',
+                            '#E07B39',
+                            '#3B82F6',
+                            '#10B981',
+                            '#8B5CF6',
+                            '#EC4899',
+                            '#14B8A6',
+                            '#F59E0B',
+                            '#6366F1',
+                            '#84CC16',
+                            '#06B6D4',
+                          ]
+                          return (
+                            <Cell
+                              key={`cell-${index}`}
+                              fill={colors[index % colors.length]}
+                              stroke="#ffffff"
+                              strokeWidth={2}
+                            />
+                          )
+                        })}
+                      </Pie>
+                      <Tooltip
+                        formatter={(val: unknown) => [
+                          `${Number(val) || 0} associados (${Math.round(
+                            ((Number(val) || 0) / (stats.totalAssociados || 1)) * 100,
+                          )}%)`,
+                          'Associados',
+                        ]}
+                        contentStyle={{
+                          backgroundColor: '#ffffff',
+                          borderRadius: '8px',
+                          border: '1px solid #E2E8F0',
+                          fontSize: '11px',
+                          boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)',
+                        }}
                       />
-                    </div>
-                  </div>
-                )
-              })
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+
+                {/* Lista descritiva com percentuais */}
+                <div className="space-y-2.5 max-h-48 overflow-y-auto pr-1">
+                  {Object.entries(stats.categoriaCounts).map(([cat, count], idx) => {
+                    const total = stats.totalAssociados || 1
+                    const pct = Math.round((count / total) * 100)
+                    const colors = [
+                      '#0F3A4D',
+                      '#2E9E6B',
+                      '#E07B39',
+                      '#3B82F6',
+                      '#10B981',
+                      '#8B5CF6',
+                      '#EC4899',
+                      '#14B8A6',
+                      '#F59E0B',
+                      '#6366F1',
+                      '#84CC16',
+                      '#06B6D4',
+                    ]
+                    const color = colors[idx % colors.length]
+                    return (
+                      <div key={cat} className="space-y-1">
+                        <div className="flex justify-between text-xs font-medium text-slate-700">
+                          <span
+                            className="flex items-center gap-1.5 truncate max-w-[170px]"
+                            title={cat}
+                          >
+                            <span
+                              className="h-2.5 w-2.5 rounded-full flex-shrink-0"
+                              style={{ backgroundColor: color }}
+                            />
+                            <span className="truncate">{cat}</span>
+                          </span>
+                          <span className="text-slate-500 flex-shrink-0">
+                            <strong>{count}</strong> ({pct}%)
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-500"
+                            style={{
+                              width: `${pct}%`,
+                              backgroundColor: color,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </>
             )}
           </div>
         </div>

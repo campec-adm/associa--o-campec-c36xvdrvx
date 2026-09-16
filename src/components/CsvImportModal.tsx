@@ -27,6 +27,7 @@ import { Progress } from '@/components/ui/progress'
 import { useToast } from '@/hooks/use-toast'
 import { createMember } from '@/services/members'
 import { Member } from '@/types/association'
+import { CATEGORIAS_OFICIAIS, getCategoriaLabel } from '@/lib/constants/categories'
 
 interface CsvImportModalProps {
   open: boolean
@@ -195,7 +196,20 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         const rawVal = row[csvCol]
         if (rawVal === undefined || rawVal === '') return
 
-        if (sysField === 'controle' || sysField === 'categoria' || sysField === 'formadesconto') {
+        if (sysField === 'categoria') {
+          // Tenta número direto ou casa pelo nome da categoria se veio como texto
+          const cleaned = rawVal.replace(/\D/g, '')
+          if (cleaned) {
+            memberPayload.categoria = Number(cleaned)
+          } else {
+            const normalized = rawVal.trim().toUpperCase()
+            const matched = CATEGORIAS_OFICIAIS.find(
+              (c) =>
+                c.label.toUpperCase() === normalized || normalized.includes(c.label.toUpperCase()),
+            )
+            memberPayload.categoria = matched ? matched.numero : undefined
+          }
+        } else if (sysField === 'controle' || sysField === 'formadesconto') {
           memberPayload[sysField] = Number(rawVal.replace(/\D/g, '')) || undefined
         } else if (sysField === 'valormensal') {
           // Trata 10500 como 105.00 se veio da planilha em centavos, ou float padrão
@@ -364,14 +378,23 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                   {Object.entries(mappings)
                     .filter(([, csvCol]) => !!csvCol)
                     .slice(0, 6)
-                    .map(([sysKey, csvCol]) => (
-                      <span
-                        key={sysKey}
-                        className="rounded bg-slate-100 px-2 py-1 text-slate-700 border border-slate-200"
-                      >
-                        <strong>{sysKey}:</strong> {parsedRows[0]?.[csvCol] || '(vazio)'}
-                      </span>
-                    ))}
+                    .map(([sysKey, csvCol]) => {
+                      const val = parsedRows[0]?.[csvCol] || '(vazio)'
+                      const isCat = sysKey === 'categoria' && val !== '(vazio)'
+                      return (
+                        <span
+                          key={sysKey}
+                          className="rounded bg-slate-100 px-2 py-1 text-slate-700 border border-slate-200"
+                        >
+                          <strong>{sysKey}:</strong> {val}
+                          {isCat && !isNaN(Number(val)) && (
+                            <span className="text-teal-700 font-semibold ml-1">
+                              ({getCategoriaLabel(Number(val))})
+                            </span>
+                          )}
+                        </span>
+                      )
+                    })}
                   {Object.values(mappings).filter(Boolean).length > 6 && (
                     <span className="text-slate-400 self-center">
                       +{Object.values(mappings).filter(Boolean).length - 6} outros campos

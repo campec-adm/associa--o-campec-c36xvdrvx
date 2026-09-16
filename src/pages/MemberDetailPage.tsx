@@ -27,6 +27,7 @@ import { getMemberBenefits } from '@/services/benefits'
 import { getMemberAppointments } from '@/services/services'
 import { Member, Payment, MemberBenefit, MemberAuditLog, Appointment } from '@/types/association'
 import { MemberModal } from '@/components/MemberModal'
+import { getCategoriaLabel } from '@/lib/constants/categories'
 
 export default function MemberDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -147,7 +148,10 @@ export default function MemberDetailPage() {
                   <strong className="text-slate-700 font-mono">{member.controle || '-'}</strong>
                 </span>
                 <span>
-                  Categoria: <strong className="text-slate-700">{member.categoria || '-'}</strong>
+                  Categoria:{' '}
+                  <strong className="text-slate-700">
+                    {member.categoria ? getCategoriaLabel(member.categoria, true) : 'Não informada'}
+                  </strong>
                 </span>
                 <span>
                   Valor Mensal:{' '}

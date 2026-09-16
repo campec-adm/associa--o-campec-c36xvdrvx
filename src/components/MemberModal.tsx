@@ -22,6 +22,7 @@ import { createMember, updateMember } from '@/services/members'
 import { Member, VinculoType, PerfilType } from '@/types/association'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserCheck, ShieldAlert } from 'lucide-react'
+import { CATEGORIAS_OFICIAIS } from '@/lib/constants/categories'
 
 interface MemberModalProps {
   open: boolean
@@ -237,13 +238,31 @@ export const MemberModal: React.FC<MemberModalProps> = ({
 
               <div>
                 <Label className="text-xs font-medium">Categoria</Label>
-                <Input
-                  type="number"
-                  value={formData.categoria ?? 1}
-                  onChange={(e) => handleChange('categoria', e.target.value)}
-                  placeholder="Ex: 6"
-                  className="h-9 text-xs"
-                />
+                <Select
+                  value={
+                    formData.categoria !== undefined && formData.categoria !== null
+                      ? String(formData.categoria)
+                      : '1'
+                  }
+                  onValueChange={(val) => handleChange('categoria', Number(val))}
+                >
+                  <SelectTrigger className="h-9 text-xs bg-white">
+                    <SelectValue placeholder="Selecione a categoria" />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-60">
+                    {CATEGORIAS_OFICIAIS.map((cat) => (
+                      <SelectItem key={cat.numero} value={String(cat.numero)}>
+                        {cat.numero}. {cat.label}
+                      </SelectItem>
+                    ))}
+                    {formData.categoria &&
+                      !CATEGORIAS_OFICIAIS.some((c) => c.numero === formData.categoria) && (
+                        <SelectItem value={String(formData.categoria)}>
+                          {formData.categoria} - Categoria {formData.categoria}
+                        </SelectItem>
+                      )}
+                  </SelectContent>
+                </Select>
               </div>
 
               <div>

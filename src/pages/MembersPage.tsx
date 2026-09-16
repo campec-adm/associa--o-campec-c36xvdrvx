@@ -44,6 +44,7 @@ import { Member } from '@/types/association'
 import { CsvImportModal } from '@/components/CsvImportModal'
 import { MemberModal } from '@/components/MemberModal'
 import { useRealtime } from '@/hooks/use-realtime'
+import { CATEGORIAS_OFICIAIS, getCategoriaLabel } from '@/lib/constants/categories'
 
 export default function MembersPage() {
   const navigate = useNavigate()
@@ -235,12 +236,13 @@ export default function MembersPage() {
               <SelectTrigger className="h-10 text-xs bg-slate-50/70">
                 <SelectValue placeholder="Categoria" />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="max-h-60">
                 <SelectItem value="todas">Todas Categorias</SelectItem>
-                <SelectItem value="1">Categoria 1</SelectItem>
-                <SelectItem value="2">Categoria 2</SelectItem>
-                <SelectItem value="3">Categoria 3</SelectItem>
-                <SelectItem value="6">Categoria 6</SelectItem>
+                {CATEGORIAS_OFICIAIS.map((cat) => (
+                  <SelectItem key={cat.numero} value={String(cat.numero)}>
+                    {cat.numero}. {cat.label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -291,7 +293,8 @@ export default function MembersPage() {
                 </div>
                 <div className="text-xs text-slate-600 space-y-1">
                   <div>
-                    Tel: {m.telefone || '-'} &bull; Cat: {m.categoria || '-'}
+                    Tel: {m.telefone || '-'} &bull; Cat:{' '}
+                    {m.categoria ? getCategoriaLabel(m.categoria, true) : '-'}
                   </div>
                   <div>
                     Mensalidade:{' '}
@@ -351,7 +354,7 @@ export default function MembersPage() {
                 </th>
                 <th className="px-3 py-3 whitespace-nowrap">CPF</th>
                 <th className="px-3 py-3 whitespace-nowrap">Vínculo</th>
-                <th className="px-3 py-3 whitespace-nowrap">Cat.</th>
+                <th className="px-3 py-3 whitespace-nowrap">Categoria</th>
                 <th className="px-3 py-3 whitespace-nowrap">Telefone</th>
                 <th className="px-3 py-3 whitespace-nowrap">Cidade / UF</th>
                 <th className="px-3 py-3 whitespace-nowrap">Valor Mensal</th>
@@ -384,7 +387,15 @@ export default function MembersPage() {
                     </td>
                     <td className="px-3 py-3 font-mono text-slate-600">{m.cpf || '-'}</td>
                     <td className="px-3 py-3 whitespace-nowrap">{getVinculoBadge(m.vinculo)}</td>
-                    <td className="px-3 py-3 text-slate-600">{m.categoria || '-'}</td>
+                    <td className="px-3 py-3 text-slate-700 font-medium">
+                      {m.categoria ? (
+                        <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-800 border border-slate-200">
+                          {getCategoriaLabel(m.categoria, true)}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">-</span>
+                      )}
+                    </td>
                     <td className="px-3 py-3 text-slate-600 whitespace-nowrap">
                       {m.telefone || '-'}
                     </td>
