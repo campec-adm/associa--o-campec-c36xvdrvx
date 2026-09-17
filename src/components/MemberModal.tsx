@@ -23,6 +23,8 @@ import { Member, VinculoType, PerfilType } from '@/types/association'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserCheck, ShieldAlert } from 'lucide-react'
 import { CATEGORIAS_OFICIAIS } from '@/lib/constants/categories'
+import { normalizeCpf, normalizeControle } from '@/lib/cpf'
+import pb from '@/lib/pocketbase/client'
 
 interface MemberModalProps {
   open: boolean
@@ -148,14 +150,55 @@ export const MemberModal: React.FC<MemberModalProps> = ({
       return
     }
 
+    const cleanCpf = normalizeCpf(formData.cpf)
+    const cleanControle = normalizeControle(formData.controle)
+
     setLoading(true)
     try {
+      // Checar duplicidade de CPF ou Controle ao criar ou alterar
+      if (cleanCpf) {
+        const cpfFilter = memberToEdit
+          ? `cpf = '${cleanCpf}' && id != '${memberToEdit.id}'`
+          : `cpf = '${cleanCpf}'`
+        const existingCpf = await pb
+          .collection('members')
+          .getList<Member>(1, 1, { filter: cpfFilter })
+        if (existingCpf.totalItems > 0) {
+          toast({
+            title: 'CPF já cadastrado',
+            description: `Este CPF já está associado a outro registro: "${existingCpf.items[0].nome}".`,
+            variant: 'destructive',
+          })
+          setLoading(false)
+          return
+        }
+      }
+
+      if (cleanControle) {
+        const controleFilter = memberToEdit
+          ? `controle = ${cleanControle} && id != '${memberToEdit.id}'`
+          : `controle = ${cleanControle}`
+        const existingCtrl = await pb
+          .collection('members')
+          .getList<Member>(1, 1, { filter: controleFilter })
+        if (existingCtrl.totalItems > 0) {
+          toast({
+            title: 'Código de controle já cadastrado',
+            description: `O código de controle ${cleanControle} já pertence a: "${existingCtrl.items[0].nome}".`,
+            variant: 'destructive',
+          })
+          setLoading(false)
+          return
+        }
+      }
+
       const currentUserName = user?.nome_completo || user?.name || user?.email || 'Sistema'
 
       const payload = {
         ...formData,
+        cpf: cleanCpf,
+        controle: cleanControle,
         valormensal: isIsento ? 0 : Number(formData.valormensal) || 0,
-        controle: formData.controle ? Number(formData.controle) : undefined,
         categoria: formData.categoria ? Number(formData.categoria) : 1,
         formadesconto: formData.formadesconto ? Number(formData.formadesconto) : 1,
         dtanasc: formData.dtanasc ? `${formData.dtanasc} 00:00:00.000Z` : undefined,

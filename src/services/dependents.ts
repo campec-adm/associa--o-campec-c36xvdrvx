@@ -1,5 +1,8 @@
 import pb from '@/lib/pocketbase/client'
 import { Dependent, Member } from '@/types/association'
+import { normalizeCpf, formatCpf, normalizeName, normalizeControle } from '@/lib/cpf'
+
+export { normalizeCpf, formatCpf, normalizeName, normalizeControle }
 
 export interface GetDependentsParams {
   page?: number
@@ -8,26 +11,6 @@ export interface GetDependentsParams {
   situacao?: string
   grauParentesco?: string
   sort?: string
-}
-
-/**
- * Normaliza CPF removendo caracteres não numéricos.
- */
-export function normalizeCpf(cpf?: string | null): string {
-  if (!cpf) return ''
-  return cpf.replace(/\D/g, '')
-}
-
-/**
- * Formata CPF para exibição (000.000.000-00) quando tem 11 dígitos, senão retorna o valor original limpo.
- */
-export function formatCpf(cpf?: string | null): string {
-  if (!cpf) return ''
-  const digits = cpf.replace(/\D/g, '')
-  if (digits.length === 11) {
-    return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`
-  }
-  return cpf
 }
 
 /**
@@ -158,8 +141,9 @@ export async function createDependent(data: Partial<Dependent>): Promise<Depende
   const payload: Partial<Dependent> = {
     ...data,
     cpf_titular: normalizeCpf(data.cpf_titular) || data.cpf_titular,
-    cpf_dep: data.cpf_dep ? normalizeCpf(data.cpf_dep) || data.cpf_dep : '',
+    cpf_dep: data.cpf_dep ? normalizeCpf(data.cpf_dep) || '' : '',
     nome: data.nome ? data.nome.trim().toUpperCase() : '',
+    controle: normalizeControle(data.controle),
   }
   return await pb.collection('dependents').create<Dependent>(payload)
 }
@@ -175,10 +159,13 @@ export async function updateDependent(id: string, data: Partial<Dependent>): Pro
     payload.cpf_titular = normalizeCpf(data.cpf_titular) || data.cpf_titular
   }
   if (data.cpf_dep !== undefined) {
-    payload.cpf_dep = data.cpf_dep ? normalizeCpf(data.cpf_dep) || data.cpf_dep : ''
+    payload.cpf_dep = data.cpf_dep ? normalizeCpf(data.cpf_dep) || '' : ''
   }
   if (data.nome !== undefined) {
     payload.nome = data.nome.trim().toUpperCase()
+  }
+  if (data.controle !== undefined) {
+    payload.controle = normalizeControle(data.controle)
   }
   return await pb.collection('dependents').update<Dependent>(id, payload)
 }

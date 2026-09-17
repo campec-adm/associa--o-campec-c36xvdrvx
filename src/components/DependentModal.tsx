@@ -21,6 +21,8 @@ import { useToast } from '@/hooks/use-toast'
 import { Dependent, Member } from '@/types/association'
 import { createDependent, updateDependent, normalizeCpf, formatCpf } from '@/services/dependents'
 import { getAllMembersSimple } from '@/services/members'
+import { normalizeName, normalizeControle } from '@/lib/cpf'
+import pb from '@/lib/pocketbase/client'
 import { SITUACOES_DEPENDENTE, GRAUS_PARENTESCO } from '@/lib/constants/dependents'
 import { Users, Loader2, CheckCircle2 } from 'lucide-react'
 
@@ -123,20 +125,59 @@ export const DependentModal: React.FC<DependentModalProps> = ({
       return
     }
 
+    const cleanDepCpf = normalizeCpf(cpfDep)
+    const normDepName = normalizeName(nome)
+    const cleanControle = normalizeControle(controle)
+
     setIsSubmitting(true)
 
-    const payload: Partial<Dependent> = {
-      controle: controle.trim() ? Number(controle.replace(/\D/g, '')) : undefined,
-      cpf_titular: cleanedTitularCpf,
-      cpf_dep: cpfDep.trim() ? normalizeCpf(cpfDep) : '',
-      nome: nome.trim().toUpperCase(),
-      grau_parentesco: grauParentesco || 'O',
-      situacao: situacao || 'D',
-      email: email.trim(),
-      telefone: telefone.trim(),
-    }
-
     try {
+      // Checar duplicidade para dependente: mesmo titular + mesmo nome (+ cpf_dep quando houver)
+      const existingDeps = await pb.collection('dependents').getFullList<Dependent>({
+        filter: `cpf_titular = '${cleanedTitularCpf}'`,
+      })
+
+      const duplicate = existingDeps.find((d) => {
+        if (dependentToEdit && d.id === dependentToEdit.id) return false
+        const dNameNorm = normalizeName(d.nome)
+        const dDepCpfNorm = normalizeCpf(d.cpf_dep)
+
+        // Se ambos têm CPF do dependente, confere por CPF do dependente
+        if (cleanDepCpf && dDepCpfNorm) {
+          if (cleanDepCpf === dDepCpfNorm) return true
+        }
+
+        // Se o nome normalizado for igual:
+        if (dNameNorm === normDepName) {
+          // Se não houver divergência explícita de CPF
+          if (!cleanDepCpf || !dDepCpfNorm || cleanDepCpf === dDepCpfNorm) {
+            return true
+          }
+        }
+        return false
+      })
+
+      if (duplicate) {
+        toast({
+          title: 'Dependente já cadastrado',
+          description: `Já existe o dependente "${duplicate.nome}" vinculado a este titular (CPF titular: ${cleanedTitularCpf}).`,
+          variant: 'destructive',
+        })
+        setIsSubmitting(false)
+        return
+      }
+
+      const payload: Partial<Dependent> = {
+        controle: cleanControle,
+        cpf_titular: cleanedTitularCpf,
+        cpf_dep: cleanDepCpf,
+        nome: nome.trim().toUpperCase(),
+        grau_parentesco: (grauParentesco || 'O') as Dependent['grau_parentesco'],
+        situacao: (situacao || 'D') as Dependent['situacao'],
+        email: email.trim(),
+        telefone: telefone.trim(),
+      }
+
       if (dependentToEdit) {
         await updateDependent(dependentToEdit.id, payload)
         toast({

@@ -1,5 +1,6 @@
 import pb from '@/lib/pocketbase/client'
 import { Member, MemberAuditLog } from '@/types/association'
+import { normalizeCpf, normalizeControle } from '@/lib/cpf'
 
 export async function getMembers(
   page = 1,
@@ -44,11 +45,31 @@ export async function getMemberById(id: string) {
 }
 
 export async function createMember(data: Partial<Member>) {
-  return await pb.collection('members').create<Member>(data)
+  const payload = { ...data }
+  if (data.cpf !== undefined) {
+    payload.cpf = normalizeCpf(data.cpf)
+  }
+  if (data.controle !== undefined) {
+    payload.controle = normalizeControle(data.controle)
+  }
+  if (data.nome !== undefined) {
+    payload.nome = data.nome.trim().toUpperCase()
+  }
+  return await pb.collection('members').create<Member>(payload)
 }
 
 export async function updateMember(id: string, data: Partial<Member>) {
-  return await pb.collection('members').update<Member>(id, data)
+  const payload = { ...data }
+  if (data.cpf !== undefined) {
+    payload.cpf = normalizeCpf(data.cpf)
+  }
+  if (data.controle !== undefined) {
+    payload.controle = normalizeControle(data.controle)
+  }
+  if (data.nome !== undefined) {
+    payload.nome = data.nome.trim().toUpperCase()
+  }
+  return await pb.collection('members').update<Member>(id, payload)
 }
 
 export async function deleteMember(id: string) {
