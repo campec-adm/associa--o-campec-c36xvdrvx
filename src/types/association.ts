@@ -138,3 +138,21 @@ export interface MemberAuditLog {
   created: string
   updated: string
 }
+
+export type SituacaoDependente = 'D' | 'B' | 'C'
+export type GrauParentesco = 'F' | 'P' | 'M' | 'O' | 'T' | 'E'
+
+export interface Dependent {
+  id: string
+  controle?: number
+  cpf_titular: string
+  cpf_dep?: string
+  nome: string
+  grau_parentesco?: GrauParentesco | string
+  situacao?: SituacaoDependente | string
+  email?: string
+  telefone?: string
+  created: string
+  updated: string
+  titular?: Member
+}

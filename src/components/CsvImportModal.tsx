@@ -2,10 +2,11 @@ import React, { useState } from 'react'
 import {
   UploadCloud,
   CheckCircle2,
-  AlertCircle,
   FileSpreadsheet,
   ArrowRight,
   Loader2,
+  Users,
+  Users2,
 } from 'lucide-react'
 import {
   Dialog,
@@ -26,17 +27,22 @@ import {
 import { Progress } from '@/components/ui/progress'
 import { useToast } from '@/hooks/use-toast'
 import { createMember } from '@/services/members'
-import { Member } from '@/types/association'
+import { createDependent, normalizeCpf } from '@/services/dependents'
+import { Member, Dependent } from '@/types/association'
 import { CATEGORIAS_OFICIAIS, getCategoriaLabel } from '@/lib/constants/categories'
+import { getSituacaoLabel, getGrauParentescoLabel } from '@/lib/constants/dependents'
+
+export type ImportTargetType = 'members' | 'dependents'
 
 interface CsvImportModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  defaultTarget?: ImportTargetType
   onSuccess: () => void
 }
 
 // Campos disponíveis no schema da coleção `members`
-const SYSTEM_FIELDS: { key: keyof Member; label: string; required?: boolean }[] = [
+const MEMBER_FIELDS: { key: keyof Member; label: string; required?: boolean }[] = [
   { key: 'controle', label: 'Código de Controle (controle)' },
   { key: 'categoria', label: 'Categoria (categoria)' },
   { key: 'cpf', label: 'CPF (cpf)' },
@@ -73,12 +79,26 @@ const SYSTEM_FIELDS: { key: keyof Member; label: string; required?: boolean }[] 
   { key: 'perfil', label: 'Perfil (atendente/analista/admin)' },
 ]
 
+// Campos disponíveis no schema da coleção `dependents`
+const DEPENDENT_FIELDS: { key: keyof Dependent; label: string; required?: boolean }[] = [
+  { key: 'controle', label: 'Código de Controle (controle)' },
+  { key: 'cpf_titular', label: 'CPF do Associado Titular (cpf_titular)', required: true },
+  { key: 'nome', label: 'Nome do Dependente (nome)', required: true },
+  { key: 'cpf_dep', label: 'CPF do Dependente (cpf_dep)' },
+  { key: 'grau_parentesco', label: 'Grau de Parentesco (grau_parentesco - F/P/M/O/T/E)' },
+  { key: 'situacao', label: 'Situação (situacao - D/B/C)' },
+  { key: 'telefone', label: 'Telefone (telefone)' },
+  { key: 'email', label: 'E-mail (email)' },
+]
+
 export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   open,
   onOpenChange,
+  defaultTarget = 'members',
   onSuccess,
 }) => {
   const { toast } = useToast()
+  const [targetType, setTargetType] = useState<ImportTargetType>(defaultTarget)
   const [step, setStep] = useState<1 | 2 | 3>(1) // 1: Upload, 2: Mapeamento + Preview, 3: Importando
   const [fileName, setFileName] = useState('')
   const [fileHeaders, setFileHeaders] = useState<string[]>([])
@@ -91,6 +111,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     success: number
     errors: number
   } | null>(null)
+
+  const activeFields = targetType === 'dependents' ? DEPENDENT_FIELDS : MEMBER_FIELDS
 
   const resetState = () => {
     setStep(1)
@@ -121,7 +143,6 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     const rows: Record<string, string>[] = []
     for (let i = 1; i < lines.length; i++) {
       const line = lines[i]
-      // Tratamento simples para células
       const cols = line.split(delimiter).map((c) => c.trim().replace(/^["']|["']$/g, ''))
       const rowObj: Record<string, string> = {}
       headers.forEach((h, idx) => {
@@ -132,15 +153,37 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
 
     setParsedRows(rows)
 
+    // Detecção automática inteligente do tipo de tabela baseado nos cabeçalhos se o usuário não mudou explicitamente
+    let detectedTarget = targetType
+    const lowerHeaders = headers.map((h) => h.toLowerCase())
+    if (
+      lowerHeaders.includes('cpf_titular') ||
+      lowerHeaders.includes('cpf_dep') ||
+      lowerHeaders.includes('grau_parentesco') ||
+      lowerHeaders.includes('situacao')
+    ) {
+      detectedTarget = 'dependents'
+      setTargetType('dependents')
+    }
+
+    const currentTargetFields = detectedTarget === 'dependents' ? DEPENDENT_FIELDS : MEMBER_FIELDS
+
     // Auto mapeamento por proximidade ou nome exato
     const autoMap: Record<string, string> = {}
-    SYSTEM_FIELDS.forEach((sf) => {
-      const directMatch = headers.find(
-        (h) =>
-          h.toLowerCase() === sf.key.toLowerCase() || h.toLowerCase() === sf.label.toLowerCase(),
-      )
+    currentTargetFields.forEach((sf) => {
+      const keyLower = String(sf.key).toLowerCase()
+      const directMatch = headers.find((h) => {
+        const hLow = h.toLowerCase().trim()
+        if (hLow === keyLower) return true
+        if (keyLower === 'cpf_titular' && (hLow === 'cpftitular' || hLow === 'cpf titular'))
+          return true
+        if (keyLower === 'cpf_dep' && (hLow === 'cpfdep' || hLow === 'cpf dependente')) return true
+        if (keyLower === 'grau_parentesco' && (hLow === 'parentesco' || hLow === 'grau parentesco'))
+          return true
+        return false
+      })
       if (directMatch) {
-        autoMap[sf.key] = directMatch
+        autoMap[sf.key as string] = directMatch
       }
     })
 
@@ -169,14 +212,44 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     reader.readAsText(file, 'utf-8')
   }
 
-  const handleImport = async () => {
-    if (!mappings['nome']) {
-      toast({
-        title: 'Mapeamento obrigatório',
-        description: 'Você precisa mapear ao menos a coluna do "Nome".',
-        variant: 'destructive',
+  // Troca de tipo (Associados <-> Dependentes) na etapa 2
+  const handleSwitchTargetType = (newTarget: ImportTargetType) => {
+    setTargetType(newTarget)
+    const newFields = newTarget === 'dependents' ? DEPENDENT_FIELDS : MEMBER_FIELDS
+    const autoMap: Record<string, string> = {}
+    newFields.forEach((sf) => {
+      const keyLower = String(sf.key).toLowerCase()
+      const directMatch = fileHeaders.find((h) => {
+        const hLow = h.toLowerCase().trim()
+        return hLow === keyLower
       })
-      return
+      if (directMatch) {
+        autoMap[sf.key as string] = directMatch
+      }
+    })
+    setMappings(autoMap)
+  }
+
+  const handleImport = async () => {
+    if (targetType === 'members') {
+      if (!mappings['nome']) {
+        toast({
+          title: 'Mapeamento obrigatório',
+          description: 'Você precisa mapear ao menos a coluna do "Nome".',
+          variant: 'destructive',
+        })
+        return
+      }
+    } else {
+      // Dependents
+      if (!mappings['nome'] || !mappings['cpf_titular']) {
+        toast({
+          title: 'Mapeamento obrigatório',
+          description: 'Você precisa mapear as colunas de "Nome" e "CPF do Titular".',
+          variant: 'destructive',
+        })
+        return
+      }
     }
 
     setIsImporting(true)
@@ -189,90 +262,148 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
 
     for (let i = 0; i < total; i++) {
       const row = parsedRows[i]
-      const memberPayload: Partial<Member> = {}
 
-      Object.entries(mappings).forEach(([sysField, csvCol]) => {
-        if (!csvCol) return
-        const rawVal = row[csvCol]
-        if (rawVal === undefined || rawVal === '') return
+      if (targetType === 'dependents') {
+        const depPayload: Partial<Dependent> = {}
 
-        if (sysField === 'categoria') {
-          // Tenta número direto ou casa pelo nome da categoria se veio como texto
-          const cleaned = rawVal.replace(/\D/g, '')
-          if (cleaned) {
-            memberPayload.categoria = Number(cleaned)
-          } else {
-            const normalized = rawVal.trim().toUpperCase()
-            const matched = CATEGORIAS_OFICIAIS.find(
-              (c) =>
-                c.label.toUpperCase() === normalized || normalized.includes(c.label.toUpperCase()),
-            )
-            memberPayload.categoria = matched ? matched.numero : undefined
+        Object.entries(mappings).forEach(([sysField, csvCol]) => {
+          if (!csvCol) return
+          const rawVal = row[csvCol]
+          if (rawVal === undefined || rawVal === '') return
+
+          if (sysField === 'controle') {
+            depPayload.controle = Number(rawVal.replace(/\D/g, '')) || undefined
+          } else if (sysField === 'cpf_titular') {
+            depPayload.cpf_titular = normalizeCpf(rawVal) || rawVal.trim()
+          } else if (sysField === 'cpf_dep') {
+            depPayload.cpf_dep = normalizeCpf(rawVal) || ''
+          } else if (sysField === 'nome') {
+            depPayload.nome = rawVal.trim().toUpperCase()
+          } else if (sysField === 'situacao') {
+            // Situação: D=Dependente, B=Beneficiário, C=Dependente e Beneficiário
+            const s = rawVal.trim().toUpperCase()
+            if (['D', 'B', 'C'].includes(s)) {
+              depPayload.situacao = s as Dependent['situacao']
+            } else {
+              // fallback se veio o texto
+              if (s.includes('BENEF') && s.includes('DEP')) depPayload.situacao = 'C'
+              else if (s.includes('BENEF')) depPayload.situacao = 'B'
+              else depPayload.situacao = 'D'
+            }
+          } else if (sysField === 'grau_parentesco') {
+            // Grau: F=Filho, P=Pai, M=Mãe, O=Outros, T=Titular, E=Esposo(a)
+            const g = rawVal.trim().toUpperCase()
+            if (['F', 'P', 'M', 'O', 'T', 'E'].includes(g)) {
+              depPayload.grau_parentesco = g as Dependent['grau_parentesco']
+            } else {
+              depPayload.grau_parentesco = 'O'
+            }
+          } else if (sysField === 'email') {
+            depPayload.email = rawVal.trim()
+          } else if (sysField === 'telefone') {
+            depPayload.telefone = rawVal.trim()
           }
-        } else if (sysField === 'controle' || sysField === 'formadesconto') {
-          memberPayload[sysField] = Number(rawVal.replace(/\D/g, '')) || undefined
-        } else if (sysField === 'valormensal') {
-          // Trata 10500 como 105.00 se veio da planilha em centavos, ou float padrão
-          const num = parseFloat(rawVal.replace(',', '.'))
-          memberPayload.valormensal = isNaN(num) ? 0 : num > 1000 ? num / 100 : num
-        } else if (
-          sysField === 'dtanasc' ||
-          sysField === 'adesao' ||
-          sysField === 'data_inclusao' ||
-          sysField === 'data_alteracao' ||
-          sysField === 'data_exclusao'
-        ) {
-          // Converte formato YYYYMMDD ou DD/MM/YYYY para ISO se necessário
-          let formattedDate = rawVal
-          if (/^\d{8}$/.test(rawVal)) {
-            // YYYYMMDD
-            const y = rawVal.substring(0, 4)
-            const m = rawVal.substring(4, 6)
-            const d = rawVal.substring(6, 8)
-            formattedDate = `${y}-${m}-${d} 00:00:00.000Z`
-          }
-          memberPayload[sysField] = formattedDate
-        } else if (sysField === 'usuario_sistema') {
-          memberPayload.usuario_sistema =
-            rawVal.toLowerCase() === 'sim' || rawVal.toLowerCase() === 'true' || rawVal === '1'
-        } else {
-          // text fields
-          ;(memberPayload as Record<string, unknown>)[sysField] = rawVal
+        })
+
+        // Se não tiver nome ou titular, pula linha
+        if (!depPayload.nome || !depPayload.cpf_titular) {
+          errorCount++
+          continue
         }
-      })
 
-      // Default vinculo se ausente
-      if (!memberPayload.vinculo) {
-        memberPayload.vinculo = 'associado'
+        if (!depPayload.situacao) depPayload.situacao = 'D'
+        if (!depPayload.grau_parentesco) depPayload.grau_parentesco = 'O'
+
+        try {
+          await createDependent(depPayload)
+          successCount++
+        } catch (err: unknown) {
+          console.error('Falha ao importar dependente linha', i + 1, err)
+          errorCount++
+        }
+      } else {
+        // Members
+        const memberPayload: Partial<Member> = {}
+
+        Object.entries(mappings).forEach(([sysField, csvCol]) => {
+          if (!csvCol) return
+          const rawVal = row[csvCol]
+          if (rawVal === undefined || rawVal === '') return
+
+          if (sysField === 'categoria') {
+            const cleaned = rawVal.replace(/\D/g, '')
+            if (cleaned) {
+              memberPayload.categoria = Number(cleaned)
+            } else {
+              const normalized = rawVal.trim().toUpperCase()
+              const matched = CATEGORIAS_OFICIAIS.find(
+                (c) =>
+                  c.label.toUpperCase() === normalized ||
+                  normalized.includes(c.label.toUpperCase()),
+              )
+              memberPayload.categoria = matched ? matched.numero : undefined
+            }
+          } else if (sysField === 'controle' || sysField === 'formadesconto') {
+            memberPayload[sysField] = Number(rawVal.replace(/\D/g, '')) || undefined
+          } else if (sysField === 'valormensal') {
+            const num = parseFloat(rawVal.replace(',', '.'))
+            memberPayload.valormensal = isNaN(num) ? 0 : num > 1000 ? num / 100 : num
+          } else if (
+            sysField === 'dtanasc' ||
+            sysField === 'adesao' ||
+            sysField === 'data_inclusao' ||
+            sysField === 'data_alteracao' ||
+            sysField === 'data_exclusao'
+          ) {
+            let formattedDate = rawVal
+            if (/^\d{8}$/.test(rawVal)) {
+              const y = rawVal.substring(0, 4)
+              const m = rawVal.substring(4, 6)
+              const d = rawVal.substring(6, 8)
+              formattedDate = `${y}-${m}-${d} 00:00:00.000Z`
+            }
+            memberPayload[sysField] = formattedDate
+          } else if (sysField === 'usuario_sistema') {
+            memberPayload.usuario_sistema =
+              rawVal.toLowerCase() === 'sim' || rawVal.toLowerCase() === 'true' || rawVal === '1'
+          } else {
+            ;(memberPayload as Record<string, unknown>)[sysField] = rawVal
+          }
+        })
+
+        if (!memberPayload.vinculo) {
+          memberPayload.vinculo = 'associado'
+        }
+
+        if (memberPayload.vinculo === 'funcionario' || memberPayload.vinculo === 'diretoria') {
+          memberPayload.valormensal = 0
+        }
+
+        try {
+          await createMember(memberPayload)
+          successCount++
+        } catch (err: unknown) {
+          console.error('Falha ao importar membro linha', i + 1, err)
+          errorCount++
+        }
       }
 
-      // Regra de isenção de mensalidade
-      if (memberPayload.vinculo === 'funcionario' || memberPayload.vinculo === 'diretoria') {
-        memberPayload.valormensal = 0
-      }
-
-      try {
-        await createMember(memberPayload)
-        successCount++
-      } catch (err: unknown) {
-        console.error('Falha ao importar linha', i + 1, err)
-        errorCount++
-      }
-
-      // Atualiza progresso a cada lote/item
       setProgress(Math.round(((i + 1) / total) * 100))
     }
 
     setIsImporting(false)
     setImportSummary({ total, success: successCount, errors: errorCount })
 
+    const entidadeLabel = targetType === 'dependents' ? 'dependentes/beneficiários' : 'associados'
     toast({
       title: 'Importação finalizada',
-      description: `${successCount} associados importados com sucesso! ${errorCount > 0 ? `(${errorCount} com erro ou já existentes)` : ''}`,
+      description: `${successCount} ${entidadeLabel} importados com sucesso! ${errorCount > 0 ? `(${errorCount} com erro ou já existentes)` : ''}`,
     })
 
     onSuccess()
   }
+
+  const isDependents = targetType === 'dependents'
 
   return (
     <Dialog
@@ -288,24 +419,54 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-xl font-bold text-[#0F3A4D]">
             <FileSpreadsheet className="h-6 w-6 text-[#2E9E6B]" />
-            Importar Associados via CSV
+            Importar Dados via CSV
           </DialogTitle>
           <DialogDescription className="text-sm text-slate-600">
-            Faça o upload do arquivo CSV para mapear as colunas e carregar os associados na base de
-            dados.
+            Carregue planilhas de Associados ou Dependentes/Beneficiários com mapeamento visual de
+            colunas.
           </DialogDescription>
         </DialogHeader>
 
-        {/* Etapa 1: Upload */}
+        {/* Etapa 1: Upload e seleção do tipo */}
         {step === 1 && (
-          <div className="py-6">
+          <div className="space-y-4 py-4">
+            <div className="flex items-center justify-center gap-3">
+              <span className="text-xs font-semibold text-slate-700">Importar para:</span>
+              <div className="inline-flex rounded-lg bg-slate-100 p-1 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setTargetType('members')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
+                    targetType === 'members'
+                      ? 'bg-white text-[#0F3A4D] shadow-xs font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Users className="h-3.5 w-3.5" /> Associados
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTargetType('dependents')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
+                    targetType === 'dependents'
+                      ? 'bg-white text-[#0F3A4D] shadow-xs font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Users2 className="h-3.5 w-3.5" /> Dependentes / Beneficiários
+                </button>
+              </div>
+            </div>
+
             <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-teal-200 bg-teal-50/30 p-10 text-center transition-all hover:border-[#2E9E6B] hover:bg-teal-50/60 cursor-pointer">
               <UploadCloud className="h-12 w-12 text-[#0F3A4D]" />
               <span className="mt-3 text-base font-semibold text-[#0F3A4D]">
                 Clique aqui para selecionar ou arraste o arquivo CSV
               </span>
               <span className="mt-1 text-xs text-slate-500">
-                Suporta formato CSV delimitado por ponto e vírgula (;) ou vírgula (,)
+                {isDependents
+                  ? 'Planilha de dependentes (controle, cpf_titular, cpf_dep, nome, grau_parentesco, situacao...)'
+                  : 'Planilha de associados cadastrais'}
               </span>
               <input type="file" accept=".csv" onChange={handleFileUpload} className="hidden" />
             </label>
@@ -329,26 +490,46 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
               </button>
             </div>
 
-            <p className="text-xs font-semibold text-slate-700 uppercase tracking-wider">
-              Mapeamento de Campos do Sistema
-            </p>
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-slate-700 uppercase tracking-wider">
+                Mapeamento de Campos do Sistema
+              </p>
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-slate-500">Destino:</span>
+                <Select
+                  value={targetType}
+                  onValueChange={(val) => handleSwitchTargetType(val as ImportTargetType)}
+                >
+                  <SelectTrigger className="h-7 text-xs w-48 bg-white">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="members">Associados (members)</SelectItem>
+                    <SelectItem value="dependents">Dependentes (dependents)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
 
             <div className="max-h-60 overflow-y-auto rounded-lg border border-slate-200 p-2 space-y-2 bg-slate-50/50">
               <div className="grid grid-cols-2 gap-3 px-2 py-1 text-xs font-bold text-slate-500 border-b border-slate-200">
-                <span>Campo no Sistema</span>
+                <span>Campo no Sistema ({isDependents ? 'Dependentes' : 'Associados'})</span>
                 <span>Coluna Correspondente no CSV</span>
               </div>
-              {SYSTEM_FIELDS.map((sf) => (
-                <div key={sf.key} className="grid grid-cols-2 items-center gap-3 px-2 py-1 text-xs">
+              {activeFields.map((sf) => (
+                <div
+                  key={String(sf.key)}
+                  className="grid grid-cols-2 items-center gap-3 px-2 py-1 text-xs"
+                >
                   <span className="font-medium text-slate-800">
                     {sf.label} {sf.required && <span className="text-red-500">*</span>}
                   </span>
                   <Select
-                    value={mappings[sf.key] || 'none'}
+                    value={mappings[sf.key as string] || 'none'}
                     onValueChange={(val) =>
                       setMappings((prev) => ({
                         ...prev,
-                        [sf.key]: val === 'none' ? '' : val,
+                        [sf.key as string]: val === 'none' ? '' : val,
                       }))
                     }
                   >
@@ -381,6 +562,10 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                     .map(([sysKey, csvCol]) => {
                       const val = parsedRows[0]?.[csvCol] || '(vazio)'
                       const isCat = sysKey === 'categoria' && val !== '(vazio)'
+                      const isSit = isDependents && sysKey === 'situacao' && val !== '(vazio)'
+                      const isParentesco =
+                        isDependents && sysKey === 'grau_parentesco' && val !== '(vazio)'
+
                       return (
                         <span
                           key={sysKey}
@@ -390,6 +575,16 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                           {isCat && !isNaN(Number(val)) && (
                             <span className="text-teal-700 font-semibold ml-1">
                               ({getCategoriaLabel(Number(val))})
+                            </span>
+                          )}
+                          {isSit && (
+                            <span className="text-teal-700 font-semibold ml-1">
+                              ({getSituacaoLabel(val)})
+                            </span>
+                          )}
+                          {isParentesco && (
+                            <span className="text-teal-700 font-semibold ml-1">
+                              ({getGrauParentescoLabel(val)})
                             </span>
                           )}
                         </span>
@@ -412,7 +607,9 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
             {isImporting ? (
               <div className="flex flex-col items-center gap-3">
                 <Loader2 className="h-10 w-10 animate-spin text-[#0F3A4D]" />
-                <h3 className="text-base font-bold text-[#1A2B3C]">Importando associados...</h3>
+                <h3 className="text-base font-bold text-[#1A2B3C]">
+                  Importando {isDependents ? 'dependentes/beneficiários' : 'associados'}...
+                </h3>
                 <p className="text-xs text-slate-500">
                   Criando registros na base do PocketBase. Por favor, aguarde.
                 </p>

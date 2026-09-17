@@ -3,6 +3,7 @@ import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
 import {
   LayoutDashboard,
   Users,
+  Users2,
   CreditCard,
   Gift,
   CalendarDays,
@@ -42,6 +43,12 @@ export default function Layout() {
       roles: ['admin', 'analista', 'atendente'],
     },
     {
+      to: '/dependentes',
+      label: 'Dependentes',
+      icon: Users2,
+      roles: ['admin', 'analista', 'atendente'],
+    },
+    {
       to: '/mensalidades',
       label: 'Mensalidades',
       icon: CreditCard,
@@ -74,6 +81,7 @@ export default function Layout() {
     if (path === '/') return 'Visão Geral & Indicadores'
     if (path.startsWith('/associados/')) return 'Detalhes do Associado'
     if (path.startsWith('/associados')) return 'Gestão de Associados'
+    if (path.startsWith('/dependentes')) return 'Dependentes & Beneficiários'
     if (path.startsWith('/mensalidades')) return 'Controle de Mensalidades'
     if (path.startsWith('/beneficios')) return 'Benefícios da Associação'
     if (path.startsWith('/servicos')) return 'Agenda de Serviços & Profissionais'

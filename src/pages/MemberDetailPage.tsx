@@ -16,6 +16,9 @@ import {
   CheckCircle,
   Clock,
   AlertCircle,
+  Users2,
+  Plus,
+  Trash2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -25,9 +28,33 @@ import { getMemberById, getMemberAuditLogs } from '@/services/members'
 import { getMemberPayments } from '@/services/payments'
 import { getMemberBenefits } from '@/services/benefits'
 import { getMemberAppointments } from '@/services/services'
-import { Member, Payment, MemberBenefit, MemberAuditLog, Appointment } from '@/types/association'
+import { getDependentsByMemberCpf, deleteDependent, formatCpf } from '@/services/dependents'
+import {
+  getSituacaoLabel,
+  getSituacaoBadgeClass,
+  getGrauParentescoLabel,
+} from '@/lib/constants/dependents'
+import {
+  Dependent,
+  Member,
+  Payment,
+  MemberBenefit,
+  MemberAuditLog,
+  Appointment,
+} from '@/types/association'
 import { MemberModal } from '@/components/MemberModal'
+import { DependentModal } from '@/components/DependentModal'
 import { getCategoriaLabel } from '@/lib/constants/categories'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 
 export default function MemberDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -43,6 +70,12 @@ export default function MemberDetailPage() {
   const [benefits, setBenefits] = useState<MemberBenefit[]>([])
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [auditLogs, setAuditLogs] = useState<MemberAuditLog[]>([])
+  const [dependents, setDependents] = useState<Dependent[]>([])
+
+  // Modal de Dependente no contexto do associado
+  const [dependentModalOpen, setDependentModalOpen] = useState(false)
+  const [selectedDependent, setSelectedDependent] = useState<Dependent | null>(null)
+  const [deleteDepId, setDeleteDepId] = useState<string | null>(null)
 
   const fetchAllDetails = useCallback(async () => {
     if (!id) return
@@ -52,17 +85,19 @@ export default function MemberDetailPage() {
       setMember(m)
 
       // Busca dados relacionados em paralelo
-      const [pRes, bRes, aRes, logRes] = await Promise.all([
+      const [pRes, bRes, aRes, logRes, depRes] = await Promise.all([
         getMemberPayments(id).catch(() => []),
         getMemberBenefits(id).catch(() => []),
         getMemberAppointments(id).catch(() => []),
         getMemberAuditLogs(id).catch(() => ({ items: [] })),
+        m.cpf ? getDependentsByMemberCpf(m.cpf).catch(() => []) : Promise.resolve([]),
       ])
 
       setPayments(pRes)
       setBenefits(bRes)
       setAppointments(aRes)
       setAuditLogs(logRes.items || [])
+      setDependents(depRes)
     } catch (err: unknown) {
       console.error(err)
       toast({
@@ -96,6 +131,32 @@ export default function MemberDetailPage() {
     .slice(0, 2)
     .map((s) => s[0].toUpperCase())
     .join('')
+
+  const handleDeleteDependent = async () => {
+    if (!deleteDepId) return
+    try {
+      await deleteDependent(deleteDepId)
+      toast({ title: 'Sucesso', description: 'Dependente excluído.' })
+      setDeleteDepId(null)
+      if (member?.cpf) {
+        const deps = await getDependentsByMemberCpf(member.cpf)
+        setDependents(deps)
+      }
+    } catch (err: unknown) {
+      toast({
+        title: 'Erro ao excluir dependente',
+        description: err instanceof Error ? err.message : 'Falha ao remover.',
+        variant: 'destructive',
+      })
+    }
+  }
+
+  const reloadDependents = async () => {
+    if (member?.cpf) {
+      const deps = await getDependentsByMemberCpf(member.cpf)
+      setDependents(deps)
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -176,9 +237,12 @@ export default function MemberDetailPage() {
 
       {/* Tabs with Sections */}
       <Tabs defaultValue="pessoais" className="w-full">
-        <TabsList className="grid w-full grid-cols-2 md:grid-cols-6 bg-slate-100/80 p-1 rounded-xl">
+        <TabsList className="grid w-full grid-cols-2 md:grid-cols-7 bg-slate-100/80 p-1 rounded-xl">
           <TabsTrigger value="pessoais" className="gap-1.5 text-xs">
             <User className="h-3.5 w-3.5" /> Dados Pessoais
+          </TabsTrigger>
+          <TabsTrigger value="dependentes" className="gap-1.5 text-xs">
+            <Users2 className="h-3.5 w-3.5" /> Dependentes ({dependents.length})
           </TabsTrigger>
           <TabsTrigger value="endereco" className="gap-1.5 text-xs">
             <MapPin className="h-3.5 w-3.5" /> Endereço
@@ -196,7 +260,6 @@ export default function MemberDetailPage() {
             <History className="h-3.5 w-3.5" /> Auditoria ({auditLogs.length})
           </TabsTrigger>
         </TabsList>
-
         {/* 1. Aba Dados Pessoais */}
         <TabsContent value="pessoais" className="mt-4">
           <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -272,6 +335,133 @@ export default function MemberDetailPage() {
                 </span>
               </div>
             </div>
+          </div>
+        </TabsContent>
+
+        {/* 1.1 Aba Dependentes / Beneficiários */}
+        <TabsContent value="dependentes" className="mt-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-[#0F3A4D] uppercase tracking-wider flex items-center gap-2">
+                  <Users2 className="h-4 w-4 text-[#2E9E6B]" />
+                  Dependentes & Beneficiários Vinculados
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Registros associados ao CPF do titular (
+                  {formatCpf(member.cpf) || 'CPF não cadastrado'}).
+                </p>
+              </div>
+
+              <Button
+                onClick={() => {
+                  setSelectedDependent(null)
+                  setDependentModalOpen(true)
+                }}
+                disabled={!member.cpf}
+                size="sm"
+                className="bg-[#2E9E6B] text-white hover:bg-[#258257] gap-1.5 text-xs h-8 shadow-xs self-start sm:self-auto"
+                title={
+                  !member.cpf ? 'Cadastre o CPF do associado para adicionar dependentes' : undefined
+                }
+              >
+                <Plus className="h-3.5 w-3.5" /> Adicionar Dependente
+              </Button>
+            </div>
+
+            {!member.cpf ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
+                <p className="font-semibold">CPF do associado não cadastrado</p>
+                <p className="mt-1">
+                  Para vincular dependentes e beneficiários, cadastre o CPF deste associado na aba
+                  de edição do cadastro.
+                </p>
+              </div>
+            ) : dependents.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg">
+                <Users2 className="h-8 w-8 mx-auto text-slate-300 mb-2" />
+                <p className="font-medium text-slate-700">
+                  Nenhum dependente ou beneficiário vinculado.
+                </p>
+                <p className="text-slate-400 mt-0.5">
+                  Clique em &quot;Adicionar Dependente&quot; acima para registrar um dependente ou
+                  beneficiário.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-[#F1F5F9] text-slate-700 font-semibold border-b">
+                      <th className="p-2.5">Cód. Controle</th>
+                      <th className="p-2.5">Nome do Dependente</th>
+                      <th className="p-2.5">CPF Dependente</th>
+                      <th className="p-2.5">Parentesco</th>
+                      <th className="p-2.5">Situação</th>
+                      <th className="p-2.5">Telefone</th>
+                      <th className="p-2.5">E-mail</th>
+                      <th className="p-2.5 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {dependents.map((dep) => (
+                      <tr key={dep.id} className="hover:bg-slate-50/80">
+                        <td className="p-2.5 font-mono text-slate-600 font-medium">
+                          {dep.controle || '-'}
+                        </td>
+                        <td className="p-2.5 font-semibold text-[#1A2B3C]">{dep.nome}</td>
+                        <td className="p-2.5 font-mono text-slate-600">
+                          {formatCpf(dep.cpf_dep) || '-'}
+                        </td>
+                        <td className="p-2.5 font-medium">
+                          <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-800 border border-slate-200">
+                            {getGrauParentescoLabel(dep.grau_parentesco)}
+                          </span>
+                        </td>
+                        <td className="p-2.5">
+                          <span
+                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold border ${getSituacaoBadgeClass(dep.situacao)}`}
+                          >
+                            {getSituacaoLabel(dep.situacao)}
+                          </span>
+                        </td>
+                        <td className="p-2.5 text-slate-600 whitespace-nowrap">
+                          {dep.telefone || '-'}
+                        </td>
+                        <td className="p-2.5 text-slate-600 max-w-[150px] truncate">
+                          {dep.email || '-'}
+                        </td>
+                        <td className="p-2.5 text-right whitespace-nowrap">
+                          <div className="flex items-center justify-end gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title="Editar"
+                              onClick={() => {
+                                setSelectedDependent(dep)
+                                setDependentModalOpen(true)
+                              }}
+                              className="h-7 w-7 text-slate-600 hover:bg-slate-100"
+                            >
+                              <Edit2 className="h-3 w-3" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title="Excluir"
+                              onClick={() => setDeleteDepId(dep.id)}
+                              className="h-7 w-7 text-red-500 hover:bg-red-50"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </TabsContent>
 
@@ -556,6 +746,38 @@ export default function MemberDetailPage() {
         memberToEdit={member}
         onSuccess={fetchAllDetails}
       />
+
+      {/* Modal Adicionar/Editar Dependente com vínculo fixado */}
+      <DependentModal
+        open={dependentModalOpen}
+        onOpenChange={setDependentModalOpen}
+        dependentToEdit={selectedDependent}
+        fixedTitularCpf={member.cpf}
+        fixedTitularNome={member.nome}
+        onSuccess={reloadDependents}
+      />
+
+      {/* Confirmação de exclusão de dependente */}
+      <AlertDialog open={!!deleteDepId} onOpenChange={(open) => !open && setDeleteDepId(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-[#0F3A4D]">Excluir Dependente</AlertDialogTitle>
+            <AlertDialogDescription>
+              Tem certeza que deseja remover este dependente/beneficiário do associado? Esta ação
+              não pode ser desfeita.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDeleteDependent}
+              className="bg-red-600 text-white hover:bg-red-700"
+            >
+              Sim, Excluir
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

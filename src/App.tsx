@@ -11,6 +11,7 @@ import Index from '@/pages/Index'
 import LoginPage from '@/pages/LoginPage'
 import MembersPage from '@/pages/MembersPage'
 import MemberDetailPage from '@/pages/MemberDetailPage'
+import DependentsPage from '@/pages/DependentsPage'
 import PaymentsPage from '@/pages/PaymentsPage'
 import BenefitsPage from '@/pages/BenefitsPage'
 import ServicesPage from '@/pages/ServicesPage'
@@ -58,6 +59,9 @@ const App = () => (
             {/* 2. Associados e Detalhes */}
             <Route path="/associados" element={<MembersPage />} />
             <Route path="/associados/:id" element={<MemberDetailPage />} />
+
+            {/* 2.1 Dependentes e Beneficiários */}
+            <Route path="/dependentes" element={<DependentsPage />} />
 
             {/* 3. Mensalidades (Admin & Analista) */}
             <Route
