@@ -4,6 +4,7 @@ import {
   Users,
   UserPlus,
   FileSpreadsheet,
+  FolderArchive,
   Search,
   Filter,
   Eye,
@@ -43,6 +44,7 @@ import { getMembers, deleteMember } from '@/services/members'
 import { Member } from '@/types/association'
 import { CsvImportModal } from '@/components/CsvImportModal'
 import { MemberModal } from '@/components/MemberModal'
+import { DocumentBatchImportModal } from '@/components/DocumentBatchImportModal'
 import { useRealtime } from '@/hooks/use-realtime'
 import { CATEGORIAS_OFICIAIS, getCategoriaLabel } from '@/lib/constants/categories'
 
@@ -67,6 +69,7 @@ export default function MembersPage() {
   // Modais
   const [csvModalOpen, setCsvModalOpen] = useState(false)
   const [memberModalOpen, setMemberModalOpen] = useState(false)
+  const [batchDocModalOpen, setBatchDocModalOpen] = useState(false)
   const [selectedMember, setSelectedMember] = useState<Member | null>(null)
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null)
 
@@ -166,9 +169,18 @@ export default function MembersPage() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           <Button
+            onClick={() => setBatchDocModalOpen(true)}
+            variant="outline"
+            className="border-teal-700/30 text-[#0F3A4D] hover:bg-teal-50 gap-2 h-10 shadow-sm text-xs"
+          >
+            <FolderArchive className="h-4 w-4 text-[#2E9E6B]" />
+            Importar Documentos em Lote
+          </Button>
+
+          <Button
             onClick={() => setCsvModalOpen(true)}
             variant="outline"
-            className="border-teal-700/30 text-[#0F3A4D] hover:bg-teal-50 gap-2 h-10 shadow-sm"
+            className="border-teal-700/30 text-[#0F3A4D] hover:bg-teal-50 gap-2 h-10 shadow-sm text-xs"
           >
             <FileSpreadsheet className="h-4 w-4 text-[#2E9E6B]" />
             Importar CSV
@@ -179,7 +191,7 @@ export default function MembersPage() {
               setSelectedMember(null)
               setMemberModalOpen(true)
             }}
-            className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-2 h-10 shadow-sm"
+            className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-2 h-10 shadow-sm text-xs"
           >
             <UserPlus className="h-4 w-4" />
             Novo Associado
@@ -497,6 +509,13 @@ export default function MembersPage() {
 
       {/* Modal Importar CSV */}
       <CsvImportModal open={csvModalOpen} onOpenChange={setCsvModalOpen} onSuccess={fetchMembers} />
+
+      {/* Modal Importador de Documentos em Lote */}
+      <DocumentBatchImportModal
+        open={batchDocModalOpen}
+        onOpenChange={setBatchDocModalOpen}
+        onSuccess={fetchMembers}
+      />
 
       {/* Modal Novo / Editar Associado */}
       <MemberModal

@@ -19,16 +19,24 @@ import {
   Users2,
   Plus,
   Trash2,
+  FileText,
+  FileImage,
+  Download,
+  ExternalLink,
+  FolderArchive,
+  UploadCloud,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useToast } from '@/hooks/use-toast'
+import { useAuth } from '@/contexts/AuthContext'
 import { getMemberById, getMemberAuditLogs } from '@/services/members'
 import { getMemberPayments } from '@/services/payments'
 import { getMemberBenefits } from '@/services/benefits'
 import { getMemberAppointments } from '@/services/services'
 import { getDependentsByMemberCpf, deleteDependent, formatCpf } from '@/services/dependents'
+import { getMemberDocuments, deleteDocument, getDocumentFileUrl } from '@/services/documents'
 import {
   getSituacaoLabel,
   getSituacaoBadgeClass,
@@ -41,9 +49,12 @@ import {
   MemberBenefit,
   MemberAuditLog,
   Appointment,
+  AssociationDocument,
 } from '@/types/association'
 import { MemberModal } from '@/components/MemberModal'
 import { DependentModal } from '@/components/DependentModal'
+import { DocumentUploadModal } from '@/components/DocumentUploadModal'
+import { DocumentBatchImportModal } from '@/components/DocumentBatchImportModal'
 import { getCategoriaLabel } from '@/lib/constants/categories'
 import {
   AlertDialog,
@@ -60,6 +71,7 @@ export default function MemberDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { toast } = useToast()
+  const { perfil } = useAuth()
 
   const [member, setMember] = useState<Member | null>(null)
   const [loading, setLoading] = useState(true)
@@ -71,11 +83,18 @@ export default function MemberDetailPage() {
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [auditLogs, setAuditLogs] = useState<MemberAuditLog[]>([])
   const [dependents, setDependents] = useState<Dependent[]>([])
+  const [documents, setDocuments] = useState<AssociationDocument[]>([])
 
   // Modal de Dependente no contexto do associado
   const [dependentModalOpen, setDependentModalOpen] = useState(false)
   const [selectedDependent, setSelectedDependent] = useState<Dependent | null>(null)
   const [deleteDepId, setDeleteDepId] = useState<string | null>(null)
+
+  // Modais de Documentos
+  const [docUploadModalOpen, setDocUploadModalOpen] = useState(false)
+  const [docBatchModalOpen, setDocBatchModalOpen] = useState(false)
+  const [selectedDocument, setSelectedDocument] = useState<AssociationDocument | null>(null)
+  const [deleteDocId, setDeleteDocId] = useState<string | null>(null)
 
   const fetchAllDetails = useCallback(async () => {
     if (!id) return
@@ -85,12 +104,13 @@ export default function MemberDetailPage() {
       setMember(m)
 
       // Busca dados relacionados em paralelo
-      const [pRes, bRes, aRes, logRes, depRes] = await Promise.all([
+      const [pRes, bRes, aRes, logRes, depRes, docRes] = await Promise.all([
         getMemberPayments(id).catch(() => []),
         getMemberBenefits(id).catch(() => []),
         getMemberAppointments(id).catch(() => []),
         getMemberAuditLogs(id).catch(() => ({ items: [] })),
         m.cpf ? getDependentsByMemberCpf(m.cpf).catch(() => []) : Promise.resolve([]),
+        getMemberDocuments(id, m.cpf).catch(() => []),
       ])
 
       setPayments(pRes)
@@ -98,6 +118,7 @@ export default function MemberDetailPage() {
       setAppointments(aRes)
       setAuditLogs(logRes.items || [])
       setDependents(depRes)
+      setDocuments(docRes)
     } catch (err: unknown) {
       console.error(err)
       toast({
@@ -157,6 +178,31 @@ export default function MemberDetailPage() {
       setDependents(deps)
     }
   }
+
+  const reloadDocuments = async () => {
+    if (id) {
+      const docs = await getMemberDocuments(id, member?.cpf)
+      setDocuments(docs)
+    }
+  }
+
+  const handleDeleteDocument = async () => {
+    if (!deleteDocId) return
+    try {
+      await deleteDocument(deleteDocId)
+      toast({ title: 'Sucesso', description: 'Documento excluído com sucesso.' })
+      setDeleteDocId(null)
+      reloadDocuments()
+    } catch (err: unknown) {
+      toast({
+        title: 'Erro ao excluir documento',
+        description: err instanceof Error ? err.message : 'Falha ao remover arquivo.',
+        variant: 'destructive',
+      })
+    }
+  }
+
+  const canDelete = perfil === 'admin' || perfil === 'analista'
 
   return (
     <div className="space-y-6">
@@ -237,29 +283,35 @@ export default function MemberDetailPage() {
 
       {/* Tabs with Sections */}
       <Tabs defaultValue="pessoais" className="w-full">
-        <TabsList className="grid w-full grid-cols-2 md:grid-cols-7 bg-slate-100/80 p-1 rounded-xl">
-          <TabsTrigger value="pessoais" className="gap-1.5 text-xs">
-            <User className="h-3.5 w-3.5" /> Dados Pessoais
+        <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 md:grid-cols-8 bg-slate-100/80 p-1 rounded-xl">
+          <TabsTrigger value="pessoais" className="gap-1 text-xs">
+            <User className="h-3.5 w-3.5" /> Pessoais
           </TabsTrigger>
-          <TabsTrigger value="dependentes" className="gap-1.5 text-xs">
+          <TabsTrigger
+            value="documentos"
+            className="gap-1 text-xs font-semibold text-[#0F3A4D] data-[state=active]:bg-[#0F3A4D] data-[state=active]:text-white"
+          >
+            <FileText className="h-3.5 w-3.5" /> Documentos ({documents.length})
+          </TabsTrigger>
+          <TabsTrigger value="dependentes" className="gap-1 text-xs">
             <Users2 className="h-3.5 w-3.5" /> Dependentes ({dependents.length})
           </TabsTrigger>
-          <TabsTrigger value="endereco" className="gap-1.5 text-xs">
+          <TabsTrigger value="endereco" className="gap-1 text-xs">
             <MapPin className="h-3.5 w-3.5" /> Endereço
           </TabsTrigger>
-          <TabsTrigger value="bancarios" className="gap-1.5 text-xs">
-            <Landmark className="h-3.5 w-3.5" /> Dados Bancários
+          <TabsTrigger value="bancarios" className="gap-1 text-xs">
+            <Landmark className="h-3.5 w-3.5" /> Bancários
           </TabsTrigger>
-          <TabsTrigger value="mensalidades" className="gap-1.5 text-xs">
+          <TabsTrigger value="mensalidades" className="gap-1 text-xs">
             <CreditCard className="h-3.5 w-3.5" /> Mensalidades ({payments.length})
           </TabsTrigger>
-          <TabsTrigger value="beneficios" className="gap-1.5 text-xs">
-            <Gift className="h-3.5 w-3.5" /> Benefícios & Agenda
+          <TabsTrigger value="beneficios" className="gap-1 text-xs">
+            <Gift className="h-3.5 w-3.5" /> Benefícios
           </TabsTrigger>
-          <TabsTrigger value="auditoria" className="gap-1.5 text-xs">
+          <TabsTrigger value="auditoria" className="gap-1 text-xs">
             <History className="h-3.5 w-3.5" /> Auditoria ({auditLogs.length})
           </TabsTrigger>
-        </TabsList>
+        </TabsList>{' '}
         {/* 1. Aba Dados Pessoais */}
         <TabsContent value="pessoais" className="mt-4">
           <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -337,7 +389,185 @@ export default function MemberDetailPage() {
             </div>
           </div>
         </TabsContent>
+        {/* 1.0 Aba Documentos Digitalizados */}
+        <TabsContent value="documentos" className="mt-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-[#0F3A4D] uppercase tracking-wider flex items-center gap-2">
+                  <FileText className="h-4 w-4 text-[#2E9E6B]" />
+                  Documentos Digitalizados do Associado
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Fichas de adesão, recadastramentos e pedidos de benefícios arquivados.
+                </p>
+              </div>
 
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                <Button
+                  onClick={() => setDocBatchModalOpen(true)}
+                  variant="outline"
+                  size="sm"
+                  className="border-teal-700/30 text-[#0F3A4D] hover:bg-teal-50 gap-1.5 text-xs h-8 shadow-xs"
+                >
+                  <FolderArchive className="h-3.5 w-3.5 text-[#2E9E6B]" />
+                  Importar em Lote
+                </Button>
+
+                <Button
+                  onClick={() => {
+                    setSelectedDocument(null)
+                    setDocUploadModalOpen(true)
+                  }}
+                  size="sm"
+                  className="bg-[#2E9E6B] text-white hover:bg-[#258257] gap-1.5 text-xs h-8 shadow-xs"
+                >
+                  <UploadCloud className="h-3.5 w-3.5" />
+                  Novo Documento
+                </Button>
+              </div>
+            </div>
+
+            {documents.length === 0 ? (
+              <div className="py-10 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg">
+                <FileText className="h-9 w-9 mx-auto text-slate-300 mb-2" />
+                <p className="font-semibold text-slate-700">
+                  Nenhum documento digitalizado arquivado para este associado.
+                </p>
+                <p className="text-slate-400 mt-1">
+                  Use os botões &quot;Novo Documento&quot; para envio individual/múltiplo ou
+                  &quot;Importar em Lote&quot; para envio massivo por CPF.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-[#F1F5F9] text-slate-700 font-semibold border-b">
+                      <th className="p-2.5">Tipo do Documento</th>
+                      <th className="p-2.5">Arquivo</th>
+                      <th className="p-2.5">Descrição</th>
+                      <th className="p-2.5">Data Documento</th>
+                      <th className="p-2.5">Registrado Por</th>
+                      <th className="p-2.5">Data de Upload</th>
+                      <th className="p-2.5 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {documents.map((doc) => {
+                      const isPdf = doc.arquivo.toLowerCase().endsWith('.pdf')
+                      const viewUrl = getDocumentFileUrl(doc, false)
+                      const downloadUrl = getDocumentFileUrl(doc, true)
+
+                      const badgeClass =
+                        doc.tipo === 'Ficha de Adesão'
+                          ? 'bg-blue-50 text-blue-700 border-blue-200'
+                          : doc.tipo === 'Ficha de Recadastramento'
+                            ? 'bg-purple-50 text-purple-700 border-purple-200'
+                            : doc.tipo === 'Pedido de Benefício'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-slate-50 text-slate-700 border-slate-200'
+
+                      return (
+                        <tr key={doc.id} className="hover:bg-slate-50/80">
+                          <td className="p-2.5">
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-semibold border ${badgeClass}`}
+                            >
+                              {isPdf ? (
+                                <FileText className="h-3 w-3 text-red-500" />
+                              ) : (
+                                <FileImage className="h-3 w-3 text-blue-500" />
+                              )}
+                              {doc.tipo}
+                            </span>
+                          </td>
+                          <td
+                            className="p-2.5 font-mono text-slate-600 max-w-[180px] truncate"
+                            title={doc.arquivo}
+                          >
+                            {doc.arquivo}
+                          </td>
+                          <td className="p-2.5 text-slate-700 max-w-[200px] truncate">
+                            {doc.descricao || '-'}
+                          </td>
+                          <td className="p-2.5 text-slate-600 whitespace-nowrap">
+                            {doc.data_documento
+                              ? new Date(doc.data_documento).toLocaleDateString('pt-BR')
+                              : '-'}
+                          </td>
+                          <td className="p-2.5 text-slate-600 whitespace-nowrap">
+                            {doc.registrado_por || 'Sistema'}
+                          </td>
+                          <td className="p-2.5 text-slate-500 whitespace-nowrap">
+                            {new Date(doc.created).toLocaleDateString('pt-BR', {
+                              day: '2-digit',
+                              month: '2-digit',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </td>
+                          <td className="p-2.5 text-right whitespace-nowrap">
+                            <div className="flex items-center justify-end gap-1">
+                              {/* Visualizar no navegador */}
+                              <a
+                                href={viewUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Visualizar documento em nova aba"
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-teal-700 hover:bg-teal-50"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                              </a>
+
+                              {/* Baixar arquivo */}
+                              <a
+                                href={downloadUrl}
+                                download
+                                title="Baixar arquivo"
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                              </a>
+
+                              {/* Editar metadados/arquivo */}
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                title="Editar documento"
+                                onClick={() => {
+                                  setSelectedDocument(doc)
+                                  setDocUploadModalOpen(true)
+                                }}
+                                className="h-7 w-7 text-slate-600 hover:bg-slate-100"
+                              >
+                                <Edit2 className="h-3 w-3" />
+                              </Button>
+
+                              {/* Excluir (apenas admin/analista) */}
+                              {canDelete && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  title="Excluir documento"
+                                  onClick={() => setDeleteDocId(doc.id)}
+                                  className="h-7 w-7 text-red-500 hover:bg-red-50"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </TabsContent>
         {/* 1.1 Aba Dependentes / Beneficiários */}
         <TabsContent value="dependentes" className="mt-4">
           <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
@@ -464,7 +694,6 @@ export default function MemberDetailPage() {
             )}
           </div>
         </TabsContent>
-
         {/* 2. Aba Endereço */}
         <TabsContent value="endereco" className="mt-4">
           <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -503,7 +732,6 @@ export default function MemberDetailPage() {
             </div>
           </div>
         </TabsContent>
-
         {/* 3. Aba Dados Bancários */}
         <TabsContent value="bancarios" className="mt-4">
           <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -536,7 +764,6 @@ export default function MemberDetailPage() {
             </div>
           </div>
         </TabsContent>
-
         {/* 4. Aba Mensalidades */}
         <TabsContent value="mensalidades" className="mt-4">
           <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -610,7 +837,6 @@ export default function MemberDetailPage() {
             )}
           </div>
         </TabsContent>
-
         {/* 5. Aba Benefícios & Agenda */}
         <TabsContent value="beneficios" className="mt-4 space-y-6">
           <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -690,7 +916,6 @@ export default function MemberDetailPage() {
             )}
           </div>
         </TabsContent>
-
         {/* 6. Aba Auditoria */}
         <TabsContent value="auditoria" className="mt-4">
           <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -756,6 +981,46 @@ export default function MemberDetailPage() {
         fixedTitularNome={member.nome}
         onSuccess={reloadDependents}
       />
+
+      {/* Modal de Upload de Documento (Individual / Múltiplo / Edição) */}
+      <DocumentUploadModal
+        open={docUploadModalOpen}
+        onOpenChange={setDocUploadModalOpen}
+        member={member}
+        documentToEdit={selectedDocument}
+        onSuccess={reloadDocuments}
+      />
+
+      {/* Modal de Importação em Lote de Documentos */}
+      <DocumentBatchImportModal
+        open={docBatchModalOpen}
+        onOpenChange={setDocBatchModalOpen}
+        onSuccess={reloadDocuments}
+      />
+
+      {/* Confirmação de exclusão de documento */}
+      <AlertDialog open={!!deleteDocId} onOpenChange={(open) => !open && setDeleteDocId(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-[#0F3A4D]">
+              Excluir Documento Digitalizado
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Tem certeza que deseja remover este documento permanentemente do associado? O arquivo
+              físico será apagado. Esta ação não pode ser desfeita.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDeleteDocument}
+              className="bg-red-600 text-white hover:bg-red-700"
+            >
+              Sim, Excluir Documento
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Confirmação de exclusão de dependente */}
       <AlertDialog open={!!deleteDepId} onOpenChange={(open) => !open && setDeleteDepId(null)}>

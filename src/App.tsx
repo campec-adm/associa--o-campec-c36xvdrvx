@@ -12,6 +12,7 @@ import LoginPage from '@/pages/LoginPage'
 import MembersPage from '@/pages/MembersPage'
 import MemberDetailPage from '@/pages/MemberDetailPage'
 import DependentsPage from '@/pages/DependentsPage'
+import DocumentsPage from '@/pages/DocumentsPage'
 import PaymentsPage from '@/pages/PaymentsPage'
 import BenefitsPage from '@/pages/BenefitsPage'
 import ServicesPage from '@/pages/ServicesPage'
@@ -62,6 +63,9 @@ const App = () => (
 
             {/* 2.1 Dependentes e Beneficiários */}
             <Route path="/dependentes" element={<DependentsPage />} />
+
+            {/* 2.2 Documentos Digitalizados */}
+            <Route path="/documentos" element={<DocumentsPage />} />
 
             {/* 3. Mensalidades (Admin & Analista) */}
             <Route
