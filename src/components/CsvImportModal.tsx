@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useRef } from 'react'
 import {
   UploadCloud,
   CheckCircle2,
@@ -9,10 +9,14 @@ import {
   Users2,
   AlertTriangle,
   RefreshCw,
-  Info,
-  Check,
-  Search,
   Filter,
+  Download,
+  RotateCcw,
+  StopCircle,
+  AlertCircle,
+  Clock,
+  Gauge,
+  HelpCircle,
 } from 'lucide-react'
 import {
   Dialog,
@@ -32,7 +36,6 @@ import {
 } from '@/components/ui/select'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Label } from '@/components/ui/label'
-import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import { useToast } from '@/hooks/use-toast'
 import { createMember, updateMember } from '@/services/members'
@@ -47,6 +50,12 @@ import {
   precheckMembersCsv,
   precheckDependentsCsv,
 } from '@/services/importCheck'
+import {
+  processInBatches,
+  downloadFailuresCsv,
+  ImportItemFailure,
+  BatchProcessingProgress,
+} from '@/services/batchImport'
 
 export type ImportTargetType = 'members' | 'dependents'
 export type DuplicateStrategy = 'ignore' | 'update'
@@ -56,6 +65,11 @@ interface CsvImportModalProps {
   onOpenChange: (open: boolean) => void
   defaultTarget?: ImportTargetType
   onSuccess: () => void
+}
+
+interface ImportItemWorkData {
+  rowIndex: number
+  rawRow: Record<string, string>
 }
 
 // Campos disponíveis no schema da coleção `members`
@@ -138,7 +152,21 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
 
   // Execução da importação
   const [isImporting, setIsImporting] = useState(false)
-  const [progress, setProgress] = useState(0)
+  const [isReprocessing, setIsReprocessing] = useState(false)
+  const [wasCancelled, setWasCancelled] = useState(false)
+  const [progressData, setProgressData] = useState<BatchProcessingProgress>({
+    processed: 0,
+    total: 0,
+    inserted: 0,
+    updated: 0,
+    ignored: 0,
+    failed: 0,
+    currentBatch: 0,
+    totalBatches: 0,
+    speedLinesPerSec: 0,
+    percent: 0,
+  })
+
   const [importSummary, setImportSummary] = useState<{
     total: number
     inserted: number
@@ -147,9 +175,19 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     errors: number
   } | null>(null)
 
+  // Relatório de falhas detalhado
+  const [failures, setFailures] = useState<ImportItemFailure[]>([])
+
+  // AbortController para cancelamento
+  const abortControllerRef = useRef<AbortController | null>(null)
+
   const activeFields = targetType === 'dependents' ? DEPENDENT_FIELDS : MEMBER_FIELDS
 
   const resetState = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort()
+      abortControllerRef.current = null
+    }
     setStep(1)
     setFileName('')
     setFileHeaders([])
@@ -160,8 +198,22 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     setAllowedHomonyms(new Set())
     setIsPrechecking(false)
     setIsImporting(false)
-    setProgress(0)
+    setIsReprocessing(false)
+    setWasCancelled(false)
+    setProgressData({
+      processed: 0,
+      total: 0,
+      inserted: 0,
+      updated: 0,
+      ignored: 0,
+      failed: 0,
+      currentBatch: 0,
+      totalBatches: 0,
+      speedLinesPerSec: 0,
+      percent: 0,
+    })
     setImportSummary(null)
+    setFailures([])
     setStrategy('ignore')
     setPreviewFilter('all')
   }
@@ -371,7 +423,263 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     })
   }
 
-  // Executa a importação respeitando a estratégia escolhida
+  // Cancela a importação em andamento
+  const handleCancelImport = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort()
+      setWasCancelled(true)
+      toast({
+        title: 'Cancelando importação...',
+        description: 'Aguardando o encerramento do lote em execução.',
+      })
+    }
+  }
+
+  /**
+   * Constrói e processa um único item de associado
+   */
+  const processSingleMemberItem = async (
+    item: ImportItemWorkData,
+  ): Promise<'inserted' | 'updated' | 'ignored'> => {
+    const { rowIndex, rawRow } = item
+    const check = membersCheck.find((c) => c.rowIndex === rowIndex)
+    const currentStatus = check?.status || 'new'
+
+    // 1. Linhas duplicadas no arquivo CSV são sempre ignoradas
+    if (currentStatus === 'file_duplicate') {
+      return 'ignored'
+    }
+
+    // 2. Já cadastrada: ignorar ou atualizar
+    if (currentStatus === 'db_duplicate') {
+      if (strategy === 'ignore') {
+        return 'ignored'
+      }
+
+      if (strategy === 'update' && check?.conflictingDbMember?.id) {
+        const memberUpdatePayload: Partial<Member> = {}
+        Object.entries(mappings).forEach(([sysField, csvCol]) => {
+          if (!csvCol) return
+          const rawVal = rawRow[csvCol]
+          if (rawVal === undefined || rawVal === '') return
+
+          if (sysField === 'categoria') {
+            const cleaned = rawVal.replace(/\D/g, '')
+            if (cleaned) {
+              memberUpdatePayload.categoria = Number(cleaned)
+            } else {
+              const normalized = rawVal.trim().toUpperCase()
+              const matched = CATEGORIAS_OFICIAIS.find(
+                (c) =>
+                  c.label.toUpperCase() === normalized ||
+                  normalized.includes(c.label.toUpperCase()),
+              )
+              if (matched) memberUpdatePayload.categoria = matched.numero
+            }
+          } else if (sysField === 'controle') {
+            memberUpdatePayload.controle = normalizeControle(rawVal)
+          } else if (sysField === 'formadesconto') {
+            memberUpdatePayload.formadesconto = Number(rawVal.replace(/\D/g, '')) || undefined
+          } else if (sysField === 'cpf') {
+            memberUpdatePayload.cpf = normalizeCpf(rawVal)
+          } else if (sysField === 'valormensal') {
+            const num = parseFloat(rawVal.replace(',', '.'))
+            if (!isNaN(num)) memberUpdatePayload.valormensal = num > 1000 ? num / 100 : num
+          } else if (
+            sysField === 'dtanasc' ||
+            sysField === 'adesao' ||
+            sysField === 'data_inclusao' ||
+            sysField === 'data_alteracao' ||
+            sysField === 'data_exclusao'
+          ) {
+            let formattedDate = rawVal
+            if (/^\d{8}$/.test(rawVal)) {
+              const y = rawVal.substring(0, 4)
+              const m = rawVal.substring(4, 6)
+              const d = rawVal.substring(6, 8)
+              formattedDate = `${y}-${m}-${d} 00:00:00.000Z`
+            }
+            ;(memberUpdatePayload as Record<string, unknown>)[sysField] = formattedDate
+          } else {
+            ;(memberUpdatePayload as Record<string, unknown>)[sysField] = rawVal
+          }
+        })
+
+        await updateMember(check.conflictingDbMember.id, memberUpdatePayload)
+        return 'updated'
+      }
+    }
+
+    // 3. Linha Nova: cria associado
+    const memberPayload: Partial<Member> = {}
+    Object.entries(mappings).forEach(([sysField, csvCol]) => {
+      if (!csvCol) return
+      const rawVal = rawRow[csvCol]
+      if (rawVal === undefined || rawVal === '') return
+
+      if (sysField === 'categoria') {
+        const cleaned = rawVal.replace(/\D/g, '')
+        if (cleaned) {
+          memberPayload.categoria = Number(cleaned)
+        } else {
+          const normalized = rawVal.trim().toUpperCase()
+          const matched = CATEGORIAS_OFICIAIS.find(
+            (c) =>
+              c.label.toUpperCase() === normalized || normalized.includes(c.label.toUpperCase()),
+          )
+          memberPayload.categoria = matched ? matched.numero : undefined
+        }
+      } else if (sysField === 'controle') {
+        memberPayload.controle = normalizeControle(rawVal)
+      } else if (sysField === 'formadesconto') {
+        memberPayload.formadesconto = Number(rawVal.replace(/\D/g, '')) || undefined
+      } else if (sysField === 'cpf') {
+        memberPayload.cpf = normalizeCpf(rawVal)
+      } else if (sysField === 'valormensal') {
+        const num = parseFloat(rawVal.replace(',', '.'))
+        memberPayload.valormensal = isNaN(num) ? 0 : num > 1000 ? num / 100 : num
+      } else if (
+        sysField === 'dtanasc' ||
+        sysField === 'adesao' ||
+        sysField === 'data_inclusao' ||
+        sysField === 'data_alteracao' ||
+        sysField === 'data_exclusao'
+      ) {
+        let formattedDate = rawVal
+        if (/^\d{8}$/.test(rawVal)) {
+          const y = rawVal.substring(0, 4)
+          const m = rawVal.substring(4, 6)
+          const d = rawVal.substring(6, 8)
+          formattedDate = `${y}-${m}-${d} 00:00:00.000Z`
+        }
+        ;(memberPayload as Record<string, unknown>)[sysField] = formattedDate
+      } else if (sysField === 'usuario_sistema') {
+        memberPayload.usuario_sistema =
+          rawVal.toLowerCase() === 'sim' || rawVal.toLowerCase() === 'true' || rawVal === '1'
+      } else {
+        ;(memberPayload as Record<string, unknown>)[sysField] = rawVal
+      }
+    })
+
+    if (!memberPayload.nome) {
+      throw new Error('Nome do associado é obrigatório')
+    }
+
+    if (!memberPayload.vinculo) {
+      memberPayload.vinculo = 'associado'
+    }
+    if (memberPayload.vinculo === 'funcionario' || memberPayload.vinculo === 'diretoria') {
+      memberPayload.valormensal = 0
+    }
+
+    await createMember(memberPayload)
+    return 'inserted'
+  }
+
+  /**
+   * Constrói e processa um único item de dependente
+   */
+  const processSingleDependentItem = async (
+    item: ImportItemWorkData,
+  ): Promise<'inserted' | 'updated' | 'ignored'> => {
+    const { rowIndex, rawRow } = item
+    const check = dependentsCheck.find((c) => c.rowIndex === rowIndex)
+    const isHomonymAllowed = allowedHomonyms.has(rowIndex)
+    const currentStatus = isHomonymAllowed ? 'new' : check?.status || 'new'
+
+    // 1. Linhas marcadas como duplicadas no próprio arquivo CSV são sempre ignoradas
+    if (currentStatus === 'file_duplicate') {
+      return 'ignored'
+    }
+
+    // 2. Linhas já cadastradas no banco
+    if (currentStatus === 'db_duplicate') {
+      if (strategy === 'ignore') {
+        return 'ignored'
+      }
+
+      if (strategy === 'update' && check?.conflictingDbDependent?.id) {
+        const depPayload: Partial<Dependent> = {}
+        Object.entries(mappings).forEach(([sysField, csvCol]) => {
+          if (!csvCol) return
+          const rawVal = rawRow[csvCol]
+          if (rawVal === undefined || rawVal === '') return
+
+          if (sysField === 'controle') {
+            depPayload.controle = normalizeControle(rawVal)
+          } else if (sysField === 'cpf_titular') {
+            depPayload.cpf_titular = normalizeCpf(rawVal) || rawVal.trim()
+          } else if (sysField === 'cpf_dep') {
+            depPayload.cpf_dep = normalizeCpf(rawVal) || ''
+          } else if (sysField === 'nome') {
+            depPayload.nome = rawVal.trim().toUpperCase()
+          } else if (sysField === 'situacao') {
+            const s = rawVal.trim().toUpperCase()
+            if (['D', 'B', 'C'].includes(s)) depPayload.situacao = s as Dependent['situacao']
+          } else if (sysField === 'grau_parentesco') {
+            const g = rawVal.trim().toUpperCase()
+            if (['F', 'P', 'M', 'O', 'T', 'E'].includes(g)) {
+              depPayload.grau_parentesco = g as Dependent['grau_parentesco']
+            }
+          } else if (sysField === 'email') {
+            depPayload.email = rawVal.trim()
+          } else if (sysField === 'telefone') {
+            depPayload.telefone = rawVal.trim()
+          }
+        })
+
+        await updateDependent(check.conflictingDbDependent.id, depPayload)
+        return 'updated'
+      }
+    }
+
+    // 3. Linha Nova: cria registro no banco
+    const depPayload: Partial<Dependent> = {}
+    Object.entries(mappings).forEach(([sysField, csvCol]) => {
+      if (!csvCol) return
+      const rawVal = rawRow[csvCol]
+      if (rawVal === undefined || rawVal === '') return
+
+      if (sysField === 'controle') {
+        depPayload.controle = normalizeControle(rawVal)
+      } else if (sysField === 'cpf_titular') {
+        depPayload.cpf_titular = normalizeCpf(rawVal) || rawVal.trim()
+      } else if (sysField === 'cpf_dep') {
+        depPayload.cpf_dep = normalizeCpf(rawVal) || ''
+      } else if (sysField === 'nome') {
+        depPayload.nome = rawVal.trim().toUpperCase()
+      } else if (sysField === 'situacao') {
+        const s = rawVal.trim().toUpperCase()
+        if (['D', 'B', 'C'].includes(s)) depPayload.situacao = s as Dependent['situacao']
+        else if (s.includes('BENEF') && s.includes('DEP')) depPayload.situacao = 'C'
+        else if (s.includes('BENEF')) depPayload.situacao = 'B'
+        else depPayload.situacao = 'D'
+      } else if (sysField === 'grau_parentesco') {
+        const g = rawVal.trim().toUpperCase()
+        if (['F', 'P', 'M', 'O', 'T', 'E'].includes(g)) {
+          depPayload.grau_parentesco = g as Dependent['grau_parentesco']
+        } else {
+          depPayload.grau_parentesco = 'O'
+        }
+      } else if (sysField === 'email') {
+        depPayload.email = rawVal.trim()
+      } else if (sysField === 'telefone') {
+        depPayload.telefone = rawVal.trim()
+      }
+    })
+
+    if (!depPayload.nome || !depPayload.cpf_titular) {
+      throw new Error('Nome do dependente e CPF do titular são obrigatórios')
+    }
+
+    if (!depPayload.situacao) depPayload.situacao = 'D'
+    if (!depPayload.grau_parentesco) depPayload.grau_parentesco = 'O'
+
+    await createDependent(depPayload)
+    return 'inserted'
+  }
+
+  // Executa a importação respeitando a estratégia escolhida com controle de ritmo em lotes
   const handleImport = async () => {
     if (targetType === 'members') {
       if (!mappings['nome']) {
@@ -394,307 +702,191 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     }
 
     setIsImporting(true)
+    setIsReprocessing(false)
+    setWasCancelled(false)
     setStep(3)
-    setProgress(0)
+    setFailures([])
 
-    let insertedCount = 0
-    let updatedCount = 0
-    let ignoredCount = 0
-    let errorCount = 0
-    const total = parsedRows.length
+    const controller = new AbortController()
+    abortControllerRef.current = controller
 
-    for (let i = 0; i < total; i++) {
-      const rowIndex = i + 1
-      const row = parsedRows[i]
+    const itemsToProcess: ImportItemWorkData[] = parsedRows.map((row, idx) => ({
+      rowIndex: idx + 1,
+      rawRow: row,
+    }))
 
-      if (targetType === 'dependents') {
-        const check = dependentsCheck.find((c) => c.rowIndex === rowIndex)
-        const isHomonymAllowed = allowedHomonyms.has(rowIndex)
-        const currentStatus = isHomonymAllowed ? 'new' : check?.status || 'new'
-
-        // 1. Linhas marcadas como duplicadas no próprio arquivo CSV são sempre ignoradas
-        if (currentStatus === 'file_duplicate') {
-          ignoredCount++
-          setProgress(Math.round(((i + 1) / total) * 100))
-          continue
-        }
-
-        // 2. Linhas já cadastradas no banco:
-        if (currentStatus === 'db_duplicate') {
-          if (strategy === 'ignore') {
-            ignoredCount++
-            setProgress(Math.round(((i + 1) / total) * 100))
-            continue
-          }
-          // Se for 'update', atualiza o dependente existente
-          if (strategy === 'update' && check?.conflictingDbDependent?.id) {
-            const depPayload: Partial<Dependent> = {}
-            Object.entries(mappings).forEach(([sysField, csvCol]) => {
-              if (!csvCol) return
-              const rawVal = row[csvCol]
-              if (rawVal === undefined || rawVal === '') return
-
-              if (sysField === 'controle') {
-                depPayload.controle = normalizeControle(rawVal)
-              } else if (sysField === 'cpf_titular') {
-                depPayload.cpf_titular = normalizeCpf(rawVal) || rawVal.trim()
-              } else if (sysField === 'cpf_dep') {
-                depPayload.cpf_dep = normalizeCpf(rawVal) || ''
-              } else if (sysField === 'nome') {
-                depPayload.nome = rawVal.trim().toUpperCase()
-              } else if (sysField === 'situacao') {
-                const s = rawVal.trim().toUpperCase()
-                if (['D', 'B', 'C'].includes(s)) depPayload.situacao = s as Dependent['situacao']
-              } else if (sysField === 'grau_parentesco') {
-                const g = rawVal.trim().toUpperCase()
-                if (['F', 'P', 'M', 'O', 'T', 'E'].includes(g)) {
-                  depPayload.grau_parentesco = g as Dependent['grau_parentesco']
-                }
-              } else if (sysField === 'email') {
-                depPayload.email = rawVal.trim()
-              } else if (sysField === 'telefone') {
-                depPayload.telefone = rawVal.trim()
-              }
-            })
-
-            try {
-              await updateDependent(check.conflictingDbDependent.id, depPayload)
-              updatedCount++
-            } catch (err) {
-              console.error('Falha ao atualizar dependente linha', rowIndex, err)
-              errorCount++
+    try {
+      const result = await processInBatches<ImportItemWorkData>(
+        {
+          items: itemsToProcess,
+          batchSize: 15,
+          batchPauseMs: 350,
+          maxRetries: 5,
+          initialBackoffMs: 1000,
+          maxBackoffMs: 10000,
+          onProgress: (p) => setProgressData(p),
+          getItemInfo: (item) => {
+            const raw = item.rawRow
+            const name = mappings['nome'] ? raw[mappings['nome']] || '' : ''
+            const cpfKey = targetType === 'dependents' ? 'cpf_dep' : 'cpf'
+            const cpf = mappings[cpfKey] ? raw[mappings[cpfKey]] || '' : ''
+            const controle = mappings['controle'] ? raw[mappings['controle']] : ''
+            return {
+              rowIndex: item.rowIndex,
+              name,
+              cpf,
+              controle,
+              rawRow: raw,
             }
-
-            setProgress(Math.round(((i + 1) / total) * 100))
-            continue
-          }
-        }
-
-        // 3. Linha Nova: cria registro no banco
-        const depPayload: Partial<Dependent> = {}
-        Object.entries(mappings).forEach(([sysField, csvCol]) => {
-          if (!csvCol) return
-          const rawVal = row[csvCol]
-          if (rawVal === undefined || rawVal === '') return
-
-          if (sysField === 'controle') {
-            depPayload.controle = normalizeControle(rawVal)
-          } else if (sysField === 'cpf_titular') {
-            depPayload.cpf_titular = normalizeCpf(rawVal) || rawVal.trim()
-          } else if (sysField === 'cpf_dep') {
-            depPayload.cpf_dep = normalizeCpf(rawVal) || ''
-          } else if (sysField === 'nome') {
-            depPayload.nome = rawVal.trim().toUpperCase()
-          } else if (sysField === 'situacao') {
-            const s = rawVal.trim().toUpperCase()
-            if (['D', 'B', 'C'].includes(s)) depPayload.situacao = s as Dependent['situacao']
-            else if (s.includes('BENEF') && s.includes('DEP')) depPayload.situacao = 'C'
-            else if (s.includes('BENEF')) depPayload.situacao = 'B'
-            else depPayload.situacao = 'D'
-          } else if (sysField === 'grau_parentesco') {
-            const g = rawVal.trim().toUpperCase()
-            if (['F', 'P', 'M', 'O', 'T', 'E'].includes(g)) {
-              depPayload.grau_parentesco = g as Dependent['grau_parentesco']
+          },
+          processItem: async (item) => {
+            if (targetType === 'members') {
+              return await processSingleMemberItem(item)
             } else {
-              depPayload.grau_parentesco = 'O'
+              return await processSingleDependentItem(item)
             }
-          } else if (sysField === 'email') {
-            depPayload.email = rawVal.trim()
-          } else if (sysField === 'telefone') {
-            depPayload.telefone = rawVal.trim()
-          }
+          },
+        },
+        controller.signal,
+      )
+
+      setWasCancelled(result.isCancelled)
+      setFailures(result.failures)
+      setImportSummary({
+        total: result.total,
+        inserted: result.inserted,
+        updated: result.updated,
+        ignored: result.ignored,
+        errors: result.failures.length,
+      })
+
+      const entidadeLabel = targetType === 'dependents' ? 'dependentes' : 'associados'
+      if (result.isCancelled) {
+        toast({
+          title: 'Importação interrompida',
+          description: `${result.inserted} novos ${entidadeLabel} importados e ${result.updated} atualizados antes do cancelamento.`,
         })
-
-        if (!depPayload.nome || !depPayload.cpf_titular) {
-          errorCount++
-          setProgress(Math.round(((i + 1) / total) * 100))
-          continue
-        }
-
-        if (!depPayload.situacao) depPayload.situacao = 'D'
-        if (!depPayload.grau_parentesco) depPayload.grau_parentesco = 'O'
-
-        try {
-          await createDependent(depPayload)
-          insertedCount++
-        } catch (err) {
-          console.error('Falha ao importar dependente linha', rowIndex, err)
-          errorCount++
-        }
       } else {
-        // MEMBERS
-        const check = membersCheck.find((c) => c.rowIndex === rowIndex)
-        const currentStatus = check?.status || 'new'
-
-        // 1. Linhas duplicadas no arquivo CSV são sempre ignoradas
-        if (currentStatus === 'file_duplicate') {
-          ignoredCount++
-          setProgress(Math.round(((i + 1) / total) * 100))
-          continue
-        }
-
-        // 2. Já cadastrada: ignorar ou atualizar
-        if (currentStatus === 'db_duplicate') {
-          if (strategy === 'ignore') {
-            ignoredCount++
-            setProgress(Math.round(((i + 1) / total) * 100))
-            continue
-          }
-          if (strategy === 'update' && check?.conflictingDbMember?.id) {
-            const memberUpdatePayload: Partial<Member> = {}
-            Object.entries(mappings).forEach(([sysField, csvCol]) => {
-              if (!csvCol) return
-              const rawVal = row[csvCol]
-              // Não limpa campos ausentes ou vazios
-              if (rawVal === undefined || rawVal === '') return
-
-              if (sysField === 'categoria') {
-                const cleaned = rawVal.replace(/\D/g, '')
-                if (cleaned) {
-                  memberUpdatePayload.categoria = Number(cleaned)
-                } else {
-                  const normalized = rawVal.trim().toUpperCase()
-                  const matched = CATEGORIAS_OFICIAIS.find(
-                    (c) =>
-                      c.label.toUpperCase() === normalized ||
-                      normalized.includes(c.label.toUpperCase()),
-                  )
-                  if (matched) memberUpdatePayload.categoria = matched.numero
-                }
-              } else if (sysField === 'controle') {
-                memberUpdatePayload.controle = normalizeControle(rawVal)
-              } else if (sysField === 'formadesconto') {
-                memberUpdatePayload.formadesconto = Number(rawVal.replace(/\D/g, '')) || undefined
-              } else if (sysField === 'cpf') {
-                memberUpdatePayload.cpf = normalizeCpf(rawVal)
-              } else if (sysField === 'valormensal') {
-                const num = parseFloat(rawVal.replace(',', '.'))
-                if (!isNaN(num)) memberUpdatePayload.valormensal = num > 1000 ? num / 100 : num
-              } else if (
-                sysField === 'dtanasc' ||
-                sysField === 'adesao' ||
-                sysField === 'data_inclusao' ||
-                sysField === 'data_alteracao' ||
-                sysField === 'data_exclusao'
-              ) {
-                let formattedDate = rawVal
-                if (/^\d{8}$/.test(rawVal)) {
-                  const y = rawVal.substring(0, 4)
-                  const m = rawVal.substring(4, 6)
-                  const d = rawVal.substring(6, 8)
-                  formattedDate = `${y}-${m}-${d} 00:00:00.000Z`
-                }
-                ;(memberUpdatePayload as Record<string, unknown>)[sysField] = formattedDate
-              } else {
-                ;(memberUpdatePayload as Record<string, unknown>)[sysField] = rawVal
-              }
-            })
-
-            try {
-              await updateMember(check.conflictingDbMember.id, memberUpdatePayload)
-              updatedCount++
-            } catch (err) {
-              console.error('Falha ao atualizar membro existente linha', rowIndex, err)
-              errorCount++
-            }
-
-            setProgress(Math.round(((i + 1) / total) * 100))
-            continue
-          }
-        }
-
-        // 3. Linha Nova: cria associado
-        const memberPayload: Partial<Member> = {}
-        Object.entries(mappings).forEach(([sysField, csvCol]) => {
-          if (!csvCol) return
-          const rawVal = row[csvCol]
-          if (rawVal === undefined || rawVal === '') return
-
-          if (sysField === 'categoria') {
-            const cleaned = rawVal.replace(/\D/g, '')
-            if (cleaned) {
-              memberPayload.categoria = Number(cleaned)
-            } else {
-              const normalized = rawVal.trim().toUpperCase()
-              const matched = CATEGORIAS_OFICIAIS.find(
-                (c) =>
-                  c.label.toUpperCase() === normalized ||
-                  normalized.includes(c.label.toUpperCase()),
-              )
-              memberPayload.categoria = matched ? matched.numero : undefined
-            }
-          } else if (sysField === 'controle') {
-            memberPayload.controle = normalizeControle(rawVal)
-          } else if (sysField === 'formadesconto') {
-            memberPayload.formadesconto = Number(rawVal.replace(/\D/g, '')) || undefined
-          } else if (sysField === 'cpf') {
-            memberPayload.cpf = normalizeCpf(rawVal)
-          } else if (sysField === 'valormensal') {
-            const num = parseFloat(rawVal.replace(',', '.'))
-            memberPayload.valormensal = isNaN(num) ? 0 : num > 1000 ? num / 100 : num
-          } else if (
-            sysField === 'dtanasc' ||
-            sysField === 'adesao' ||
-            sysField === 'data_inclusao' ||
-            sysField === 'data_alteracao' ||
-            sysField === 'data_exclusao'
-          ) {
-            let formattedDate = rawVal
-            if (/^\d{8}$/.test(rawVal)) {
-              const y = rawVal.substring(0, 4)
-              const m = rawVal.substring(4, 6)
-              const d = rawVal.substring(6, 8)
-              formattedDate = `${y}-${m}-${d} 00:00:00.000Z`
-            }
-            ;(memberPayload as Record<string, unknown>)[sysField] = formattedDate
-          } else if (sysField === 'usuario_sistema') {
-            memberPayload.usuario_sistema =
-              rawVal.toLowerCase() === 'sim' || rawVal.toLowerCase() === 'true' || rawVal === '1'
-          } else {
-            ;(memberPayload as Record<string, unknown>)[sysField] = rawVal
-          }
+        toast({
+          title: 'Importação concluída',
+          description: `${result.inserted} novos ${entidadeLabel} importados, ${result.updated} atualizados e ${result.failures.length} falhas registradas.`,
         })
-
-        if (!memberPayload.vinculo) {
-          memberPayload.vinculo = 'associado'
-        }
-        if (memberPayload.vinculo === 'funcionario' || memberPayload.vinculo === 'diretoria') {
-          memberPayload.valormensal = 0
-        }
-
-        try {
-          await createMember(memberPayload)
-          insertedCount++
-        } catch (err) {
-          console.error('Falha ao importar membro linha', rowIndex, err)
-          errorCount++
-        }
       }
 
-      setProgress(Math.round(((i + 1) / total) * 100))
+      if (result.inserted > 0 || result.updated > 0) {
+        onSuccess()
+      }
+    } catch (err: unknown) {
+      console.error('Falha geral no processo de importação:', err)
+      toast({
+        title: 'Erro na importação',
+        description: err instanceof Error ? err.message : 'Falha ao importar lotes',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsImporting(false)
+      abortControllerRef.current = null
     }
+  }
 
-    setIsImporting(false)
-    setImportSummary({
-      total,
-      inserted: insertedCount,
-      updated: updatedCount,
-      ignored: ignoredCount,
-      errors: errorCount,
-    })
+  // Reprocessamento exclusivo das linhas que falharam
+  const handleReprocessFailures = async () => {
+    if (failures.length === 0) return
 
-    const entidadeLabel = targetType === 'dependents' ? 'dependentes' : 'associados'
-    toast({
-      title: 'Importação concluída',
-      description: `${insertedCount} novos ${entidadeLabel} importados, ${updatedCount} atualizados e ${ignoredCount} ignorados.`,
-    })
+    setIsImporting(true)
+    setIsReprocessing(true)
+    setWasCancelled(false)
 
-    onSuccess()
+    const controller = new AbortController()
+    abortControllerRef.current = controller
+
+    const failedItems: ImportItemWorkData[] = failures.map((f) => ({
+      rowIndex: f.rowIndex,
+      rawRow: f.rawRow,
+    }))
+
+    try {
+      const result = await processInBatches<ImportItemWorkData>(
+        {
+          items: failedItems,
+          batchSize: 10,
+          batchPauseMs: 400,
+          maxRetries: 5,
+          initialBackoffMs: 1200,
+          maxBackoffMs: 10000,
+          onProgress: (p) => setProgressData(p),
+          getItemInfo: (item) => {
+            const raw = item.rawRow
+            const name = mappings['nome'] ? raw[mappings['nome']] || '' : ''
+            const cpfKey = targetType === 'dependents' ? 'cpf_dep' : 'cpf'
+            const cpf = mappings[cpfKey] ? raw[mappings[cpfKey]] || '' : ''
+            const controle = mappings['controle'] ? raw[mappings['controle']] : ''
+            return {
+              rowIndex: item.rowIndex,
+              name,
+              cpf,
+              controle,
+              rawRow: raw,
+            }
+          },
+          processItem: async (item) => {
+            if (targetType === 'members') {
+              return await processSingleMemberItem(item)
+            } else {
+              return await processSingleDependentItem(item)
+            }
+          },
+        },
+        controller.signal,
+      )
+
+      setWasCancelled(result.isCancelled)
+
+      // Atualiza lista de falhas com as linhas que ainda persistiram
+      setFailures(result.failures)
+
+      // Atualiza o resumo consolidado
+      setImportSummary((prev) => {
+        if (!prev) return null
+        return {
+          total: prev.total,
+          inserted: prev.inserted + result.inserted,
+          updated: prev.updated + result.updated,
+          ignored: prev.ignored + result.ignored,
+          errors: result.failures.length,
+        }
+      })
+
+      const recuperadas = result.inserted + result.updated
+      toast({
+        title: 'Reprocessamento finalizado',
+        description: `${recuperadas} linha(s) recuperadas com sucesso. Restam ${result.failures.length} falhas.`,
+      })
+
+      if (recuperadas > 0) {
+        onSuccess()
+      }
+    } catch (err: unknown) {
+      console.error('Falha ao reprocessar rejeitadas:', err)
+      toast({
+        title: 'Erro ao reprocessar',
+        description: err instanceof Error ? err.message : 'Falha no reprocessamento',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsImporting(false)
+      setIsReprocessing(false)
+      abortControllerRef.current = null
+    }
+  }
+
+  const handleDownloadCsvReport = () => {
+    downloadFailuresCsv(failures, targetType, fileHeaders)
   }
 
   const isDependents = targetType === 'dependents'
 
-  // Renderiza badge de status de duplicidade
+  // Renderiza badge de status de duplicidade na prévia
   const renderStatusBadge = (status: DuplicateStatus, conflictReason?: string) => {
     switch (status) {
       case 'new':
@@ -734,15 +926,15 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         }
       }}
     >
-      <DialogContent className="max-w-[880px] max-h-[92vh] flex flex-col overflow-hidden rounded-xl border-t-4 border-t-[#2E9E6B] p-6 shadow-2xl">
+      <DialogContent className="max-w-[920px] max-h-[94vh] flex flex-col overflow-hidden rounded-xl border-t-4 border-t-[#2E9E6B] p-6 shadow-2xl">
         <DialogHeader className="shrink-0 pb-2">
           <DialogTitle className="flex items-center gap-2 text-xl font-bold text-[#0F3A4D]">
             <FileSpreadsheet className="h-6 w-6 text-[#2E9E6B]" />
             Importar Dados via CSV
           </DialogTitle>
           <DialogDescription className="text-xs text-slate-600">
-            Pré-checagem automática de duplicidade com classificação por linha e opção de ignorar ou
-            atualizar registros existentes.
+            Importação em lotes com tolerância a rate limit (429), retry automático e relatório
+            completo de falhas.
           </DialogDescription>
         </DialogHeader>
 
@@ -829,7 +1021,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
               </div>
             </div>
 
-            {/* Mapeamento de Campos (colapsável ou compacto) */}
+            {/* Mapeamento de Campos */}
             <details className="rounded-lg border border-slate-200 bg-slate-50/50 p-2.5">
               <summary className="text-xs font-bold text-slate-700 uppercase tracking-wider cursor-pointer hover:text-[#0F3A4D] flex items-center justify-between">
                 <span>
@@ -1162,44 +1354,127 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
           </div>
         )}
 
-        {/* Etapa 3: Progresso e Resultado */}
+        {/* Etapa 3: Progresso em tempo real, Falhas e Resultados */}
         {step === 3 && (
-          <div className="py-8 text-center space-y-4 overflow-y-auto">
+          <div className="py-4 space-y-4 overflow-y-auto pr-1 flex-1">
             {isImporting ? (
-              <div className="flex flex-col items-center gap-3">
+              <div className="flex flex-col items-center gap-3 py-6 px-4 bg-slate-50/50 rounded-xl border border-slate-200">
                 <Loader2 className="h-10 w-10 animate-spin text-[#0F3A4D]" />
-                <h3 className="text-base font-bold text-[#1A2B3C]">
-                  Processando importação de{' '}
-                  {isDependents ? 'dependentes/beneficiários' : 'associados'}...
-                </h3>
-                <p className="text-xs text-slate-500">
-                  {strategy === 'update'
-                    ? 'Inserindo novos registros e atualizando registros existentes no PocketBase.'
-                    : 'Inserindo novos registros e ignorando registros duplicados.'}
-                </p>
-                <div className="w-full max-w-md mt-4">
-                  <Progress value={progress} className="h-2 bg-slate-200" />
-                  <span className="text-xs font-semibold text-[#0F3A4D] mt-1.5 inline-block">
-                    {progress}% concluído
-                  </span>
+                <div className="text-center">
+                  <h3 className="text-base font-bold text-[#1A2B3C]">
+                    {isReprocessing
+                      ? 'Reprocessando apenas as linhas rejeitadas...'
+                      : `Importando ${isDependents ? 'dependentes/beneficiários' : 'associados'} em lotes...`}
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Controle ativo de taxa de envio (lotes de 15 com backoff automático contra rate
+                    limit 429).
+                  </p>
                 </div>
+
+                {/* Barra e Métricas de Progresso */}
+                <div className="w-full max-w-lg mt-2 space-y-2">
+                  <Progress value={progressData.percent} className="h-2.5 bg-slate-200" />
+                  <div className="flex justify-between items-center text-xs font-medium text-slate-600">
+                    <span className="font-bold text-[#0F3A4D]">
+                      {progressData.processed} de {progressData.total} linhas (
+                      {progressData.percent}%)
+                    </span>
+                    <span className="flex items-center gap-1 text-slate-500 font-mono">
+                      <Gauge className="h-3.5 w-3.5 text-teal-600" />
+                      {progressData.speedLinesPerSec} lin/s &bull; Lote {progressData.currentBatch}/
+                      {progressData.totalBatches}
+                    </span>
+                  </div>
+
+                  {progressData.currentStatusText && (
+                    <div className="flex items-center gap-2 rounded bg-amber-50 px-3 py-1.5 text-xs text-amber-800 border border-amber-200 animate-pulse">
+                      <Clock className="h-3.5 w-3.5 shrink-0" />
+                      <span>{progressData.currentStatusText}</span>
+                    </div>
+                  )}
+
+                  {/* Placares em andamento */}
+                  <div className="grid grid-cols-4 gap-2 pt-2 text-center text-xs">
+                    <div className="rounded bg-white p-2 border border-slate-200">
+                      <div className="text-[11px] text-slate-500">Inseridos</div>
+                      <div className="text-sm font-bold text-emerald-600">
+                        {progressData.inserted}
+                      </div>
+                    </div>
+                    <div className="rounded bg-white p-2 border border-slate-200">
+                      <div className="text-[11px] text-slate-500">Atualizados</div>
+                      <div className="text-sm font-bold text-blue-600">{progressData.updated}</div>
+                    </div>
+                    <div className="rounded bg-white p-2 border border-slate-200">
+                      <div className="text-[11px] text-slate-500">Ignorados</div>
+                      <div className="text-sm font-bold text-amber-600">{progressData.ignored}</div>
+                    </div>
+                    <div className="rounded bg-white p-2 border border-slate-200">
+                      <div className="text-[11px] text-slate-500">Falhas</div>
+                      <div className="text-sm font-bold text-rose-600">{progressData.failed}</div>
+                    </div>
+                  </div>
+                </div>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleCancelImport}
+                  className="mt-2 text-rose-700 border-rose-300 hover:bg-rose-50 gap-1.5 text-xs"
+                >
+                  <StopCircle className="h-4 w-4" /> Cancelar Importação
+                </Button>
               </div>
             ) : (
-              <div className="flex flex-col items-center gap-3 animate-fade-in">
-                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-[#2E9E6B]">
-                  <CheckCircle2 className="h-8 w-8" />
+              <div className="space-y-4 animate-fade-in">
+                {/* Cabeçalho do Resultado */}
+                <div className="flex flex-col items-center gap-2 text-center">
+                  <div
+                    className={`flex h-12 w-12 items-center justify-center rounded-full ${
+                      wasCancelled
+                        ? 'bg-amber-100 text-amber-700'
+                        : failures.length > 0
+                          ? 'bg-amber-100 text-amber-700'
+                          : 'bg-emerald-100 text-emerald-700'
+                    }`}
+                  >
+                    {wasCancelled ? (
+                      <AlertCircle className="h-6 w-6" />
+                    ) : failures.length > 0 ? (
+                      <AlertTriangle className="h-6 w-6" />
+                    ) : (
+                      <CheckCircle2 className="h-6 w-6" />
+                    )}
+                  </div>
+                  <h3 className="text-lg font-bold text-[#1A2B3C]">
+                    {wasCancelled
+                      ? 'Processamento Interrompido'
+                      : failures.length > 0
+                        ? 'Processamento Finalizado com Pendências'
+                        : 'Importação Concluída com Sucesso!'}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {wasCancelled
+                      ? 'A importação foi cancelada pelo usuário. Os registros aprovados até a pausa foram gravados com segurança.'
+                      : failures.length > 0
+                        ? 'As linhas válidas foram gravadas. Você pode baixar o relatório de falhas ou tentar reprocessá-las agora.'
+                        : 'Todos os cadastros foram processados e inseridos no banco de dados.'}
+                  </p>
                 </div>
-                <h3 className="text-lg font-bold text-[#1A2B3C]">Processamento Concluído!</h3>
+
+                {/* Resumo Consolidado */}
                 {importSummary && (
-                  <div className="grid grid-cols-4 gap-2 w-full max-w-lg rounded-xl bg-slate-50 p-4 text-xs border border-slate-200">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 w-full rounded-xl bg-slate-50 p-3 text-xs border border-slate-200">
                     <div className="border-r pr-2">
-                      <div className="text-slate-500">Total</div>
+                      <div className="text-slate-500">Total Analisado</div>
                       <div className="text-base font-bold text-slate-800">
                         {importSummary.total}
                       </div>
                     </div>
                     <div className="border-r pr-2">
-                      <div className="text-slate-500">Novos (Importados)</div>
+                      <div className="text-slate-500">Inseridos</div>
                       <div className="text-base font-bold text-emerald-600">
                         {importSummary.inserted}
                       </div>
@@ -1210,19 +1485,110 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                         {importSummary.updated}
                       </div>
                     </div>
-                    <div>
+                    <div className="border-r pr-2">
                       <div className="text-slate-500">Ignorados / Repetidos</div>
                       <div className="text-base font-bold text-amber-600">
                         {importSummary.ignored}
                       </div>
                     </div>
+                    <div>
+                      <div className="text-slate-500">Rejeitados / Erros</div>
+                      <div
+                        className={`text-base font-bold ${
+                          importSummary.errors > 0 ? 'text-rose-600' : 'text-slate-400'
+                        }`}
+                      >
+                        {importSummary.errors}
+                      </div>
+                    </div>
                   </div>
                 )}
-                {importSummary && importSummary.errors > 0 && (
-                  <div className="text-xs text-rose-600 font-medium flex items-center gap-1">
-                    <AlertTriangle className="h-4 w-4" />
-                    {importSummary.errors} linha(s) não puderam ser processadas devido a falhas de
-                    validação.
+
+                {/* Seção do Relatório de Falhas Detalhado */}
+                {failures.length > 0 && (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50/20 p-3 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-200 pb-2">
+                      <div className="flex items-center gap-2">
+                        <AlertCircle className="h-4 w-4 text-rose-600" />
+                        <h4 className="text-xs font-bold text-rose-900 uppercase tracking-wider">
+                          Relatório Detalhado de Linhas Rejeitadas ({failures.length})
+                        </h4>
+                      </div>
+
+                      {/* Botões de Ação do Relatório */}
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={handleDownloadCsvReport}
+                          className="h-7 text-xs border-slate-300 text-slate-700 hover:bg-slate-100 gap-1.5"
+                          title="Baixar planilha CSV com o motivo de erro de cada linha rejeitada"
+                        >
+                          <Download className="h-3.5 w-3.5 text-[#0F3A4D]" />
+                          Baixar relatório (CSV)
+                        </Button>
+
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={handleReprocessFailures}
+                          disabled={isImporting}
+                          className="h-7 text-xs bg-[#0F3A4D] hover:bg-[#154b63] text-white gap-1.5"
+                          title="Tentar importar apenas as linhas que foram rejeitadas"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          Reprocessar rejeitadas
+                        </Button>
+                      </div>
+                    </div>
+
+                    {/* Tabela de Falhas */}
+                    <div className="max-h-56 overflow-y-auto border rounded-lg border-rose-200 bg-white">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead className="sticky top-0 bg-rose-50 text-rose-900 font-semibold border-b border-rose-200 z-10">
+                          <tr>
+                            <th className="px-2.5 py-1.5 w-16">Linha CSV</th>
+                            <th className="px-2.5 py-1.5">Nome</th>
+                            <th className="px-2.5 py-1.5 w-32 font-mono">CPF</th>
+                            <th className="px-2.5 py-1.5 w-24 font-mono">Controle</th>
+                            <th className="px-2.5 py-1.5 w-20 text-center">Tentativas</th>
+                            <th className="px-2.5 py-1.5">Motivo da Rejeição</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-rose-100">
+                          {failures.map((f, idx) => (
+                            <tr key={`${f.rowIndex}-${idx}`} className="hover:bg-rose-50/40">
+                              <td className="px-2.5 py-2 font-mono font-bold text-rose-800">
+                                #{f.rowIndex}
+                              </td>
+                              <td className="px-2.5 py-2 font-medium text-slate-800">
+                                {f.name || '(Sem nome)'}
+                              </td>
+                              <td className="px-2.5 py-2 font-mono text-slate-600 whitespace-nowrap">
+                                {formatCpf(f.cpf) || f.cpf || '-'}
+                              </td>
+                              <td className="px-2.5 py-2 font-mono text-slate-600">
+                                {f.controle || '-'}
+                              </td>
+                              <td className="px-2.5 py-2 text-center font-mono text-slate-500">
+                                {f.attempts}x
+                              </td>
+                              <td className="px-2.5 py-2 text-rose-700 font-medium">{f.reason}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                      <HelpCircle className="h-3.5 w-3.5 text-slate-400" />
+                      <span>
+                        Dica: Use <strong>Baixar relatório (CSV)</strong> para analisar no Excel ou
+                        clique em <strong>Reprocessar rejeitadas</strong> se a causa de erro foi
+                        temporária (rate limit 429).
+                      </span>
+                    </div>
                   </div>
                 )}
               </div>
@@ -1261,16 +1627,45 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
             </div>
           )}
 
-          {step === 3 && !isImporting && (
-            <Button
-              onClick={() => {
-                onOpenChange(false)
-                resetState()
-              }}
-              className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D]"
-            >
-              Concluir e Fechar
-            </Button>
+          {step === 3 && (
+            <div className="flex w-full justify-between items-center">
+              <div>
+                {failures.length > 0 && !isImporting && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleReprocessFailures}
+                    className="text-xs border-teal-300 text-[#0F3A4D] hover:bg-teal-50 gap-1.5"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Reprocessar {failures.length} rejeitada(s)
+                  </Button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                {isImporting ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleCancelImport}
+                    className="text-rose-700 border-rose-300 hover:bg-rose-50"
+                  >
+                    Parar Processamento
+                  </Button>
+                ) : (
+                  <Button
+                    onClick={() => {
+                      onOpenChange(false)
+                      resetState()
+                    }}
+                    className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D]"
+                  >
+                    Concluir e Fechar
+                  </Button>
+                )}
+              </div>
+            </div>
           )}
         </DialogFooter>
       </DialogContent>
