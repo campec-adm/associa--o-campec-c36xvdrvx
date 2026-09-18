@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   Users,
   Award,
+  Briefcase,
   Users2,
   FileText,
   CreditCard,
@@ -48,6 +49,12 @@ export default function Layout() {
       to: '/diretoria',
       label: 'Diretoria',
       icon: Award,
+      roles: ['admin', 'analista', 'atendente'],
+    },
+    {
+      to: '/funcionarios',
+      label: 'Funcionários',
+      icon: Briefcase,
       roles: ['admin', 'analista', 'atendente'],
     },
     {
@@ -96,6 +103,7 @@ export default function Layout() {
     if (path.startsWith('/associados/')) return 'Detalhes do Associado'
     if (path.startsWith('/associados')) return 'Gestão de Associados'
     if (path.startsWith('/diretoria')) return 'Diretoria Executiva'
+    if (path.startsWith('/funcionarios')) return 'Quadro de Funcionários'
     if (path.startsWith('/dependentes')) return 'Dependentes & Beneficiários'
     if (path.startsWith('/documentos')) return 'Arquivo de Documentos Digitalizados'
     if (path.startsWith('/mensalidades')) return 'Controle de Mensalidades'

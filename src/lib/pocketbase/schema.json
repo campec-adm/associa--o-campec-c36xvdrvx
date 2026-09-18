@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-18T21:11:11.891Z",
+  "generatedAt": "2026-09-18T23:22:21.490Z",
   "collections": [
     {
       "name": "users",
@@ -937,6 +937,83 @@
         "CREATE INDEX idx_diretoria_cargo ON diretoria (cargo)",
         "CREATE INDEX idx_diretoria_data_inicio ON diretoria (data_inicio)",
         "CREATE INDEX idx_diretoria_data_fim ON diretoria (data_fim)"
+      ]
+    },
+    {
+      "name": "employees",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "member_cpf",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "matricula",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cargo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "salario",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_admissao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "situacao",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["ativo", "inativo"]
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_employees_member_cpf ON employees (member_cpf)",
+        "CREATE INDEX idx_employees_matricula ON employees (matricula)",
+        "CREATE INDEX idx_employees_situacao ON employees (situacao)",
+        "CREATE INDEX idx_employees_cargo ON employees (cargo)",
+        "CREATE INDEX idx_employees_data_admissao ON employees (data_admissao)"
       ]
     }
   ]

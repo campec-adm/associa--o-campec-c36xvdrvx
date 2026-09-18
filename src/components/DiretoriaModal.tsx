@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
+import pb from '@/lib/pocketbase/client'
 import { CargoDiretoria, DiretoriaMember, Member } from '@/types/association'
 import {
   CARGOS_DIRETORIA,
@@ -35,6 +36,7 @@ import {
 import { getFormaDescontoLabel } from '@/lib/constants/paymentMethods'
 import {
   Award,
+  Briefcase,
   Loader2,
   CheckCircle2,
   Search,
@@ -74,6 +76,9 @@ export const DiretoriaModal: React.FC<DiretoriaModalProps> = ({
   const [selectedMember, setSelectedMember] = useState<Member | null>(null)
   const [checkingConflict, setCheckingConflict] = useState(false)
   const [activeConflict, setActiveConflict] = useState<DiretoriaMember | null>(null)
+  const [isEmployeeInfo, setIsEmployeeInfo] = useState<{ isEmployee: boolean; cargo?: string }>({
+    isEmployee: false,
+  })
 
   const isEditing = !!memberToEdit
 
@@ -90,6 +95,7 @@ export const DiretoriaModal: React.FC<DiretoriaModalProps> = ({
         setSearchQuery('')
         setSearchResults([])
         setActiveConflict(null)
+        setIsEmployeeInfo({ isEmployee: false })
 
         // Se não tiver dados do associado enriquecido, busca
         if (!memberToEdit.associado && memberToEdit.cpf) {
@@ -108,6 +114,7 @@ export const DiretoriaModal: React.FC<DiretoriaModalProps> = ({
         setSearchQuery('')
         setSearchResults([])
         setActiveConflict(null)
+        setIsEmployeeInfo({ isEmployee: false })
       }
     }
   }, [open, memberToEdit])
@@ -144,9 +151,20 @@ export const DiretoriaModal: React.FC<DiretoriaModalProps> = ({
     }
 
     setCheckingConflict(true)
-    checkActiveCargo(norm, memberToEdit?.id)
-      .then((conflict) => {
+    Promise.all([
+      checkActiveCargo(norm, memberToEdit?.id),
+      pb
+        .collection('employees')
+        .getFirstListItem(`member_cpf ~ '${norm}' && situacao = 'ativo'`)
+        .catch(() => null),
+    ])
+      .then(([conflict, emp]) => {
         setActiveConflict(conflict)
+        if (emp) {
+          setIsEmployeeInfo({ isEmployee: true, cargo: emp.cargo || undefined })
+        } else {
+          setIsEmployeeInfo({ isEmployee: false })
+        }
       })
       .catch((err) => console.error(err))
       .finally(() => setCheckingConflict(false))
@@ -412,6 +430,22 @@ export const DiretoriaModal: React.FC<DiretoriaModalProps> = ({
                     : ''}
                   . Um associado não pode ocupar dois cargos ao mesmo tempo com mandato em vigor.
                   Para prosseguir, defina a <strong>Data Fim</strong> do mandato atual antes.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Alerta Informativo se o Associado for Funcionário */}
+          {isEmployeeInfo.isEmployee && (
+            <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900 flex items-start gap-2">
+              <Briefcase className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold">Associado é Funcionário da Entidade</p>
+                <p className="text-[11px] text-blue-800">
+                  Este associado está cadastrado no quadro de funcionários
+                  {isEmployeeInfo.cargo ? ` com a função de "${isEmployeeInfo.cargo}"` : ''}. Como
+                  todo funcionário é sócio da entidade, a vinculação a cargo na diretoria é
+                  permitida.
                 </p>
               </div>
             </div>

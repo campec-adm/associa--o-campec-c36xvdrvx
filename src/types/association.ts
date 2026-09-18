@@ -199,3 +199,20 @@ export interface DiretoriaMember {
   // Dados do associado enriquecidos via join lógico pelo CPF
   associado?: Member
 }
+
+export type SituacaoEmployee = 'ativo' | 'inativo'
+
+export interface Employee {
+  id: string
+  member_cpf: string
+  matricula?: string
+  cargo?: string
+  salario?: number
+  data_admissao?: string
+  situacao: SituacaoEmployee
+  observacoes?: string
+  created: string
+  updated: string
+  // Dados do associado enriquecidos via join lógico pelo CPF
+  associado?: Member
+}

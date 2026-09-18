@@ -12,6 +12,7 @@ import LoginPage from '@/pages/LoginPage'
 import MembersPage from '@/pages/MembersPage'
 import MemberDetailPage from '@/pages/MemberDetailPage'
 import DiretoriaPage from '@/pages/DiretoriaPage'
+import EmployeesPage from '@/pages/EmployeesPage'
 import DependentsPage from '@/pages/DependentsPage'
 import DocumentsPage from '@/pages/DocumentsPage'
 import PaymentsPage from '@/pages/PaymentsPage'
@@ -65,7 +66,10 @@ const App = () => (
             {/* 2.1 Diretoria Executiva */}
             <Route path="/diretoria" element={<DiretoriaPage />} />
 
-            {/* 2.2 Dependentes e Beneficiários */}
+            {/* 2.2 Quadro de Funcionários */}
+            <Route path="/funcionarios" element={<EmployeesPage />} />
+
+            {/* 2.3 Dependentes e Beneficiários */}
             <Route path="/dependentes" element={<DependentsPage />} />
 
             {/* 2.2 Documentos Digitalizados */}
