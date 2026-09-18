@@ -3,6 +3,7 @@ import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
 import {
   LayoutDashboard,
   Users,
+  Award,
   Users2,
   FileText,
   CreditCard,
@@ -41,6 +42,12 @@ export default function Layout() {
       to: '/associados',
       label: 'Associados',
       icon: Users,
+      roles: ['admin', 'analista', 'atendente'],
+    },
+    {
+      to: '/diretoria',
+      label: 'Diretoria',
+      icon: Award,
       roles: ['admin', 'analista', 'atendente'],
     },
     {
@@ -88,6 +95,7 @@ export default function Layout() {
     if (path === '/') return 'Visão Geral & Indicadores'
     if (path.startsWith('/associados/')) return 'Detalhes do Associado'
     if (path.startsWith('/associados')) return 'Gestão de Associados'
+    if (path.startsWith('/diretoria')) return 'Diretoria Executiva'
     if (path.startsWith('/dependentes')) return 'Dependentes & Beneficiários'
     if (path.startsWith('/documentos')) return 'Arquivo de Documentos Digitalizados'
     if (path.startsWith('/mensalidades')) return 'Controle de Mensalidades'

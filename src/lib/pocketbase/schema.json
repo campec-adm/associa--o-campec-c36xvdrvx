@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-18T00:39:38.632Z",
+  "generatedAt": "2026-09-18T16:22:21.109Z",
   "collections": [
     {
       "name": "users",
@@ -866,6 +866,70 @@
         "CREATE INDEX idx_documents_cpf_titular ON documents (cpf_titular)",
         "CREATE INDEX idx_documents_tipo ON documents (tipo)",
         "CREATE INDEX idx_documents_data_doc ON documents (data_documento)"
+      ]
+    },
+    {
+      "name": "diretoria",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "cpf",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "cargo",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["presidente", "vice-presidente", "secretario", "tesoureiro"]
+        },
+        {
+          "name": "data_inicio",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_fim",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "registrado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_diretoria_cpf ON diretoria (cpf)",
+        "CREATE INDEX idx_diretoria_cargo ON diretoria (cargo)",
+        "CREATE INDEX idx_diretoria_data_inicio ON diretoria (data_inicio)",
+        "CREATE INDEX idx_diretoria_data_fim ON diretoria (data_fim)"
       ]
     }
   ]

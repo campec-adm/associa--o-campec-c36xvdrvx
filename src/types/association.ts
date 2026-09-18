@@ -178,3 +178,18 @@ export interface AssociationDocument {
     member?: Member
   }
 }
+
+export type CargoDiretoria = 'presidente' | 'vice-presidente' | 'secretario' | 'tesoureiro'
+
+export interface DiretoriaMember {
+  id: string
+  cpf: string
+  cargo: CargoDiretoria
+  data_inicio?: string
+  data_fim?: string
+  registrado_por?: string
+  created: string
+  updated: string
+  // Dados do associado enriquecidos via join lógico pelo CPF
+  associado?: Member
+}
