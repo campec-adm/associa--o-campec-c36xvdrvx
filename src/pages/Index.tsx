@@ -2,8 +2,6 @@ import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Users,
-  UserCheck,
-  ShieldCheck,
   CreditCard,
   AlertTriangle,
   Cake,
@@ -13,6 +11,7 @@ import {
   Calendar,
   Sparkles,
   Wallet,
+  ShieldCheck,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -24,6 +23,8 @@ import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip } from 'recharts'
 
 interface MeiosPagamentoStats {
   totalElegiveis: number
+  isentosCount: number
+  isentosPct: number
   holerite: { count: number; pct: number }
   debito: { count: number; pct: number }
   boleto: { count: number; pct: number }
@@ -37,11 +38,11 @@ export default function IndexPage() {
   const [loading, setLoading] = useState(true)
   const [stats, setStats] = useState({
     totalAssociados: 0,
-    ativos: 0,
-    isentos: 0,
     emDia: 0,
     meiosPagamento: {
       totalElegiveis: 0,
+      isentosCount: 0,
+      isentosPct: 0,
       holerite: { count: 0, pct: 0 },
       debito: { count: 0, pct: 0 },
       boleto: { count: 0, pct: 0 },
@@ -66,7 +67,6 @@ export default function IndexPage() {
         const isentos = members.filter(
           (m) => m.vinculo === 'funcionario' || m.vinculo === 'diretoria',
         ).length
-        const ativos = members.filter((m) => !m.data_exclusao).length
 
         // Base para Meios de Pagamento: associados ATIVOS que NÃO são isentos (cobráveis)
         const cobrancaAtivos = members.filter((m) => {
@@ -95,9 +95,12 @@ export default function IndexPage() {
 
         const totalElegiveis = cobrancaAtivos.length
         const baseCalculo = totalElegiveis > 0 ? totalElegiveis : 1
+        const totalBaseAssociados = totalAssociados > 0 ? totalAssociados : 1
 
         const meiosPagamento: MeiosPagamentoStats = {
           totalElegiveis,
+          isentosCount: isentos,
+          isentosPct: Math.round((isentos / totalBaseAssociados) * 100),
           holerite: {
             count: holeriteCount,
             pct: Math.round((holeriteCount / baseCalculo) * 100),
@@ -142,8 +145,6 @@ export default function IndexPage() {
 
         setStats({
           totalAssociados,
-          ativos,
-          isentos,
           emDia: emDiaCount,
           meiosPagamento,
           categoriaCounts: catMap,
@@ -207,7 +208,7 @@ export default function IndexPage() {
       </div>
 
       {/* Cards de Resumo no Topo */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Total Associados */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm flex items-center justify-between">
           <div>
@@ -224,23 +225,7 @@ export default function IndexPage() {
           </div>
         </div>
 
-        {/* Ativos */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm flex items-center justify-between">
-          <div>
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Associados Ativos
-            </span>
-            <div className="text-2xl font-bold text-[#2E9E6B] mt-1">{stats.ativos}</div>
-            <span className="text-[11px] text-emerald-600 font-medium mt-1 block">
-              Sem data de exclusão
-            </span>
-          </div>
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-[#2E9E6B]">
-            <UserCheck className="h-6 w-6 text-[#2E9E6B]" />
-          </div>
-        </div>
-
-        {/* Meios de Pagamento (Novo Card de Resumo) */}
+        {/* Meios de Pagamento */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm flex flex-col justify-between">
           <div className="flex items-start justify-between gap-2 mb-2">
             <div>
@@ -248,7 +233,10 @@ export default function IndexPage() {
                 Meios de Pagamento
               </span>
               <div className="text-[11px] text-slate-400 font-medium mt-0.5">
-                {stats.meiosPagamento.totalElegiveis} associados em cobrança
+                {stats.meiosPagamento.totalElegiveis} em cobrança{' '}
+                {stats.meiosPagamento.isentosCount > 0 && (
+                  <span>• {stats.meiosPagamento.isentosCount} isentos</span>
+                )}
               </div>
             </div>
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-[#0F3A4D]">
@@ -323,7 +311,34 @@ export default function IndexPage() {
               </div>
             </div>
 
-            {/* Linha 4: Não definido (exibida apenas quando houver registros a regularizar) */}
+            {/* Linha 4: Isentos (Funcionários e Diretoria) */}
+            {stats.meiosPagamento.isentosCount > 0 && (
+              <div className="space-y-1 pt-1 border-t border-slate-100">
+                <div className="flex justify-between items-center text-xs">
+                  <span className="font-medium text-slate-700 flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-indigo-500" />
+                    Isentos
+                    <span className="text-[10px] text-slate-400 font-normal">
+                      (Func./Diretoria)
+                    </span>
+                  </span>
+                  <span className="font-semibold text-slate-800 text-[11px]">
+                    {stats.meiosPagamento.isentosCount}{' '}
+                    <span className="text-slate-400 font-normal">
+                      ({stats.meiosPagamento.isentosPct}%)
+                    </span>
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-indigo-500 transition-all duration-500"
+                    style={{ width: `${stats.meiosPagamento.isentosPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Linha 5: Não definido (exibida apenas quando houver registros a regularizar) */}
             {stats.meiosPagamento.naoDefinido.count > 0 && (
               <div className="space-y-1 pt-1 border-t border-dashed border-amber-200">
                 <div className="flex justify-between items-center text-xs">
@@ -346,22 +361,6 @@ export default function IndexPage() {
                 </div>
               </div>
             )}
-          </div>
-        </div>
-
-        {/* Isentos */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm flex items-center justify-between">
-          <div>
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Isentos de Mensalidade
-            </span>
-            <div className="text-2xl font-bold text-[#0F3A4D] mt-1">{stats.isentos}</div>
-            <span className="text-[11px] text-teal-800 font-medium mt-1 block">
-              Funcionários e Diretoria
-            </span>
-          </div>
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-teal-50 text-[#0F3A4D]">
-            <ShieldCheck className="h-6 w-6 text-[#2E9E6B]" />
           </div>
         </div>
 
