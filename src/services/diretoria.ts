@@ -50,6 +50,24 @@ export const CARGOS_DIRETORIA: CargoDefinition[] = [
   },
 ]
 
+export const CARGO_HIERARQUIA: Record<CargoDiretoria, number> = {
+  presidente: 1,
+  'vice-presidente': 2,
+  secretario: 3,
+  tesoureiro: 4,
+  'conselho-deliberativo': 5,
+  'conselho-fiscal': 6,
+}
+
+export function compareCargos(
+  aCargo?: CargoDiretoria | string,
+  bCargo?: CargoDiretoria | string,
+): number {
+  const ordemA = aCargo ? (CARGO_HIERARQUIA[aCargo as CargoDiretoria] ?? 99) : 99
+  const ordemB = bCargo ? (CARGO_HIERARQUIA[bCargo as CargoDiretoria] ?? 99) : 99
+  return ordemA - ordemB
+}
+
 export const CARGOS_MAP: Record<CargoDiretoria, string> = {
   presidente: 'Presidente',
   'vice-presidente': 'Vice-Presidente',

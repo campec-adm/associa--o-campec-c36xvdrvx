@@ -47,6 +47,7 @@ import {
   getCargoLabel,
   getCargoBadgeColor,
   CARGOS_DIRETORIA,
+  CARGO_HIERARQUIA,
   formatCpf,
 } from '@/services/diretoria'
 import { getFormaDescontoLabel } from '@/lib/constants/paymentMethods'
@@ -70,7 +71,7 @@ export default function DiretoriaPage() {
   const [statusMandato, setStatusMandato] = useState<'todos' | 'em_exercicio' | 'encerrados'>(
     'todos',
   )
-  const [sortField, setSortField] = useState('cargo')
+  const [sortField, setSortField] = useState('cargo_hierarquia')
 
   // Modais
   const [modalOpen, setModalOpen] = useState(false)
@@ -84,15 +85,38 @@ export default function DiretoriaPage() {
   const fetchDiretoriaList = useCallback(async () => {
     try {
       setLoading(true)
+      // Se a ordenação for por hierarquia de cargo, PocketBase não tem esse campo numérico.
+      // Nesse caso ordenamos no PocketBase por created (ou mantemos padrão) e aplicamos a hierarquia completa nos itens.
+      const isHierarquiaSort = sortField === 'cargo_hierarquia' || sortField === '-cargo_hierarquia'
+      const backendSort = isHierarquiaSort ? '-created' : sortField
+
       const res = await getDiretoria({
         page,
         perPage,
         search,
         cargo: cargoFilter,
         statusMandato,
-        sort: sortField,
+        sort: backendSort,
       })
-      setMembers(res.items)
+
+      let sortedItems = [...res.items]
+
+      if (isHierarquiaSort) {
+        const isDesc = sortField === '-cargo_hierarquia'
+        sortedItems.sort((a, b) => {
+          const rankA = CARGO_HIERARQUIA[a.cargo] ?? 99
+          const rankB = CARGO_HIERARQUIA[b.cargo] ?? 99
+          if (rankA !== rankB) {
+            return isDesc ? rankB - rankA : rankA - rankB
+          }
+          // Dentro do mesmo cargo: ordenar por nome do associado; se ausente, CPF
+          const nomeA = a.associado?.nome || a.cpf || ''
+          const nomeB = b.associado?.nome || b.cpf || ''
+          return nomeA.localeCompare(nomeB, 'pt-BR', { sensitivity: 'base' })
+        })
+      }
+
+      setMembers(sortedItems)
       setTotalItems(res.totalItems)
       setTotalPages(res.totalPages)
     } catch (err: unknown) {
@@ -150,6 +174,16 @@ export default function DiretoriaPage() {
   }
 
   const toggleSort = (field: string) => {
+    if (field === 'cargo') {
+      // Alterna entre ordem crescente e decrescente da hierarquia
+      if (sortField === 'cargo_hierarquia') {
+        setSortField('-cargo_hierarquia')
+      } else {
+        setSortField('cargo_hierarquia')
+      }
+      return
+    }
+
     if (sortField === field) {
       setSortField(`-${field}`)
     } else {
