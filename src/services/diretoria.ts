@@ -36,6 +36,18 @@ export const CARGOS_DIRETORIA: CargoDefinition[] = [
     descricao: 'Gestão financeira, receitas e despesas',
     ordem: 4,
   },
+  {
+    cargo: 'conselho-deliberativo',
+    label: 'Conselho Deliberativo',
+    descricao: 'Deliberação estratégica, diretrizes e governança',
+    ordem: 5,
+  },
+  {
+    cargo: 'conselho-fiscal',
+    label: 'Conselho Fiscal',
+    descricao: 'Fiscalização contábil, financeira e prestação de contas',
+    ordem: 6,
+  },
 ]
 
 export const CARGOS_MAP: Record<CargoDiretoria, string> = {
@@ -43,6 +55,8 @@ export const CARGOS_MAP: Record<CargoDiretoria, string> = {
   'vice-presidente': 'Vice-Presidente',
   secretario: 'Secretário',
   tesoureiro: 'Tesoureiro',
+  'conselho-deliberativo': 'Conselho Deliberativo',
+  'conselho-fiscal': 'Conselho Fiscal',
 }
 
 export function getCargoLabel(cargo?: CargoDiretoria | string): string {
@@ -60,6 +74,10 @@ export function getCargoBadgeColor(cargo?: CargoDiretoria | string): string {
       return 'bg-emerald-100 text-emerald-800 border-emerald-200'
     case 'tesoureiro':
       return 'bg-amber-100 text-amber-800 border-amber-200'
+    case 'conselho-deliberativo':
+      return 'bg-indigo-100 text-indigo-800 border-indigo-200'
+    case 'conselho-fiscal':
+      return 'bg-teal-100 text-teal-800 border-teal-200'
     default:
       return 'bg-slate-100 text-slate-800 border-slate-200'
   }

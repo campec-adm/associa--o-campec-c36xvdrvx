@@ -279,8 +279,8 @@ export const DiretoriaModal: React.FC<DiretoriaModalProps> = ({
           </DialogTitle>
           <DialogDescription className="text-xs text-slate-600">
             {isEditing
-              ? 'Altere o cargo ou o período de vigência do mandato deste membro.'
-              : 'Selecione um associado da SACCAMPEC pelo CPF ou Nome e atribua seu cargo oficial.'}
+              ? 'Altere o cargo ou o período de vigência do mandato deste membro da diretoria ou conselho.'
+              : 'Selecione um associado da SACCAMPEC pelo CPF ou Nome e atribua seu cargo oficial na diretoria ou conselhos.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -430,7 +430,19 @@ export const DiretoriaModal: React.FC<DiretoriaModalProps> = ({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {CARGOS_DIRETORIA.map((c) => (
+                  <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Diretoria Executiva
+                  </div>
+                  {CARGOS_DIRETORIA.filter((c) => c.ordem <= 4).map((c) => (
+                    <SelectItem key={c.cargo} value={c.cargo}>
+                      <span className="font-semibold">{c.label}</span>
+                      <span className="text-slate-400 text-[11px] ml-2">({c.descricao})</span>
+                    </SelectItem>
+                  ))}
+                  <div className="px-2 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-t border-slate-100 mt-1">
+                    Conselhos
+                  </div>
+                  {CARGOS_DIRETORIA.filter((c) => c.ordem > 4).map((c) => (
                     <SelectItem key={c.cargo} value={c.cargo}>
                       <span className="font-semibold">{c.label}</span>
                       <span className="text-slate-400 text-[11px] ml-2">({c.descricao})</span>

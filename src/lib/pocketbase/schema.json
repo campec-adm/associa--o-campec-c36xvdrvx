@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-18T16:22:21.109Z",
+  "generatedAt": "2026-09-18T20:57:18.039Z",
   "collections": [
     {
       "name": "users",
@@ -890,7 +890,14 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["presidente", "vice-presidente", "secretario", "tesoureiro"]
+          "selectValues": [
+            "presidente",
+            "vice-presidente",
+            "secretario",
+            "tesoureiro",
+            "conselho-deliberativo",
+            "conselho-fiscal"
+          ]
         },
         {
           "name": "data_inicio",

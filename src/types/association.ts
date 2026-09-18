@@ -179,7 +179,13 @@ export interface AssociationDocument {
   }
 }
 
-export type CargoDiretoria = 'presidente' | 'vice-presidente' | 'secretario' | 'tesoureiro'
+export type CargoDiretoria =
+  | 'presidente'
+  | 'vice-presidente'
+  | 'secretario'
+  | 'tesoureiro'
+  | 'conselho-deliberativo'
+  | 'conselho-fiscal'
 
 export interface DiretoriaMember {
   id: string

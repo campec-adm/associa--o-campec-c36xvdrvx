@@ -194,11 +194,11 @@ export default function DiretoriaPage() {
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-[#0F3A4D] flex items-center gap-2">
             <Award className="h-7 w-7 text-[#2E9E6B]" />
-            Diretoria Executiva
+            Diretoria Executiva e Conselhos
           </h2>
           <p className="text-sm text-slate-500">
-            Gestão do corpo diretivo da SACCAMPEC: Presidente, Vice-Presidente, Secretário e
-            Tesoureiro vinculados ao cadastro do associado.
+            Gestão dos cargos oficiais da SACCAMPEC: Presidente, Vice-Presidente, Secretário,
+            Tesoureiro, Conselho Deliberativo e Conselho Fiscal vinculados ao cadastro do associado.
           </p>
         </div>
 
@@ -211,13 +211,13 @@ export default function DiretoriaPage() {
             className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-2 h-10 shadow-sm"
           >
             <UserPlus className="h-4 w-4" />
-            Nomear Membro da Diretoria
+            Nomear Membro da Diretoria / Conselho
           </Button>
         </div>
       </div>
 
       {/* Cards de Resumo dos Cargos Oficiais */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         {CARGOS_DIRETORIA.map((c) => {
           const currentOccupant = members.find(
             (m) => m.cargo === c.cargo && (!m.data_fim || m.data_fim.trim() === ''),
