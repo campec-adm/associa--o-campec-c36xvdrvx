@@ -23,6 +23,7 @@ import { Member, VinculoType, PerfilType } from '@/types/association'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserCheck, ShieldAlert } from 'lucide-react'
 import { CATEGORIAS_OFICIAIS } from '@/lib/constants/categories'
+import { FORMAS_DESCONTO } from '@/lib/constants/paymentMethods'
 import { normalizeCpf, normalizeControle } from '@/lib/cpf'
 import pb from '@/lib/pocketbase/client'
 
@@ -519,14 +520,33 @@ export const MemberModal: React.FC<MemberModalProps> = ({
               4. Dados Bancários & Desconto
             </h4>
             <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
-              <div>
-                <Label className="text-xs font-medium">Forma Desconto</Label>
-                <Input
-                  type="number"
-                  value={formData.formadesconto ?? 1}
-                  onChange={(e) => handleChange('formadesconto', e.target.value)}
-                  className="h-9 text-xs"
-                />
+              <div className="col-span-2 sm:col-span-2">
+                <Label className="text-xs font-medium">Forma de Desconto</Label>
+                <Select
+                  value={
+                    formData.formadesconto !== undefined && formData.formadesconto !== null
+                      ? String(formData.formadesconto)
+                      : '1'
+                  }
+                  onValueChange={(val) => handleChange('formadesconto', Number(val))}
+                >
+                  <SelectTrigger className="h-9 text-xs bg-white">
+                    <SelectValue placeholder="Selecione a forma de desconto" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {FORMAS_DESCONTO.map((f) => (
+                      <SelectItem key={f.codigo} value={String(f.codigo)}>
+                        {f.codigo} - {f.label}
+                      </SelectItem>
+                    ))}
+                    {formData.formadesconto &&
+                      !FORMAS_DESCONTO.some((f) => f.codigo === formData.formadesconto) && (
+                        <SelectItem value={String(formData.formadesconto)}>
+                          {formData.formadesconto} - Outro ({formData.formadesconto})
+                        </SelectItem>
+                      )}
+                  </SelectContent>
+                </Select>
               </div>
 
               <div>

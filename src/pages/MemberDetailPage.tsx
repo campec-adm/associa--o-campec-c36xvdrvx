@@ -56,6 +56,7 @@ import { DependentModal } from '@/components/DependentModal'
 import { DocumentUploadModal } from '@/components/DocumentUploadModal'
 import { DocumentBatchImportModal } from '@/components/DocumentBatchImportModal'
 import { getCategoriaLabel } from '@/lib/constants/categories'
+import { getFormaDescontoLabel } from '@/lib/constants/paymentMethods'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -758,7 +759,7 @@ export default function MemberDetailPage() {
               <div>
                 <span className="text-slate-500 block mb-1">Forma de Desconto</span>
                 <span className="font-medium text-slate-800">
-                  Código {member.formadesconto || '-'}
+                  {getFormaDescontoLabel(member.formadesconto, true)}
                 </span>
               </div>
             </div>

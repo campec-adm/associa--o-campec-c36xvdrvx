@@ -12,6 +12,7 @@ import {
   PieChart as PieIcon,
   Calendar,
   Sparkles,
+  Wallet,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -20,6 +21,14 @@ import { Member, Payment } from '@/types/association'
 import { useAuth } from '@/contexts/AuthContext'
 import { getCategoriaLabel } from '@/lib/constants/categories'
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip } from 'recharts'
+
+interface MeiosPagamentoStats {
+  totalElegiveis: number
+  holerite: { count: number; pct: number }
+  debito: { count: number; pct: number }
+  boleto: { count: number; pct: number }
+  naoDefinido: { count: number; pct: number }
+}
 
 export default function IndexPage() {
   const navigate = useNavigate()
@@ -31,6 +40,13 @@ export default function IndexPage() {
     ativos: 0,
     isentos: 0,
     emDia: 0,
+    meiosPagamento: {
+      totalElegiveis: 0,
+      holerite: { count: 0, pct: 0 },
+      debito: { count: 0, pct: 0 },
+      boleto: { count: 0, pct: 0 },
+      naoDefinido: { count: 0, pct: 0 },
+    } as MeiosPagamentoStats,
     categoriaCounts: {} as Record<string, number>,
     aniversariantes: [] as Member[],
     atrasados: [] as Payment[],
@@ -41,7 +57,7 @@ export default function IndexPage() {
       try {
         setLoading(true)
 
-        // 1. Busca todos os associados para métricas e aniversariantes
+        // 1. Busca todos os associados para métricas, aniversariantes e meios de pagamento
         const members = await pb.collection('members').getFullList<Member>({
           sort: 'nome',
         })
@@ -51,6 +67,54 @@ export default function IndexPage() {
           (m) => m.vinculo === 'funcionario' || m.vinculo === 'diretoria',
         ).length
         const ativos = members.filter((m) => !m.data_exclusao).length
+
+        // Base para Meios de Pagamento: associados ATIVOS que NÃO são isentos (cobráveis)
+        const cobrancaAtivos = members.filter((m) => {
+          const isAtivo = !m.data_exclusao
+          const isIsento = m.vinculo === 'funcionario' || m.vinculo === 'diretoria'
+          return isAtivo && !isIsento
+        })
+
+        let holeriteCount = 0
+        let debitoCount = 0
+        let boletoCount = 0
+        let naoDefinidoCount = 0
+
+        cobrancaAtivos.forEach((m) => {
+          const forma = Number(m.formadesconto)
+          if (forma === 1) {
+            holeriteCount++
+          } else if (forma === 2) {
+            debitoCount++
+          } else if (forma === 3) {
+            boletoCount++
+          } else {
+            naoDefinidoCount++
+          }
+        })
+
+        const totalElegiveis = cobrancaAtivos.length
+        const baseCalculo = totalElegiveis > 0 ? totalElegiveis : 1
+
+        const meiosPagamento: MeiosPagamentoStats = {
+          totalElegiveis,
+          holerite: {
+            count: holeriteCount,
+            pct: Math.round((holeriteCount / baseCalculo) * 100),
+          },
+          debito: {
+            count: debitoCount,
+            pct: Math.round((debitoCount / baseCalculo) * 100),
+          },
+          boleto: {
+            count: boletoCount,
+            pct: Math.round((boletoCount / baseCalculo) * 100),
+          },
+          naoDefinido: {
+            count: naoDefinidoCount,
+            pct: Math.round((naoDefinidoCount / baseCalculo) * 100),
+          },
+        }
 
         // Distribuição por categoria
         const catMap: Record<string, number> = {}
@@ -81,6 +145,7 @@ export default function IndexPage() {
           ativos,
           isentos,
           emDia: emDiaCount,
+          meiosPagamento,
           categoriaCounts: catMap,
           aniversariantes,
           atrasados,
@@ -142,7 +207,7 @@ export default function IndexPage() {
       </div>
 
       {/* Cards de Resumo no Topo */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
         {/* Total Associados */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm flex items-center justify-between">
           <div>
@@ -172,6 +237,115 @@ export default function IndexPage() {
           </div>
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-[#2E9E6B]">
             <UserCheck className="h-6 w-6 text-[#2E9E6B]" />
+          </div>
+        </div>
+
+        {/* Meios de Pagamento (Novo Card de Resumo) */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm flex flex-col justify-between">
+          <div className="flex items-start justify-between gap-2 mb-2">
+            <div>
+              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                Meios de Pagamento
+              </span>
+              <div className="text-[11px] text-slate-400 font-medium mt-0.5">
+                {stats.meiosPagamento.totalElegiveis} associados em cobrança
+              </div>
+            </div>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-[#0F3A4D]">
+              <Wallet className="h-5 w-5 text-[#0F3A4D]" />
+            </div>
+          </div>
+
+          <div className="space-y-2 pt-1 border-t border-slate-100">
+            {/* Linha 1: Holerite */}
+            <div className="space-y-1">
+              <div className="flex justify-between items-center text-xs">
+                <span className="font-medium text-slate-700 flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-[#0F3A4D]" />
+                  Holerite
+                </span>
+                <span className="font-semibold text-slate-800 text-[11px]">
+                  {stats.meiosPagamento.holerite.count}{' '}
+                  <span className="text-slate-400 font-normal">
+                    ({stats.meiosPagamento.holerite.pct}%)
+                  </span>
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-[#0F3A4D] transition-all duration-500"
+                  style={{ width: `${stats.meiosPagamento.holerite.pct}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Linha 2: Débito em Conta */}
+            <div className="space-y-1">
+              <div className="flex justify-between items-center text-xs">
+                <span className="font-medium text-slate-700 flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-[#2E9E6B]" />
+                  Débito em Conta
+                </span>
+                <span className="font-semibold text-slate-800 text-[11px]">
+                  {stats.meiosPagamento.debito.count}{' '}
+                  <span className="text-slate-400 font-normal">
+                    ({stats.meiosPagamento.debito.pct}%)
+                  </span>
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-[#2E9E6B] transition-all duration-500"
+                  style={{ width: `${stats.meiosPagamento.debito.pct}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Linha 3: Boleto */}
+            <div className="space-y-1">
+              <div className="flex justify-between items-center text-xs">
+                <span className="font-medium text-slate-700 flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-[#E07B39]" />
+                  Boleto
+                </span>
+                <span className="font-semibold text-slate-800 text-[11px]">
+                  {stats.meiosPagamento.boleto.count}{' '}
+                  <span className="text-slate-400 font-normal">
+                    ({stats.meiosPagamento.boleto.pct}%)
+                  </span>
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-[#E07B39] transition-all duration-500"
+                  style={{ width: `${stats.meiosPagamento.boleto.pct}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Linha 4: Não definido (exibida apenas quando houver registros a regularizar) */}
+            {stats.meiosPagamento.naoDefinido.count > 0 && (
+              <div className="space-y-1 pt-1 border-t border-dashed border-amber-200">
+                <div className="flex justify-between items-center text-xs">
+                  <span className="font-medium text-amber-700 flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-amber-500" />
+                    Não definido
+                  </span>
+                  <span className="font-bold text-amber-700 text-[11px]">
+                    {stats.meiosPagamento.naoDefinido.count}{' '}
+                    <span className="text-amber-600 font-normal">
+                      ({stats.meiosPagamento.naoDefinido.pct}%)
+                    </span>
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-amber-100 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-amber-500 transition-all duration-500"
+                    style={{ width: `${stats.meiosPagamento.naoDefinido.pct}%` }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
