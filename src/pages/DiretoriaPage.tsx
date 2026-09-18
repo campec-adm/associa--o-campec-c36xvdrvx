@@ -14,10 +14,8 @@ import {
   MapPin,
   Calendar,
   CreditCard,
-  ShieldCheck,
   CheckCircle2,
   Clock,
-  Sparkles,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -214,40 +212,6 @@ export default function DiretoriaPage() {
             Nomear Membro da Diretoria / Conselho
           </Button>
         </div>
-      </div>
-
-      {/* Cards de Resumo dos Cargos Oficiais */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        {CARGOS_DIRETORIA.map((c) => {
-          const currentOccupant = members.find(
-            (m) => m.cargo === c.cargo && (!m.data_fim || m.data_fim.trim() === ''),
-          )
-          return (
-            <div
-              key={c.cargo}
-              className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm space-y-1 hover:border-teal-300 transition"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  {c.label}
-                </span>
-                <span
-                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold border ${getCargoBadgeColor(c.cargo)}`}
-                >
-                  {currentOccupant ? 'Ocupado' : 'Vago'}
-                </span>
-              </div>
-              <div
-                className="font-bold text-sm text-[#0F3A4D] truncate"
-                title={currentOccupant?.associado?.nome || 'Não nomeado'}
-              >
-                {currentOccupant?.associado?.nome ||
-                  (currentOccupant ? `CPF ${formatCpf(currentOccupant.cpf)}` : 'Não nomeado')}
-              </div>
-              <p className="text-[11px] text-slate-400 truncate">{c.descricao}</p>
-            </div>
-          )
-        })}
       </div>
 
       {/* Filtros e Busca */}
