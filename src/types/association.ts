@@ -216,3 +216,54 @@ export interface Employee {
   // Dados do associado enriquecidos via join lógico pelo CPF
   associado?: Member
 }
+
+export type AdhesionModo = 'adesao' | 'recadastramento'
+export type AdhesionStatus = 'pendente' | 'aprovada' | 'rejeitada'
+
+export interface AdhesionDependentItem {
+  id?: string
+  nome: string
+  cpf_dep?: string
+  dtanasc?: string
+  situacao: SituacaoDependente | string
+  grau_parentesco: GrauParentesco | string
+  email?: string
+  telefone?: string
+}
+
+export interface AdhesionRequest {
+  id: string
+  modo: AdhesionModo
+  status: AdhesionStatus
+  cpf: string
+  nome: string
+  dtanasc?: string
+  telefone?: string
+  email?: string
+  categoria?: number
+  endereco?: string
+  numero?: string
+  compl?: string
+  bairro?: string
+  cidade?: string
+  estado?: string
+  cep?: string
+  formadesconto?: number
+  banco?: string
+  agencia?: string
+  dgagen?: string
+  conta?: string
+  dgconta?: string
+  dependentes_json?: AdhesionDependentItem[]
+  declaracao_maior_70?: boolean
+  declaracao_estatuto?: boolean
+  data_preenchimento?: string
+  assinatura_arquivo?: string
+  documento_foto?: string
+  selfie_documento?: string
+  motivo_rejeicao?: string
+  decidido_por?: string
+  data_decisao?: string
+  created: string
+  updated: string
+}

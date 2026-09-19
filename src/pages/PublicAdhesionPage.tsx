@@ -1,0 +1,1067 @@
+import React, { useState, useMemo } from 'react'
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Badge } from '@/components/ui/badge'
+import {
+  Building2,
+  ShieldCheck,
+  Search,
+  CheckCircle2,
+  AlertTriangle,
+  Clock,
+  Send,
+  Loader2,
+  UserCheck,
+  FileCheck2,
+  CreditCard,
+  Building,
+  Info,
+  Calendar,
+} from 'lucide-react'
+import { formatCpf, normalizeCpf } from '@/lib/cpf'
+import { CATEGORIAS_OFICIAIS } from '@/lib/constants/categories'
+import { FORMAS_DESCONTO } from '@/lib/constants/paymentMethods'
+import { AdhesionDependentItem } from '@/types/association'
+import { checkCpfAdhesion, submitAdhesionRequest } from '@/services/adhesions'
+import { SignatureCanvas } from '@/components/SignatureCanvas'
+import { DocumentPhotoUpload } from '@/components/DocumentPhotoUpload'
+import { DependentListManager } from '@/components/DependentListManager'
+
+export default function PublicAdhesionPage() {
+  // Estado da etapa de consulta de CPF
+  const [cpfInput, setCpfInput] = useState('')
+  const [checkingCpf, setCheckingCpf] = useState(false)
+  const [cpfChecked, setCpfChecked] = useState(false)
+  const [cpfError, setCpfError] = useState<string | null>(null)
+
+  // Mensagem amigável de solicitação pendente
+  const [pendingNotice, setPendingNotice] = useState<{
+    message: string
+    created?: string
+    requestId?: string
+  } | null>(null)
+
+  // Modo da ficha: 'adesao' ou 'recadastramento'
+  const [modo, setModo] = useState<'adesao' | 'recadastramento'>('adesao')
+
+  // Dados Pessoais do Titular
+  const [nome, setNome] = useState('')
+  const [dtanasc, setDtanasc] = useState('')
+  const [telefone, setTelefone] = useState('')
+  const [email, setEmail] = useState('')
+  const [categoria, setCategoria] = useState<number>(6) // Padrão: 6 - CIVIL
+
+  // Endereço
+  const [cep, setCep] = useState('')
+  const [endereco, setEndereco] = useState('')
+  const [numero, setNumero] = useState('')
+  const [compl, setCompl] = useState('')
+  const [bairro, setBairro] = useState('')
+  const [cidade, setCidade] = useState('')
+  const [estado, setEstado] = useState('SP')
+
+  // Forma de Pagamento e Dados Bancários
+  const [formadesconto, setFormadesconto] = useState<number>(3) // Padrão: 3 - Boleto
+  const [banco, setBanco] = useState('')
+  const [agencia, setAgencia] = useState('')
+  const [dgagen, setDgagen] = useState('')
+  const [conta, setConta] = useState('')
+  const [dgconta, setDgconta] = useState('')
+
+  // Dependentes
+  const [dependents, setDependents] = useState<AdhesionDependentItem[]>([])
+
+  // Validação de Identidade (Arquivos e Assinatura)
+  const [assinaturaBlob, setAssinaturaBlob] = useState<Blob | null>(null)
+  const [documentoFoto, setDocumentoFoto] = useState<File | null>(null)
+  const [selfieDocumento, setSelfieDocumento] = useState<File | null>(null)
+
+  // Declarações obrigatórias
+  const [declaraMaior70, setDeclaraMaior70] = useState(false)
+  const [declaraEstatuto, setDeclaraEstatuto] = useState(false)
+
+  // Estado de envio e conclusão
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [submitSuccess, setSubmitSuccess] = useState<boolean>(false)
+  const [submitProtocol, setSubmitProtocol] = useState<string>('')
+  const [generalError, setGeneralError] = useState<string | null>(null)
+
+  // Cálculo da idade a partir da dtanasc
+  const idadeCalculada = useMemo(() => {
+    if (!dtanasc) return null
+    const birth = new Date(dtanasc)
+    if (isNaN(birth.getTime())) return null
+    const today = new Date()
+    let age = today.getFullYear() - birth.getFullYear()
+    const m = today.getMonth() - birth.getMonth()
+    if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) {
+      age--
+    }
+    return age
+  }, [dtanasc])
+
+  const isMaiorDe70 = idadeCalculada !== null && idadeCalculada >= 70
+
+  // Consulta inicial do CPF
+  const handleCheckCpf = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setCpfError(null)
+    setPendingNotice(null)
+
+    const clean = normalizeCpf(cpfInput)
+    if (clean.length !== 11) {
+      setCpfError('Por favor, informe um CPF válido com 11 dígitos.')
+      return
+    }
+
+    setCheckingCpf(true)
+    try {
+      const res = await checkCpfAdhesion(clean)
+
+      if (res.status === 'pending_analysis') {
+        setPendingNotice({
+          message:
+            res.message ||
+            'Já existe uma ficha cadastral enviada com este CPF aguardando análise pela diretoria.',
+          created: res.created,
+          requestId: res.requestId,
+        })
+        setCpfChecked(false)
+        return
+      }
+
+      if (res.status === 'existing_member' && res.member) {
+        setModo('recadastramento')
+        const m = res.member
+        setNome(m.nome || '')
+        setDtanasc(m.dtanasc ? m.dtanasc.split('T')[0] : '')
+        setTelefone(m.telefone || '')
+        setEmail(m.email || '')
+        setCategoria(m.categoria || 6)
+        setCep(m.cep || '')
+        setEndereco(m.endereco || '')
+        setNumero(m.numero || '')
+        setCompl(m.compl || '')
+        setBairro(m.bairro || '')
+        setCidade(m.cidade || '')
+        setEstado(m.estado || 'SP')
+        setFormadesconto(m.formadesconto || 3)
+        setBanco(m.banco || '')
+        setAgencia(m.agencia || '')
+        setDgagen(m.dgagen || '')
+        setConta(m.conta || '')
+        setDgconta(m.dgconta || '')
+
+        if (res.dependents && res.dependents.length > 0) {
+          setDependents(res.dependents)
+        }
+      } else {
+        setModo('adesao')
+        // Limpar dados para nova adesão
+        setNome('')
+        setDtanasc('')
+        setTelefone('')
+        setEmail('')
+        setCategoria(6)
+        setCep('')
+        setEndereco('')
+        setNumero('')
+        setCompl('')
+        setBairro('')
+        setCidade('')
+        setEstado('SP')
+        setFormadesconto(3)
+        setBanco('')
+        setAgencia('')
+        setDgagen('')
+        setConta('')
+        setDgconta('')
+        setDependents([])
+      }
+
+      setCpfChecked(true)
+    } catch (err: any) {
+      setCpfError(
+        err?.message || 'Erro ao consultar o CPF. Verifique sua conexão e tente novamente.',
+      )
+    } finally {
+      setCheckingCpf(false)
+    }
+  }
+
+  // Envio final da ficha de adesão
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setGeneralError(null)
+
+    // Validações obrigatórias
+    if (!nome.trim()) {
+      setGeneralError('Informe seu nome completo.')
+      return
+    }
+
+    if (!dtanasc) {
+      setGeneralError('Informe sua data de nascimento.')
+      return
+    }
+
+    if (!telefone.trim()) {
+      setGeneralError('Informe seu telefone de contato.')
+      return
+    }
+
+    if (formadesconto === 2) {
+      if (!banco.trim() || !agencia.trim() || !conta.trim()) {
+        setGeneralError(
+          'Para a opção de Débito em Conta, preencha os dados bancários completos (Banco, Agência e Conta).',
+        )
+        return
+      }
+    }
+
+    if (!declaraMaior70) {
+      setGeneralError(
+        'É obrigatório confirmar o conhecimento sobre a regra do seguro para maiores de 70 anos.',
+      )
+      return
+    }
+
+    if (!declaraEstatuto) {
+      setGeneralError(
+        'É obrigatório declarar conhecimento e concordância com o Estatuto Social e Regimento Interno.',
+      )
+      return
+    }
+
+    if (!assinaturaBlob) {
+      setGeneralError('Por favor, assine virtualmente no campo indicado antes de enviar.')
+      return
+    }
+
+    if (!documentoFoto) {
+      setGeneralError('Por favor, anexe a foto ou PDF do seu documento oficial (RG ou CNH).')
+      return
+    }
+
+    if (!selfieDocumento) {
+      setGeneralError('Por favor, anexe a foto do titular segurando o documento de identidade.')
+      return
+    }
+
+    setIsSubmitting(true)
+    try {
+      const created = await submitAdhesionRequest({
+        modo,
+        cpf: cpfInput,
+        nome,
+        dtanasc: dtanasc ? `${dtanasc} 00:00:00.000Z` : undefined,
+        telefone,
+        email,
+        categoria,
+        endereco,
+        numero,
+        compl,
+        bairro,
+        cidade,
+        estado,
+        cep,
+        formadesconto,
+        banco: formadesconto === 2 ? banco : '',
+        agencia: formadesconto === 2 ? agencia : '',
+        dgagen: formadesconto === 2 ? dgagen : '',
+        conta: formadesconto === 2 ? conta : '',
+        dgconta: formadesconto === 2 ? dgconta : '',
+        dependentes: dependents,
+        declaracao_maior_70: declaraMaior70,
+        declaracao_estatuto: declaraEstatuto,
+        assinaturaFile: assinaturaBlob,
+        documentoFotoFile: documentoFoto,
+        selfieDocumentoFile: selfieDocumento,
+      })
+
+      setSubmitProtocol(created.id)
+      setSubmitSuccess(true)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch (err: any) {
+      setGeneralError(
+        err?.message ||
+          'Ocorreu uma falha ao enviar sua ficha. Por favor, verifique os campos e tente novamente.',
+      )
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const currentDateString = new Date().toLocaleDateString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  })
+
+  // Tela de sucesso final
+  if (submitSuccess) {
+    return (
+      <div className="min-h-screen bg-[#F5F7FA] py-12 px-4 flex items-center justify-center">
+        <Card className="max-w-xl w-full border-slate-200 shadow-lg bg-white text-center p-6 sm:p-8 space-y-6">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
+            <CheckCircle2 className="h-10 w-10" />
+          </div>
+
+          <div className="space-y-2">
+            <h2 className="text-2xl font-bold text-slate-800">Ficha Enviada com Sucesso!</h2>
+            <p className="text-sm text-slate-600">
+              Sua solicitação de{' '}
+              <strong className="text-teal-700">
+                {modo === 'adesao' ? 'Adesão' : 'Recadastramento'}
+              </strong>{' '}
+              foi recebida e encaminhada para a fila de aprovação da diretoria da SACCAMPEC.
+            </p>
+          </div>
+
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-4 text-left space-y-2 text-xs">
+            <div className="flex justify-between">
+              <span className="text-slate-500">Protocolo da Solicitação:</span>
+              <span className="font-mono font-bold text-slate-800">{submitProtocol}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Candidato / Associado:</span>
+              <span className="font-semibold text-slate-800">{nome.toUpperCase()}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">CPF:</span>
+              <span className="font-semibold text-slate-800">{formatCpf(cpfInput)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Data de Envio:</span>
+              <span className="text-slate-800">{currentDateString}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Dependentes Inclusos:</span>
+              <span className="text-slate-800 font-semibold">{dependents.length}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Status Atual:</span>
+              <Badge className="bg-amber-100 text-amber-800 border-amber-200 text-[10px]">
+                Aguardando Aprovação Interna
+              </Badge>
+            </div>
+          </div>
+
+          <div className="text-xs text-slate-500 leading-relaxed border-t border-slate-200 pt-4">
+            Após a análise e conferência dos documentos pela nossa equipe, o cadastro será efetivado
+            no sistema. Em caso de dúvidas, entre em contato com nossa secretaria.
+          </div>
+
+          <Button
+            onClick={() => {
+              setSubmitSuccess(false)
+              setCpfChecked(false)
+              setCpfInput('')
+            }}
+            variant="outline"
+            className="w-full"
+          >
+            Preencher outra ficha
+          </Button>
+        </Card>
+      </div>
+    )
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F5F7FA]">
+      {/* Top Header Público */}
+      <header className="border-b border-teal-900/60 bg-[#0F3A4D] text-white py-4 px-4 sm:px-8 shadow-md">
+        <div className="max-w-4xl mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-[#2E9E6B] text-white shadow">
+              <Building2 className="h-6 w-6" />
+            </div>
+            <div>
+              <h1 className="text-lg font-bold tracking-tight text-white leading-tight">
+                SACCAMPEC
+              </h1>
+              <p className="text-xs text-teal-200/80">Ficha de Adesão e Recadastramento Online</p>
+            </div>
+          </div>
+
+          <div className="hidden sm:flex items-center gap-2 text-xs text-teal-100 bg-teal-950/40 px-3 py-1.5 rounded-full border border-teal-600/30">
+            <ShieldCheck className="h-4 w-4 text-[#2E9E6B]" />
+            <span>Ambiente Seguro &bull; Secretaria Online</span>
+          </div>
+        </div>
+      </header>
+
+      {/* Conteúdo Principal */}
+      <main className="max-w-4xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+        {/* Etapa 1: Consulta de CPF */}
+        <Card className="border-slate-200 shadow-sm bg-white">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base sm:text-lg text-slate-800 flex items-center gap-2">
+              <Search className="h-5 w-5 text-teal-600" />
+              1. Identificação Inicial por CPF
+            </CardTitle>
+            <CardDescription className="text-xs text-slate-500">
+              Informe seu CPF para verificarmos se você já possui cadastro em nossa base
+              (Recadastramento) ou se é uma nova candidatura (Adesão).
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleCheckCpf} className="space-y-4">
+              <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-end">
+                <div className="w-full sm:w-72 space-y-1">
+                  <Label htmlFor="cpf" className="text-xs font-semibold text-slate-700">
+                    CPF do Titular <span className="text-red-500">*</span>
+                  </Label>
+                  <Input
+                    id="cpf"
+                    type="text"
+                    placeholder="000.000.000-00"
+                    value={formatCpf(cpfInput)}
+                    onChange={(e) => {
+                      setCpfInput(normalizeCpf(e.target.value))
+                      if (cpfChecked) setCpfChecked(false)
+                    }}
+                    maxLength={14}
+                    className="h-10 text-sm font-medium tracking-wide bg-slate-50 focus:bg-white"
+                    disabled={checkingCpf}
+                    required
+                  />
+                </div>
+
+                <Button
+                  type="submit"
+                  disabled={checkingCpf || normalizeCpf(cpfInput).length !== 11}
+                  className="w-full sm:w-auto h-10 bg-[#0F3A4D] hover:bg-teal-900 text-white font-medium gap-2 px-5"
+                >
+                  {checkingCpf ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Consultando base...
+                    </>
+                  ) : (
+                    <>
+                      <Search className="h-4 w-4" />
+                      Consultar CPF
+                    </>
+                  )}
+                </Button>
+              </div>
+
+              {cpfError && (
+                <div className="flex items-center gap-2 rounded-lg bg-red-50 border border-red-200 p-3 text-xs text-red-700">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-red-500" />
+                  <span>{cpfError}</span>
+                </div>
+              )}
+
+              {/* Aviso amigável caso haja ficha pendente na fila */}
+              {pendingNotice && (
+                <div className="rounded-lg bg-amber-50 border border-amber-200 p-4 space-y-2">
+                  <div className="flex items-center gap-2 text-amber-800 font-semibold text-sm">
+                    <Clock className="h-5 w-5 text-amber-600" />
+                    Ficha já enviada e em análise
+                  </div>
+                  <p className="text-xs text-amber-700 leading-relaxed">{pendingNotice.message}</p>
+                  {pendingNotice.created && (
+                    <p className="text-[11px] text-amber-600">
+                      Enviada em: {new Date(pendingNotice.created).toLocaleString('pt-BR')} &bull;
+                      Protocolo: {pendingNotice.requestId}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {cpfChecked && (
+                <div className="flex items-center gap-2 rounded-lg bg-teal-50 border border-teal-200 p-3 text-xs text-teal-800">
+                  <CheckCircle2 className="h-4 w-4 text-[#2E9E6B] shrink-0" />
+                  <div>
+                    {modo === 'recadastramento' ? (
+                      <span>
+                        <strong>Associado identificado!</strong> Você está no modo de{' '}
+                        <Badge className="bg-teal-700 text-white text-[10px] uppercase font-bold ml-1">
+                          Recadastramento
+                        </Badge>
+                        . Os dados salvos foram carregados abaixo para sua conferência e
+                        atualização.
+                      </span>
+                    ) : (
+                      <span>
+                        <strong>CPF não cadastrado.</strong> Você está no modo de{' '}
+                        <Badge className="bg-[#E07B39] text-white text-[10px] uppercase font-bold ml-1">
+                          Nova Adesão
+                        </Badge>
+                        . Preencha o formulário completo abaixo para solicitar seu ingresso.
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+            </form>
+          </CardContent>
+        </Card>
+
+        {/* Etapa 2: Formulário Completo (Exibido após validação do CPF) */}
+        {cpfChecked && (
+          <form onSubmit={handleSubmit} className="space-y-6">
+            {/* Banner de Identificação do Modo */}
+            <div className="flex items-center justify-between rounded-lg bg-white border border-slate-200 p-4 shadow-sm">
+              <div className="flex items-center gap-3">
+                <div
+                  className={`flex h-10 w-10 items-center justify-center rounded-full text-white ${
+                    modo === 'recadastramento' ? 'bg-teal-600' : 'bg-[#E07B39]'
+                  }`}
+                >
+                  <UserCheck className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-bold text-slate-800">
+                      {modo === 'recadastramento'
+                        ? 'Ficha de Recadastramento de Associado'
+                        : 'Ficha de Adesão de Novo Associado'}
+                    </span>
+                    <Badge
+                      className={
+                        modo === 'recadastramento'
+                          ? 'bg-teal-100 text-teal-800 border-teal-300'
+                          : 'bg-amber-100 text-amber-800 border-amber-300'
+                      }
+                    >
+                      {modo === 'recadastramento' ? 'Recadastramento' : 'Nova Adesão'}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    CPF: <strong>{formatCpf(cpfInput)}</strong> &bull; Data de preenchimento:{' '}
+                    <strong>{currentDateString}</strong>
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Seção 1: Dados Pessoais */}
+            <Card className="border-slate-200 shadow-sm bg-white">
+              <CardHeader className="pb-3 border-b border-slate-100">
+                <CardTitle className="text-base text-slate-800 flex items-center gap-2">
+                  <UserCheck className="h-5 w-5 text-teal-600" />
+                  Dados Pessoais do Titular
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Preencha com seus dados pessoais oficiais e atualizados.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="pt-4 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                  {/* Nome Completo */}
+                  <div className="sm:col-span-2 space-y-1">
+                    <Label className="text-xs font-semibold text-slate-700">
+                      Nome Completo <span className="text-red-500">*</span>
+                    </Label>
+                    <Input
+                      type="text"
+                      placeholder="Nome completo sem abreviações"
+                      value={nome}
+                      onChange={(e) => setNome(e.target.value)}
+                      className="h-9 text-xs"
+                      required
+                    />
+                  </div>
+
+                  {/* Data de Nascimento */}
+                  <div className="space-y-1">
+                    <Label className="text-xs font-semibold text-slate-700">
+                      Data de Nascimento <span className="text-red-500">*</span>
+                    </Label>
+                    <Input
+                      type="date"
+                      value={dtanasc}
+                      onChange={(e) => setDtanasc(e.target.value)}
+                      className="h-9 text-xs"
+                      required
+                    />
+                    {idadeCalculada !== null && (
+                      <span className="text-[11px] text-slate-500 font-medium">
+                        Idade calculada: {idadeCalculada} anos
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Telefone / WhatsApp */}
+                  <div className="space-y-1">
+                    <Label className="text-xs font-semibold text-slate-700">
+                      Telefone / Celular (WhatsApp) <span className="text-red-500">*</span>
+                    </Label>
+                    <Input
+                      type="text"
+                      placeholder="(11) 99999-9999"
+                      value={telefone}
+                      onChange={(e) => setTelefone(e.target.value)}
+                      className="h-9 text-xs"
+                      required
+                    />
+                  </div>
+
+                  {/* E-mail */}
+                  <div className="space-y-1">
+                    <Label className="text-xs font-semibold text-slate-700">E-mail</Label>
+                    <Input
+                      type="email"
+                      placeholder="exemplo@email.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="h-9 text-xs"
+                    />
+                  </div>
+
+                  {/* Categoria Oficial */}
+                  <div className="space-y-1">
+                    <Label className="text-xs font-semibold text-slate-700">
+                      Categoria Oficial <span className="text-red-500">*</span>
+                    </Label>
+                    <Select
+                      value={String(categoria)}
+                      onValueChange={(val) => setCategoria(Number(val))}
+                    >
+                      <SelectTrigger className="h-9 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CATEGORIAS_OFICIAIS.map((cat) => (
+                          <SelectItem
+                            key={cat.numero}
+                            value={String(cat.numero)}
+                            className="text-xs"
+                          >
+                            {cat.numero} - {cat.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                {/* Sub-seção: Endereço Residencial */}
+                <div className="pt-3 border-t border-slate-100">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
+                    Endereço Residencial
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs text-slate-600">CEP</Label>
+                      <Input
+                        type="text"
+                        placeholder="00000-000"
+                        value={cep}
+                        onChange={(e) => setCep(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2 space-y-1">
+                      <Label className="text-xs text-slate-600">Logradouro (Rua, Av.)</Label>
+                      <Input
+                        type="text"
+                        placeholder="Ex: Av. Paulista"
+                        value={endereco}
+                        onChange={(e) => setEndereco(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs text-slate-600">Número</Label>
+                      <Input
+                        type="text"
+                        placeholder="123"
+                        value={numero}
+                        onChange={(e) => setNumero(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs text-slate-600">Complemento</Label>
+                      <Input
+                        type="text"
+                        placeholder="Apto 42, Bloco B"
+                        value={compl}
+                        onChange={(e) => setCompl(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs text-slate-600">Bairro</Label>
+                      <Input
+                        type="text"
+                        placeholder="Bairro"
+                        value={bairro}
+                        onChange={(e) => setBairro(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs text-slate-600">Cidade</Label>
+                      <Input
+                        type="text"
+                        placeholder="São Paulo"
+                        value={cidade}
+                        onChange={(e) => setCidade(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs text-slate-600">Estado (UF)</Label>
+                      <Input
+                        type="text"
+                        placeholder="SP"
+                        maxLength={2}
+                        value={estado}
+                        onChange={(e) => setEstado(e.target.value.toUpperCase())}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Seção 2: Forma de Pagamento e Dados Bancários Condicionais */}
+            <Card className="border-slate-200 shadow-sm bg-white">
+              <CardHeader className="pb-3 border-b border-slate-100">
+                <CardTitle className="text-base text-slate-800 flex items-center gap-2">
+                  <CreditCard className="h-5 w-5 text-teal-600" />
+                  Forma de Pagamento da Mensalidade
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Selecione a modalidade de pagamento desejada. Os dados bancários são exigidos
+                  apenas para Débito em Conta.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="pt-4 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {FORMAS_DESCONTO.map((fd) => {
+                    const isSelected = formadesconto === fd.codigo
+                    return (
+                      <div
+                        key={fd.codigo}
+                        onClick={() => setFormadesconto(fd.codigo)}
+                        className={`cursor-pointer rounded-lg border p-4 transition-all ${
+                          isSelected
+                            ? 'border-teal-600 bg-teal-50/50 ring-2 ring-teal-500/20'
+                            : 'border-slate-200 hover:border-slate-300 bg-white'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="text-xs font-bold text-slate-800">
+                            {fd.codigo} - {fd.label}
+                          </span>
+                          <div
+                            className={`h-4 w-4 rounded-full border flex items-center justify-center ${
+                              isSelected
+                                ? 'border-teal-600 bg-teal-600 text-white'
+                                : 'border-slate-300'
+                            }`}
+                          >
+                            {isSelected && <div className="h-1.5 w-1.5 rounded-full bg-white" />}
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-slate-500">{fd.descricao}</p>
+                      </div>
+                    )
+                  })}
+                </div>
+
+                {/* Seção Bancária CONDICIONAL: Somente se formadesconto === 2 (Débito em CC) */}
+                {formadesconto === 2 ? (
+                  <div className="rounded-lg border border-teal-200 bg-teal-50/30 p-4 space-y-3 animate-fade-in">
+                    <div className="flex items-center gap-2 text-xs font-bold text-teal-900">
+                      <Building className="h-4 w-4 text-teal-700" />
+                      Dados Bancários para Débito em Conta Corrente (Obrigatórios)
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                      <div className="col-span-2 sm:col-span-1 space-y-1">
+                        <Label className="text-xs text-slate-700">Banco / Cód.</Label>
+                        <Input
+                          type="text"
+                          placeholder="Ex: 033 Santander"
+                          value={banco}
+                          onChange={(e) => setBanco(e.target.value)}
+                          className="h-8 text-xs bg-white"
+                          required
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <Label className="text-xs text-slate-700">Agência</Label>
+                        <Input
+                          type="text"
+                          placeholder="0000"
+                          value={agencia}
+                          onChange={(e) => setAgencia(e.target.value)}
+                          className="h-8 text-xs bg-white"
+                          required
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <Label className="text-xs text-slate-700">Dígito Ag.</Label>
+                        <Input
+                          type="text"
+                          placeholder="0"
+                          maxLength={2}
+                          value={dgagen}
+                          onChange={(e) => setDgagen(e.target.value)}
+                          className="h-8 text-xs bg-white"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <Label className="text-xs text-slate-700">Conta Corrente</Label>
+                        <Input
+                          type="text"
+                          placeholder="00000000"
+                          value={conta}
+                          onChange={(e) => setConta(e.target.value)}
+                          className="h-8 text-xs bg-white"
+                          required
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <Label className="text-xs text-slate-700">Dígito Conta</Label>
+                        <Input
+                          type="text"
+                          placeholder="0"
+                          maxLength={2}
+                          value={dgconta}
+                          onChange={(e) => setDgconta(e.target.value)}
+                          className="h-8 text-xs bg-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 text-xs text-slate-500 bg-slate-50 p-2.5 rounded border border-slate-200">
+                    <Info className="h-4 w-4 text-slate-400 shrink-0" />
+                    <span>
+                      Para a opção escolhida ({formadesconto === 1 ? 'Holerite' : 'Boleto'}), os
+                      dados bancários não são necessários.
+                    </span>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Seção 3: Dependentes / Beneficiários Ilimitados */}
+            <Card className="border-slate-200 shadow-sm bg-white">
+              <CardContent className="pt-5">
+                <DependentListManager
+                  dependents={dependents}
+                  onChange={setDependents}
+                  disabled={isSubmitting}
+                />
+              </CardContent>
+            </Card>
+
+            {/* Seção 4: Validação de Identidade e Uploads */}
+            <Card className="border-slate-200 shadow-sm bg-white">
+              <CardHeader className="pb-3 border-b border-slate-100">
+                <CardTitle className="text-base text-slate-800 flex items-center gap-2">
+                  <FileCheck2 className="h-5 w-5 text-teal-600" />
+                  Validação de Identidade e Documentação
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Para segurança do seu cadastro e conferência da associação, anexe as imagens
+                  solicitadas e desenhe sua assinatura virtual.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="pt-4 space-y-5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Foto do Documento */}
+                  <DocumentPhotoUpload
+                    label="1. Foto do Documento Oficial (RG ou CNH)"
+                    description="Frente e verso legíveis do documento. Aceita foto ou PDF (máx. 10MB)."
+                    acceptPdf={true}
+                    file={documentoFoto}
+                    onChange={setDocumentoFoto}
+                    disabled={isSubmitting}
+                    required
+                  />
+
+                  {/* Selfie Segurando o Documento */}
+                  <DocumentPhotoUpload
+                    label="2. Foto do Candidato Segurando o Documento"
+                    description="Selfie nítida segurando seu documento ao lado do rosto para validação biométrica."
+                    acceptPdf={false}
+                    file={selfieDocumento}
+                    onChange={setSelfieDocumento}
+                    disabled={isSubmitting}
+                    required
+                  />
+                </div>
+
+                {/* Assinatura Virtual com Canvas */}
+                <div className="border-t border-slate-100 pt-4 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-sm font-semibold text-slate-700">
+                      3. Assinatura Virtual do Candidato <span className="text-red-500">*</span>
+                    </Label>
+                    <span className="text-xs text-slate-500 flex items-center gap-1">
+                      <Calendar className="h-3.5 w-3.5" />
+                      Data: {currentDateString}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    Desenhe sua assinatura no quadro abaixo. Ela será vinculada digitalmente à sua
+                    ficha.
+                  </p>
+                  <SignatureCanvas
+                    onSaveSignature={(blob) => setAssinaturaBlob(blob)}
+                    disabled={isSubmitting}
+                  />
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Seção 5: Declarações e Confirmações Obrigatórias */}
+            <Card className="border-slate-200 shadow-sm bg-white">
+              <CardHeader className="pb-3 border-b border-slate-100">
+                <CardTitle className="text-base text-slate-800 flex items-center gap-2">
+                  <ShieldCheck className="h-5 w-5 text-teal-600" />
+                  Declarações e Termos Obrigatórios
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Leia atentamente e marque as confirmações abaixo para finalizar o envio.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="pt-4 space-y-4">
+                {/* Checkbox 1: Regra dos 70 anos e Auxílio Funeral */}
+                <div
+                  className={`rounded-lg border p-4 transition-all ${
+                    isMaiorDe70
+                      ? 'border-amber-300 bg-amber-50/60'
+                      : 'border-slate-200 bg-slate-50/50'
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <Checkbox
+                      id="declara_70"
+                      checked={declaraMaior70}
+                      onCheckedChange={(c) => setDeclaraMaior70(Boolean(c))}
+                      className="mt-0.5"
+                    />
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="declara_70"
+                        className="text-xs sm:text-sm font-bold text-slate-800 cursor-pointer block leading-snug"
+                      >
+                        Confirmo ter conhecimento que, sendo maior de 70 anos, NÃO TENHO DIREITO AO
+                        SEGURO (AUXÍLIO FUNERAL).
+                      </label>
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        Conforme as normas vigentes do contrato de seguro coletivo da associação, o
+                        benefício do seguro de assistência funeral é restrito a associados com idade
+                        inferior a 70 anos na data de adesão.
+                      </p>
+                      {isMaiorDe70 && (
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-800 mt-2">
+                          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                          <span>
+                            Aviso do Sistema: Candidato possui {idadeCalculada} anos (70+ anos). O
+                            campo seguro será registrado como NÃO no cadastro.
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Checkbox 2: Estatuto Social e Regimento Interno */}
+                <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-4">
+                  <div className="flex items-start gap-3">
+                    <Checkbox
+                      id="declara_estatuto"
+                      checked={declaraEstatuto}
+                      onCheckedChange={(c) => setDeclaraEstatuto(Boolean(c))}
+                      className="mt-0.5"
+                    />
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="declara_estatuto"
+                        className="text-xs sm:text-sm font-bold text-slate-800 cursor-pointer block leading-snug"
+                      >
+                        Declaro ter conhecimento do Estatuto Social e Regimento Interno acatando
+                        todos os itens.
+                      </label>
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        Comprometo-me a cumprir os deveres de associado, respeitar as decisões da
+                        assembleia geral e honrar as contribuições associativas estipuladas.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            {generalError && (
+              <div className="rounded-lg bg-red-50 border border-red-200 p-4 text-xs text-red-700 flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-red-500" />
+                <span>{generalError}</span>
+              </div>
+            )}
+
+            {/* Botão de Envio para a Fila de Aprovação */}
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 rounded-lg bg-[#0F3A4D] text-white p-6 shadow-md">
+              <div className="space-y-1">
+                <h4 className="text-sm font-bold flex items-center gap-2">
+                  <Send className="h-4 w-4 text-[#2E9E6B]" />
+                  Pronto para enviar sua candidatura?
+                </h4>
+                <p className="text-xs text-teal-200/80">
+                  Ao clicar em enviar, sua ficha será submetida à diretoria para o processo formal
+                  de aprovação.
+                </p>
+              </div>
+
+              <Button
+                type="submit"
+                disabled={isSubmitting}
+                className="w-full sm:w-auto h-11 bg-[#2E9E6B] hover:bg-emerald-600 text-white font-bold px-8 shadow gap-2 text-sm"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Enviando ficha para aprovação...
+                  </>
+                ) : (
+                  <>
+                    <Send className="h-4 w-4" />
+                    ENVIAR PARA APROVAÇÃO
+                  </>
+                )}
+              </Button>
+            </div>
+          </form>
+        )}
+      </main>
+
+      {/* Footer simples público */}
+      <footer className="border-t border-slate-200 bg-white py-6 text-center text-xs text-slate-500 mt-12">
+        <p>SACCAMPEC &bull; Sistema de Gestão de Associação &bull; Formulário Oficial de Adesão</p>
+      </footer>
+    </div>
+  )
+}

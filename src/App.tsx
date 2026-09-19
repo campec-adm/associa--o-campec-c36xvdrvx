@@ -19,6 +19,8 @@ import PaymentsPage from '@/pages/PaymentsPage'
 import BenefitsPage from '@/pages/BenefitsPage'
 import ServicesPage from '@/pages/ServicesPage'
 import UsersPage from '@/pages/UsersPage'
+import AdhesionsPage from '@/pages/AdhesionsPage'
+import PublicAdhesionPage from '@/pages/PublicAdhesionPage'
 import NotFound from '@/pages/NotFound'
 
 // Redireciona usuário autenticado para fora de /login
@@ -38,6 +40,9 @@ const App = () => (
         <Toaster />
         <Sonner />
         <Routes>
+          {/* Rota pública de Adesão / Recadastramento (sem login) */}
+          <Route path="/adesao" element={<PublicAdhesionPage />} />
+
           {/* Rota pública de Login */}
           <Route
             path="/login"
@@ -72,7 +77,17 @@ const App = () => (
             {/* 2.3 Dependentes e Beneficiários */}
             <Route path="/dependentes" element={<DependentsPage />} />
 
-            {/* 2.2 Documentos Digitalizados */}
+            {/* 2.4 Fila de Adesões e Recadastramentos (Admin & Analista) */}
+            <Route
+              path="/adesoes"
+              element={
+                <ProtectedRoute allowedPerfis={['admin', 'analista']}>
+                  <AdhesionsPage />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* 2.5 Documentos Digitalizados */}
             <Route path="/documentos" element={<DocumentsPage />} />
 
             {/* 3. Mensalidades (Admin & Analista) */}

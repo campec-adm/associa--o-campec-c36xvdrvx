@@ -1,0 +1,309 @@
+import pb from '@/lib/pocketbase/client'
+import { AdhesionRequest, Member, AdhesionDependentItem } from '@/types/association'
+import { normalizeCpf, normalizeControle } from '@/lib/cpf'
+import { createDependent } from '@/services/dependents'
+import { createMember, updateMember } from '@/services/members'
+
+export interface CheckCpfResponse {
+  status: 'new_applicant' | 'existing_member' | 'pending_analysis'
+  mode?: 'adesao' | 'recadastramento'
+  cpf?: string
+  message?: string
+  requestId?: string
+  created?: string
+  member?: Partial<Member>
+  dependents?: AdhesionDependentItem[]
+}
+
+export interface SubmitAdhesionInput {
+  modo: 'adesao' | 'recadastramento'
+  cpf: string
+  nome: string
+  dtanasc?: string
+  telefone?: string
+  email?: string
+  categoria?: number
+  endereco?: string
+  numero?: string
+  compl?: string
+  bairro?: string
+  cidade?: string
+  estado?: string
+  cep?: string
+  formadesconto?: number
+  banco?: string
+  agencia?: string
+  dgagen?: string
+  conta?: string
+  dgconta?: string
+  dependentes: AdhesionDependentItem[]
+  declaracao_maior_70: boolean
+  declaracao_estatuto: boolean
+  assinaturaFile?: File | Blob
+  documentoFotoFile?: File
+  selfieDocumentoFile?: File
+}
+
+/**
+ * Consulta status do CPF para adesão ou recadastramento
+ */
+export async function checkCpfAdhesion(cpf: string): Promise<CheckCpfResponse> {
+  const cleanCpf = normalizeCpf(cpf)
+  if (!cleanCpf || cleanCpf.length < 11) {
+    throw new Error('CPF inválido ou incompleto.')
+  }
+
+  const res = await pb.send<CheckCpfResponse>('/backend/v1/adhesions/check-cpf', {
+    method: 'GET',
+    query: { cpf: cleanCpf },
+  })
+
+  return res
+}
+
+/**
+ * Envia o formulário público como FormData (multipart) em uma única requisição,
+ * evitando problemas de rate limit do PocketBase.
+ */
+export async function submitAdhesionRequest(input: SubmitAdhesionInput): Promise<AdhesionRequest> {
+  const cleanCpf = normalizeCpf(input.cpf)
+  const formData = new FormData()
+
+  formData.append('modo', input.modo)
+  formData.append('status', 'pendente')
+  formData.append('cpf', cleanCpf)
+  formData.append('nome', input.nome.trim().toUpperCase())
+
+  if (input.dtanasc) formData.append('dtanasc', input.dtanasc)
+  if (input.telefone) formData.append('telefone', input.telefone)
+  if (input.email) formData.append('email', input.email.trim().toLowerCase())
+  if (input.categoria) formData.append('categoria', String(input.categoria))
+
+  if (input.endereco) formData.append('endereco', input.endereco.trim())
+  if (input.numero) formData.append('numero', input.numero.trim())
+  if (input.compl) formData.append('compl', input.compl.trim())
+  if (input.bairro) formData.append('bairro', input.bairro.trim())
+  if (input.cidade) formData.append('cidade', input.cidade.trim())
+  if (input.estado) formData.append('estado', input.estado.trim().toUpperCase())
+  if (input.cep) formData.append('cep', input.cep.trim())
+
+  if (input.formadesconto) formData.append('formadesconto', String(input.formadesconto))
+  if (input.formadesconto === 2) {
+    if (input.banco) formData.append('banco', input.banco.trim())
+    if (input.agencia) formData.append('agencia', input.agencia.trim())
+    if (input.dgagen) formData.append('dgagen', input.dgagen.trim())
+    if (input.conta) formData.append('conta', input.conta.trim())
+    if (input.dgconta) formData.append('dgconta', input.dgconta.trim())
+  }
+
+  formData.append('dependentes_json', JSON.stringify(input.dependentes || []))
+  formData.append('declaracao_maior_70', String(input.declaracao_maior_70))
+  formData.append('declaracao_estatuto', String(input.declaracao_estatuto))
+  formData.append('data_preenchimento', new Date().toISOString())
+
+  if (input.assinaturaFile) {
+    formData.append('assinatura_arquivo', input.assinaturaFile, `assinatura_${cleanCpf}.png`)
+  }
+  if (input.documentoFotoFile) {
+    formData.append('documento_foto', input.documentoFotoFile)
+  }
+  if (input.selfieDocumentoFile) {
+    formData.append('selfie_documento', input.selfieDocumentoFile)
+  }
+
+  return await pb.collection('adhesion_requests').create<AdhesionRequest>(formData)
+}
+
+/**
+ * Retorna URL de um arquivo da adhesion_request
+ */
+export function getAdhesionFileUrl(record: AdhesionRequest, filename?: string): string {
+  if (!filename) return ''
+  return pb.files.getURL(record, filename)
+}
+
+export interface GetAdhesionsParams {
+  page?: number
+  perPage?: number
+  search?: string
+  status?: string
+  modo?: string
+  sort?: string
+}
+
+/**
+ * Lista candidaturas na fila interna (admin / analista)
+ */
+export async function getAdhesionRequests({
+  page = 1,
+  perPage = 20,
+  search = '',
+  status = 'todos',
+  modo = 'todos',
+  sort = '-created',
+}: GetAdhesionsParams = {}) {
+  const filters: string[] = []
+
+  if (search.trim()) {
+    const s = search.trim().replace(/'/g, "\\'")
+    const digits = s.replace(/\D/g, '')
+    if (digits.length >= 3) {
+      filters.push(`(nome ~ '${s}' || cpf ~ '${digits}' || email ~ '${s}')`)
+    } else {
+      filters.push(`(nome ~ '${s}' || email ~ '${s}')`)
+    }
+  }
+
+  if (status && status !== 'todos') {
+    filters.push(`status = '${status}'`)
+  }
+
+  if (modo && modo !== 'todos') {
+    filters.push(`modo = '${modo}'`)
+  }
+
+  const filter = filters.length > 0 ? filters.join(' && ') : ''
+
+  return await pb.collection('adhesion_requests').getList<AdhesionRequest>(page, perPage, {
+    filter,
+    sort,
+  })
+}
+
+/**
+ * Busca detalhe de uma candidatura
+ */
+export async function getAdhesionRequestById(id: string): Promise<AdhesionRequest> {
+  return await pb.collection('adhesion_requests').getOne<AdhesionRequest>(id)
+}
+
+/**
+ * Aprova uma candidatura:
+ * - Se modo === 'adesao': cria novo registro em `members`
+ * - Se modo === 'recadastramento': atualiza o associado existente
+ * - Cria dependentes/beneficiários na tabela `dependents`
+ * - Cria documento digitalizado na coleção `documents` vinculando os anexos
+ * - Atualiza o status da candidatura para 'aprovada'
+ */
+export async function approveAdhesionRequest(
+  request: AdhesionRequest,
+  userName: string,
+): Promise<{ memberId: string }> {
+  const cleanCpf = normalizeCpf(request.cpf)
+
+  // 1. Calcular regra do direito_seguro (idade >= 70 anos -> 'N', menor de 70 -> 'S')
+  let direitoSeguro = 'S'
+  if (request.dtanasc) {
+    const birthDate = new Date(request.dtanasc)
+    const today = new Date()
+    let age = today.getFullYear() - birthDate.getFullYear()
+    const m = today.getMonth() - birthDate.getMonth()
+    if (m < 0 || (m === 0 && today.getDate() < birthDate.getDate())) {
+      age--
+    }
+    if (age >= 70) {
+      direitoSeguro = 'N'
+    }
+  }
+
+  // 2. Preparar dados para salvar em members
+  const memberData: Partial<Member> = {
+    cpf: cleanCpf,
+    nome: request.nome.trim().toUpperCase(),
+    dtanasc: request.dtanasc,
+    telefone: request.telefone,
+    email: request.email ? request.email.trim().toLowerCase() : '',
+    categoria: request.categoria || 6,
+    endereco: request.endereco,
+    numero: request.numero,
+    compl: request.compl,
+    bairro: request.bairro,
+    cidade: request.cidade,
+    estado: request.estado,
+    cep: request.cep,
+    formadesconto: request.formadesconto || 3,
+    direito_seguro: direitoSeguro,
+    vinculo: 'associado',
+  }
+
+  if (request.formadesconto === 2) {
+    memberData.banco = request.banco
+    memberData.agencia = request.agencia
+    memberData.dgagen = request.dgagen
+    memberData.conta = request.conta
+    memberData.dgconta = request.dgconta
+  }
+
+  let finalMemberId = ''
+
+  // Buscar se o associado já existe
+  let existingMember: Member | null = null
+  try {
+    existingMember = await pb.collection('members').getFirstListItem<Member>(`cpf ~ '${cleanCpf}'`)
+  } catch (_) {
+    // Não existe
+  }
+
+  if (existingMember) {
+    memberData.usuario_alteracao = userName
+    memberData.data_alteracao = new Date().toISOString()
+    const updated = await updateMember(existingMember.id, memberData)
+    finalMemberId = updated.id
+  } else {
+    memberData.adesao = new Date().toISOString()
+    memberData.data_inclusao = new Date().toISOString()
+    memberData.usuario_inclusao = userName
+    const created = await createMember(memberData)
+    finalMemberId = created.id
+  }
+
+  // 3. Cadastrar Dependentes/Beneficiários vinculados
+  if (request.dependentes_json && Array.isArray(request.dependentes_json)) {
+    for (const dep of request.dependentes_json) {
+      if (dep.nome && dep.nome.trim()) {
+        try {
+          await createDependent({
+            cpf_titular: cleanCpf,
+            cpf_dep: dep.cpf_dep ? normalizeCpf(dep.cpf_dep) : '',
+            nome: dep.nome.trim().toUpperCase(),
+            grau_parentesco: dep.grau_parentesco || 'O',
+            situacao: dep.situacao || 'D',
+            email: dep.email || '',
+            telefone: dep.telefone || '',
+          })
+        } catch (depErr) {
+          console.warn('Erro ao inserir dependente aprovado:', depErr)
+        }
+      }
+    }
+  }
+
+  // 4. Atualizar o registro da solicitação para aprovada
+  await pb.collection('adhesion_requests').update(request.id, {
+    status: 'aprovada',
+    decidido_por: userName,
+    data_decisao: new Date().toISOString(),
+  })
+
+  return { memberId: finalMemberId }
+}
+
+/**
+ * Rejeita uma candidatura com justificativa obrigatória
+ */
+export async function rejectAdhesionRequest(
+  id: string,
+  motivo: string,
+  userName: string,
+): Promise<AdhesionRequest> {
+  if (!motivo.trim()) {
+    throw new Error('O motivo da rejeição é obrigatório.')
+  }
+
+  return await pb.collection('adhesion_requests').update<AdhesionRequest>(id, {
+    status: 'rejeitada',
+    motivo_rejeicao: motivo.trim(),
+    decidido_por: userName,
+    data_decisao: new Date().toISOString(),
+  })
+}

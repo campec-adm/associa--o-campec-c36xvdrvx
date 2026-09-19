@@ -6,6 +6,7 @@ import {
   Award,
   Briefcase,
   Users2,
+  ClipboardCheck,
   FileText,
   CreditCard,
   Gift,
@@ -64,6 +65,12 @@ export default function Layout() {
       roles: ['admin', 'analista', 'atendente'],
     },
     {
+      to: '/adesoes',
+      label: 'Adesões',
+      icon: ClipboardCheck,
+      roles: ['admin', 'analista'], // Admin e Analista apenas; Atendente NÃO vê
+    },
+    {
       to: '/documentos',
       label: 'Documentos',
       icon: FileText,
@@ -105,6 +112,7 @@ export default function Layout() {
     if (path.startsWith('/diretoria')) return 'Diretoria Executiva'
     if (path.startsWith('/funcionarios')) return 'Quadro de Funcionários'
     if (path.startsWith('/dependentes')) return 'Dependentes & Beneficiários'
+    if (path.startsWith('/adesoes')) return 'Fila de Adesões & Recadastramentos'
     if (path.startsWith('/documentos')) return 'Arquivo de Documentos Digitalizados'
     if (path.startsWith('/mensalidades')) return 'Controle de Mensalidades'
     if (path.startsWith('/beneficios')) return 'Benefícios da Associação'
