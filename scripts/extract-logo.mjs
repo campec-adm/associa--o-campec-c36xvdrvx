@@ -26,11 +26,14 @@ console.log(
   'public/logo-campec.png exists?',
   fs.existsSync('public/logo-campec.png'),
   'size:',
-  fs.statSync('public/logo-campec.png').size
+  fs.statSync('public/logo-campec.png').size,
 )
 if (fs.existsSync('dist/logo-campec.png')) {
   console.log('dist/logo-campec.png exists! size:', fs.statSync('dist/logo-campec.png').size)
 }
 if (fs.existsSync('dev-dist/logo-campec.png')) {
-  console.log('dev-dist/logo-campec.png exists! size:', fs.statSync('dev-dist/logo-campec.png').size)
+  console.log(
+    'dev-dist/logo-campec.png exists! size:',
+    fs.statSync('dev-dist/logo-campec.png').size,
+  )
 }

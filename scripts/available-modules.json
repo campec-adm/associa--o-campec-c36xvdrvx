@@ -1,0 +1,10 @@
+{
+  "sharp": false,
+  "pngjs": false,
+  "jpeg-js": false,
+  "canvas": false,
+  "@napi-rs/canvas": false,
+  "jimp": false,
+  "image-size": false,
+  "omggif": false
+}
