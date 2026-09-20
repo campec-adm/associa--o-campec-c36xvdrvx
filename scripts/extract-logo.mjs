@@ -22,3 +22,15 @@ fs.writeFileSync('src/assets/logo-campec.jpg', jpegData)
 fs.writeFileSync('public/logo-campec.jpg', jpegData)
 fs.writeFileSync('public/logo-campec.png', jpegData)
 console.log('Saved JPEG and PNG successfully!')
+console.log(
+  'public/logo-campec.png exists?',
+  fs.existsSync('public/logo-campec.png'),
+  'size:',
+  fs.statSync('public/logo-campec.png').size
+)
+if (fs.existsSync('dist/logo-campec.png')) {
+  console.log('dist/logo-campec.png exists! size:', fs.statSync('dist/logo-campec.png').size)
+}
+if (fs.existsSync('dev-dist/logo-campec.png')) {
+  console.log('dev-dist/logo-campec.png exists! size:', fs.statSync('dev-dist/logo-campec.png').size)
+}
