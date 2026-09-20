@@ -20,4 +20,5 @@ const jpegData = pdfBuffer.subarray(streamStart, streamEnd)
 console.log('JPEG magic:', jpegData.subarray(0, 4).toString('hex')) // should be ffd8ffe0 or similar
 fs.writeFileSync('src/assets/logo-campec.jpg', jpegData)
 fs.writeFileSync('public/logo-campec.jpg', jpegData)
-console.log('Saved JPEG successfully!')
+fs.writeFileSync('public/logo-campec.png', jpegData)
+console.log('Saved JPEG and PNG successfully!')

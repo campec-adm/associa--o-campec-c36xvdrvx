@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { Building2, Lock, Mail, Loader2, ArrowRight } from 'lucide-react'
+import { Lock, Mail, Loader2, ArrowRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -46,12 +46,12 @@ export default function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-[#F5F7FA] px-4 py-12">
       <div className="w-full max-w-md space-y-8 rounded-2xl bg-white p-8 shadow-xl border border-slate-200">
         <div className="text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#0F3A4D] text-[#2E9E6B] shadow-md">
-            <Building2 className="h-8 w-8 text-[#2E9E6B]" />
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-white p-1 shadow-md border border-slate-200">
+            <img src="/logo-campec.png" alt="Logo CAMPEC" className="h-12 w-auto object-contain" />
           </div>
-          <h2 className="mt-4 text-2xl font-bold tracking-tight text-[#0F3A4D]">SACCAMPEC</h2>
+          <h2 className="mt-4 text-2xl font-bold tracking-tight text-[#0F3A4D]">CAMPEC</h2>
           <p className="text-xs font-medium text-slate-500">
-            Gestão de Associação & Controle de Benefícios
+            Associação dos Policiais Militares &bull; SACCAMPEC
           </p>
         </div>
 
