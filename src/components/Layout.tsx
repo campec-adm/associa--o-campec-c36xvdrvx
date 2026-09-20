@@ -148,12 +148,14 @@ export default function Layout() {
       <div>
         {/* Brand Header */}
         <div className="flex h-16 items-center gap-3 border-b border-teal-900/60 px-5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#2E9E6B] text-white shadow-md">
-            <Building2 className="h-6 w-6" />
+          <div className="flex h-10 w-12 items-center justify-center rounded-lg bg-white p-0.5 shadow-md">
+            <img src="/logo-campec.png" alt="Logo CAMPEC" className="h-9 w-auto object-contain" />
           </div>
           <div className="flex flex-col">
-            <span className="text-base font-bold tracking-tight text-white">SACCAMPEC</span>
-            <span className="text-[11px] font-medium text-teal-200/70">Gestão de Associação</span>
+            <span className="text-base font-bold tracking-tight text-white">CAMPEC</span>
+            <span className="text-[11px] font-medium text-teal-200/70">
+              Assoc. Policiais Militares
+            </span>
           </div>
         </div>
 

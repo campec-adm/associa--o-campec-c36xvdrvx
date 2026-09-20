@@ -229,7 +229,7 @@ export default function PublicAdhesionPage() {
       }
     }
 
-    if (!declaraMaior70) {
+    if (modo === 'adesao' && !declaraMaior70) {
       setGeneralError(
         'É obrigatório confirmar o conhecimento sobre a regra do seguro para maiores de 70 anos.',
       )
@@ -282,7 +282,7 @@ export default function PublicAdhesionPage() {
         conta: formadesconto === 2 ? conta : '',
         dgconta: formadesconto === 2 ? dgconta : '',
         dependentes: dependents,
-        declaracao_maior_70: declaraMaior70,
+        declaracao_maior_70: modo === 'adesao' ? declaraMaior70 : false,
         declaracao_estatuto: declaraEstatuto,
         assinaturaFile: assinaturaBlob,
         documentoFotoFile: documentoFoto,
@@ -313,8 +313,15 @@ export default function PublicAdhesionPage() {
     return (
       <div className="min-h-screen bg-[#F5F7FA] py-12 px-4 flex items-center justify-center">
         <Card className="max-w-xl w-full border-slate-200 shadow-lg bg-white text-center p-6 sm:p-8 space-y-6">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-            <CheckCircle2 className="h-10 w-10" />
+          <div className="flex flex-col items-center gap-2">
+            <img
+              src="/logo-campec.png"
+              alt="Logo CAMPEC"
+              className="h-16 w-auto object-contain mx-auto"
+            />
+            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
+              <CheckCircle2 className="h-7 w-7" />
+            </div>
           </div>
 
           <div className="space-y-2">
@@ -324,7 +331,7 @@ export default function PublicAdhesionPage() {
               <strong className="text-teal-700">
                 {modo === 'adesao' ? 'Adesão' : 'Recadastramento'}
               </strong>{' '}
-              foi recebida e encaminhada para a fila de aprovação da diretoria da SACCAMPEC.
+              foi recebida e encaminhada para a fila de aprovação da diretoria da CAMPEC.
             </p>
           </div>
 
@@ -384,14 +391,18 @@ export default function PublicAdhesionPage() {
       <header className="border-b border-teal-900/60 bg-[#0F3A4D] text-white py-4 px-4 sm:px-8 shadow-md">
         <div className="max-w-4xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-[#2E9E6B] text-white shadow">
-              <Building2 className="h-6 w-6" />
+            <div className="h-12 w-auto bg-white rounded-lg p-1 shadow flex items-center justify-center border border-teal-500/30">
+              <img
+                src="/logo-campec.png"
+                alt="CAMPEC - Associação dos Policiais Militares"
+                className="h-10 w-auto object-contain"
+              />
             </div>
             <div>
-              <h1 className="text-lg font-bold tracking-tight text-white leading-tight">
-                SACCAMPEC
-              </h1>
-              <p className="text-xs text-teal-200/80">Ficha de Adesão e Recadastramento Online</p>
+              <h1 className="text-lg font-bold tracking-tight text-white leading-tight">CAMPEC</h1>
+              <p className="text-xs text-teal-200/90 font-medium">
+                Associação dos Policiais Militares &bull; Ficha Oficial Online
+              </p>
             </div>
           </div>
 
@@ -876,12 +887,95 @@ export default function PublicAdhesionPage() {
               </CardContent>
             </Card>
 
-            {/* Seção 4: Validação de Identidade e Uploads */}
+            {/* Seção 4: Declarações e Termos Obrigatórios (antes das assinaturas) */}
+            <Card className="border-slate-200 shadow-sm bg-white">
+              <CardHeader className="pb-3 border-b border-slate-100">
+                <CardTitle className="text-base text-slate-800 flex items-center gap-2">
+                  <ShieldCheck className="h-5 w-5 text-teal-600" />
+                  4. Declarações e Termos Obrigatórios
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Leia atentamente e confirme as declarações abaixo antes de assinar e anexar seus
+                  documentos.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="pt-4 space-y-4">
+                {/* Checkbox 1: Regra dos 70 anos e Auxílio Funeral (Apenas em Nova Adesão; no Recadastramento não é exigida nem exibida) */}
+                {modo === 'adesao' && (
+                  <div
+                    className={`rounded-lg border p-4 transition-all ${
+                      isMaiorDe70
+                        ? 'border-amber-300 bg-amber-50/60'
+                        : 'border-slate-200 bg-slate-50/50'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <Checkbox
+                        id="declara_70"
+                        checked={declaraMaior70}
+                        onCheckedChange={(c) => setDeclaraMaior70(Boolean(c))}
+                        className="mt-0.5"
+                      />
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="declara_70"
+                          className="text-xs sm:text-sm font-bold text-slate-800 cursor-pointer block leading-snug"
+                        >
+                          Confirmo ter conhecimento que, sendo maior de 70 anos, NÃO TENHO DIREITO
+                          AO SEGURO (AUXÍLIO FUNERAL).
+                        </label>
+                        <p className="text-xs text-slate-600 leading-relaxed">
+                          Conforme as normas vigentes do contrato de seguro coletivo da associação,
+                          o benefício do seguro de assistência funeral é restrito a associados com
+                          idade inferior a 70 anos na data de adesão.
+                        </p>
+                        {isMaiorDe70 && (
+                          <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-800 mt-2">
+                            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                            <span>
+                              Aviso do Sistema: Candidato possui {idadeCalculada} anos (70+ anos). O
+                              campo seguro será registrado como NÃO no cadastro.
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Checkbox 2: Estatuto Social e Regimento Interno */}
+                <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-4">
+                  <div className="flex items-start gap-3">
+                    <Checkbox
+                      id="declara_estatuto"
+                      checked={declaraEstatuto}
+                      onCheckedChange={(c) => setDeclaraEstatuto(Boolean(c))}
+                      className="mt-0.5"
+                    />
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="declara_estatuto"
+                        className="text-xs sm:text-sm font-bold text-slate-800 cursor-pointer block leading-snug"
+                      >
+                        Declaro ter conhecimento do Estatuto Social e Regimento Interno acatando
+                        todos os itens.
+                      </label>
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        Comprometo-me a cumprir os deveres de associado, respeitar as decisões da
+                        assembleia geral e honrar as contribuições associativas estipuladas.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Seção 5: Validação de Identidade e Assinatura Virtual */}
             <Card className="border-slate-200 shadow-sm bg-white">
               <CardHeader className="pb-3 border-b border-slate-100">
                 <CardTitle className="text-base text-slate-800 flex items-center gap-2">
                   <FileCheck2 className="h-5 w-5 text-teal-600" />
-                  Validação de Identidade e Documentação
+                  5. Validação de Identidade e Assinatura
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500">
                   Para segurança do seu cadastro e conferência da associação, anexe as imagens
@@ -936,86 +1030,6 @@ export default function PublicAdhesionPage() {
               </CardContent>
             </Card>
 
-            {/* Seção 5: Declarações e Confirmações Obrigatórias */}
-            <Card className="border-slate-200 shadow-sm bg-white">
-              <CardHeader className="pb-3 border-b border-slate-100">
-                <CardTitle className="text-base text-slate-800 flex items-center gap-2">
-                  <ShieldCheck className="h-5 w-5 text-teal-600" />
-                  Declarações e Termos Obrigatórios
-                </CardTitle>
-                <CardDescription className="text-xs text-slate-500">
-                  Leia atentamente e marque as confirmações abaixo para finalizar o envio.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="pt-4 space-y-4">
-                {/* Checkbox 1: Regra dos 70 anos e Auxílio Funeral */}
-                <div
-                  className={`rounded-lg border p-4 transition-all ${
-                    isMaiorDe70
-                      ? 'border-amber-300 bg-amber-50/60'
-                      : 'border-slate-200 bg-slate-50/50'
-                  }`}
-                >
-                  <div className="flex items-start gap-3">
-                    <Checkbox
-                      id="declara_70"
-                      checked={declaraMaior70}
-                      onCheckedChange={(c) => setDeclaraMaior70(Boolean(c))}
-                      className="mt-0.5"
-                    />
-                    <div className="space-y-1">
-                      <label
-                        htmlFor="declara_70"
-                        className="text-xs sm:text-sm font-bold text-slate-800 cursor-pointer block leading-snug"
-                      >
-                        Confirmo ter conhecimento que, sendo maior de 70 anos, NÃO TENHO DIREITO AO
-                        SEGURO (AUXÍLIO FUNERAL).
-                      </label>
-                      <p className="text-xs text-slate-600 leading-relaxed">
-                        Conforme as normas vigentes do contrato de seguro coletivo da associação, o
-                        benefício do seguro de assistência funeral é restrito a associados com idade
-                        inferior a 70 anos na data de adesão.
-                      </p>
-                      {isMaiorDe70 && (
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-800 mt-2">
-                          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
-                          <span>
-                            Aviso do Sistema: Candidato possui {idadeCalculada} anos (70+ anos). O
-                            campo seguro será registrado como NÃO no cadastro.
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Checkbox 2: Estatuto Social e Regimento Interno */}
-                <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-4">
-                  <div className="flex items-start gap-3">
-                    <Checkbox
-                      id="declara_estatuto"
-                      checked={declaraEstatuto}
-                      onCheckedChange={(c) => setDeclaraEstatuto(Boolean(c))}
-                      className="mt-0.5"
-                    />
-                    <div className="space-y-1">
-                      <label
-                        htmlFor="declara_estatuto"
-                        className="text-xs sm:text-sm font-bold text-slate-800 cursor-pointer block leading-snug"
-                      >
-                        Declaro ter conhecimento do Estatuto Social e Regimento Interno acatando
-                        todos os itens.
-                      </label>
-                      <p className="text-xs text-slate-600 leading-relaxed">
-                        Comprometo-me a cumprir os deveres de associado, respeitar as decisões da
-                        assembleia geral e honrar as contribuições associativas estipuladas.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
             {generalError && (
               <div className="rounded-lg bg-red-50 border border-red-200 p-4 text-xs text-red-700 flex items-center gap-2">
                 <AlertTriangle className="h-4 w-4 shrink-0 text-red-500" />
@@ -1060,7 +1074,17 @@ export default function PublicAdhesionPage() {
 
       {/* Footer simples público */}
       <footer className="border-t border-slate-200 bg-white py-6 text-center text-xs text-slate-500 mt-12">
-        <p>SACCAMPEC &bull; Sistema de Gestão de Associação &bull; Formulário Oficial de Adesão</p>
+        <div className="flex items-center justify-center gap-2 mb-2">
+          <img
+            src="/logo-campec.png"
+            alt="Logo CAMPEC"
+            className="h-6 w-auto object-contain inline-block"
+          />
+          <span className="font-semibold text-slate-700">
+            CAMPEC - Associação dos Policiais Militares
+          </span>
+        </div>
+        <p>Sistema Integrado de Gestão &bull; Formulário Oficial de Adesão e Recadastramento</p>
       </footer>
     </div>
   )

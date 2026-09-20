@@ -25,6 +25,7 @@ import {
   Download,
   AlertTriangle,
   Loader2,
+  Printer,
 } from 'lucide-react'
 import { AdhesionRequest } from '@/types/association'
 import { formatCpf } from '@/lib/cpf'
@@ -135,37 +136,47 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader className="border-b border-slate-200 pb-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <DialogTitle className="text-lg font-bold text-slate-800">
-                Ficha de {request.modo === 'adesao' ? 'Adesão' : 'Recadastramento'}
-              </DialogTitle>
-              <Badge
-                className={
-                  request.modo === 'adesao'
-                    ? 'bg-amber-100 text-amber-800 border-amber-300'
-                    : 'bg-teal-100 text-teal-800 border-teal-300'
-                }
-              >
-                {request.modo === 'adesao' ? 'Nova Adesão' : 'Recadastramento'}
-              </Badge>
-              <Badge
-                className={
-                  request.status === 'pendente'
-                    ? 'bg-blue-100 text-blue-800 border-blue-300'
-                    : request.status === 'aprovada'
-                      ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                      : 'bg-red-100 text-red-800 border-red-300'
-                }
-              >
-                Status: {request.status.toUpperCase()}
-              </Badge>
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <img
+                src="/logo-campec.png"
+                alt="Logo CAMPEC"
+                className="h-10 w-auto max-w-[120px] object-contain rounded bg-white p-0.5 border border-slate-200 shadow-xs"
+              />
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <DialogTitle className="text-lg font-bold text-slate-800">
+                    Ficha de {request.modo === 'adesao' ? 'Adesão' : 'Recadastramento'}
+                  </DialogTitle>
+                  <Badge
+                    className={
+                      request.modo === 'adesao'
+                        ? 'bg-amber-100 text-amber-800 border-amber-300'
+                        : 'bg-teal-100 text-teal-800 border-teal-300'
+                    }
+                  >
+                    {request.modo === 'adesao' ? 'Nova Adesão' : 'Recadastramento'}
+                  </Badge>
+                  <Badge
+                    className={
+                      request.status === 'pendente'
+                        ? 'bg-blue-100 text-blue-800 border-blue-300'
+                        : request.status === 'aprovada'
+                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                          : 'bg-red-100 text-red-800 border-red-300'
+                    }
+                  >
+                    Status: {request.status.toUpperCase()}
+                  </Badge>
+                </div>
+                <DialogDescription className="text-xs text-slate-500 mt-0.5">
+                  CAMPEC &bull; Associação dos Policiais Militares &bull; Protocolo:{' '}
+                  <span className="font-mono font-semibold">{request.id}</span> &bull; Enviada em:{' '}
+                  {new Date(request.created).toLocaleString('pt-BR')}
+                </DialogDescription>
+              </div>
             </div>
           </div>
-          <DialogDescription className="text-xs text-slate-500">
-            Protocolo: <span className="font-mono font-semibold">{request.id}</span> &bull; Enviada
-            em: {new Date(request.created).toLocaleString('pt-BR')}
-          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-5 py-3">
@@ -309,18 +320,20 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
               4. Declarações e Confirmações
             </h4>
             <div className="space-y-1 text-xs">
-              <div className="flex items-center gap-2">
-                <CheckCircle2
-                  className={`h-4 w-4 ${
-                    request.declaracao_maior_70 ? 'text-emerald-600' : 'text-slate-300'
-                  }`}
-                />
-                <span className="text-slate-700">
-                  Ciente de que sendo maior de 70 anos{' '}
-                  <strong className="text-red-600">NÃO TEM DIREITO AO SEGURO</strong> (Auxílio
-                  Funeral).
-                </span>
-              </div>
+              {request.modo === 'adesao' && (
+                <div className="flex items-center gap-2">
+                  <CheckCircle2
+                    className={`h-4 w-4 ${
+                      request.declaracao_maior_70 ? 'text-emerald-600' : 'text-slate-300'
+                    }`}
+                  />
+                  <span className="text-slate-700">
+                    Ciente de que sendo maior de 70 anos{' '}
+                    <strong className="text-red-600">NÃO TEM DIREITO AO SEGURO</strong> (Auxílio
+                    Funeral).
+                  </span>
+                </div>
+              )}
               <div className="flex items-center gap-2">
                 <CheckCircle2
                   className={`h-4 w-4 ${
@@ -505,9 +518,21 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
         </div>
 
         <DialogFooter className="border-t border-slate-200 pt-3 flex items-center justify-between">
-          <Button variant="outline" size="sm" onClick={onClose} className="text-xs">
-            Fechar
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={onClose} className="text-xs">
+              Fechar
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => window.print()}
+              className="text-xs gap-1.5 text-slate-700"
+            >
+              <Printer className="h-3.5 w-3.5 text-slate-500" />
+              Imprimir Ficha
+            </Button>
+          </div>
 
           {isPendente && !rejectMode && (
             <div className="flex items-center gap-2">

@@ -95,16 +95,23 @@ export default function AdhesionsPage() {
   return (
     <div className="space-y-6">
       {/* Top Banner & Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold tracking-tight text-slate-800 flex items-center gap-2">
-            <FileText className="h-6 w-6 text-teal-600" />
-            Fila de Adesões e Recadastramentos
-          </h2>
-          <p className="text-xs text-slate-500">
-            Acompanhe, confira os anexos e aprove antes da inclusão definitiva de associados no
-            sistema.
-          </p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-4 rounded-lg border border-slate-200 shadow-sm">
+        <div className="flex items-center gap-3">
+          <img
+            src="/logo-campec.png"
+            alt="CAMPEC Logo"
+            className="h-12 w-auto object-contain rounded bg-white p-0.5 border border-slate-100 shadow-xs"
+          />
+          <div>
+            <h2 className="text-xl font-bold tracking-tight text-slate-800 flex items-center gap-2">
+              <FileText className="h-5 w-5 text-teal-600" />
+              CAMPEC &bull; Fila de Adesões e Recadastramentos
+            </h2>
+            <p className="text-xs text-slate-500">
+              Acompanhe, confira os anexos e aprove antes da inclusão definitiva de associados no
+              sistema.
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-2">

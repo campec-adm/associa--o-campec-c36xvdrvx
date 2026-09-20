@@ -191,9 +191,10 @@ export async function approveAdhesionRequest(
 ): Promise<{ memberId: string }> {
   const cleanCpf = normalizeCpf(request.cpf)
 
-  // 1. Calcular regra do direito_seguro (idade >= 70 anos -> 'N', menor de 70 -> 'S')
+  // 1. Calcular regra do direito_seguro (somente na nova Adesão se idade >= 70 anos -> 'N', menor de 70 -> 'S')
+  // No caso de recadastramento (associado já existe), não há necessidade de verificar se maior de 70
   let direitoSeguro = 'S'
-  if (request.dtanasc) {
+  if (request.modo === 'adesao' && request.dtanasc) {
     const birthDate = new Date(request.dtanasc)
     const today = new Date()
     let age = today.getFullYear() - birthDate.getFullYear()
@@ -222,8 +223,12 @@ export async function approveAdhesionRequest(
     estado: request.estado,
     cep: request.cep,
     formadesconto: request.formadesconto || 3,
-    direito_seguro: direitoSeguro,
     vinculo: 'associado',
+  }
+
+  // Em nova adesão, definimos o direito_seguro calculado; em recadastramento, preserva-se o existente a menos que novo
+  if (request.modo === 'adesao') {
+    memberData.direito_seguro = direitoSeguro
   }
 
   if (request.formadesconto === 2) {
