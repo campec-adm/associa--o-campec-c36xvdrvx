@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
-import { Employee, Member, SituacaoEmployee } from '@/types/association'
+import { Employee, Member, SituacaoEmployee, EmployeeListItem } from '@/types/association'
 import {
   createEmployee,
   updateEmployee,
@@ -48,6 +48,7 @@ import {
 interface EmployeeModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  itemToEdit?: EmployeeListItem | null
   employeeToEdit?: Employee | null
   onSuccess: () => void
 }
@@ -55,6 +56,7 @@ interface EmployeeModalProps {
 export const EmployeeModal: React.FC<EmployeeModalProps> = ({
   open,
   onOpenChange,
+  itemToEdit,
   employeeToEdit,
   onSuccess,
 }) => {
@@ -78,6 +80,9 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
   const [isSearching, setIsSearching] = useState(false)
   const [selectedMember, setSelectedMember] = useState<Member | null>(null)
 
+  // ID existente de employee (se já houver registro complementar)
+  const [existingEmployeeId, setExistingEmployeeId] = useState<string | null>(null)
+
   // Verificações de conflito
   const [checkingConflict, setCheckingConflict] = useState(false)
   const [activeConflict, setActiveConflict] = useState<Employee | null>(null)
@@ -86,12 +91,40 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
     cargoLabel: string
   }>({ hasCargo: false, cargoLabel: '' })
 
-  const isEditing = !!employeeToEdit
+  const isEditing = Boolean(itemToEdit || employeeToEdit)
 
   // Reset ou preenchimento ao abrir
   useEffect(() => {
     if (open) {
-      if (employeeToEdit) {
+      if (itemToEdit) {
+        setCpf(itemToEdit.cpf || '')
+        setMatricula(itemToEdit.matricula || '')
+        setCargo(itemToEdit.cargo || '')
+        setSalario(
+          itemToEdit.salario !== undefined && itemToEdit.salario !== null
+            ? String(itemToEdit.salario)
+            : '',
+        )
+        setDataAdmissao(itemToEdit.data_admissao ? itemToEdit.data_admissao.slice(0, 10) : '')
+        setSituacao(itemToEdit.situacao || 'ativo')
+        setObservacoes(itemToEdit.observacoes || '')
+        setAtualizarVinculo(false)
+        setSelectedMember(itemToEdit.member)
+        setExistingEmployeeId(itemToEdit.employeeId || null)
+        setSearchQuery('')
+        setSearchResults([])
+        setActiveConflict(null)
+        setDiretoriaCargoInfo({ hasCargo: false, cargoLabel: '' })
+
+        if (itemToEdit.cpf) {
+          checkDiretoriaCargo(itemToEdit.cpf).then((info) => {
+            setDiretoriaCargoInfo({
+              hasCargo: info.hasCargo,
+              cargoLabel: info.cargoLabel,
+            })
+          })
+        }
+      } else if (employeeToEdit) {
         setCpf(employeeToEdit.member_cpf || '')
         setMatricula(employeeToEdit.matricula || '')
         setCargo(employeeToEdit.cargo || '')
@@ -107,19 +140,18 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
         setObservacoes(employeeToEdit.observacoes || '')
         setAtualizarVinculo(false)
         setSelectedMember(employeeToEdit.associado || null)
+        setExistingEmployeeId(employeeToEdit.id)
         setSearchQuery('')
         setSearchResults([])
         setActiveConflict(null)
         setDiretoriaCargoInfo({ hasCargo: false, cargoLabel: '' })
 
-        // Se não tiver dados do associado enriquecido, busca
         if (!employeeToEdit.associado && employeeToEdit.member_cpf) {
           findMemberByCpf(employeeToEdit.member_cpf).then((m) => {
             if (m) setSelectedMember(m)
           })
         }
 
-        // Checar diretoria para aviso informativo
         if (employeeToEdit.member_cpf) {
           checkDiretoriaCargo(employeeToEdit.member_cpf).then((info) => {
             setDiretoriaCargoInfo({
@@ -139,13 +171,14 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
         setObservacoes('')
         setAtualizarVinculo(true)
         setSelectedMember(null)
+        setExistingEmployeeId(null)
         setSearchQuery('')
         setSearchResults([])
         setActiveConflict(null)
         setDiretoriaCargoInfo({ hasCargo: false, cargoLabel: '' })
       }
     }
-  }, [open, employeeToEdit])
+  }, [open, itemToEdit, employeeToEdit])
 
   // Busca rápida de associados (autocomplete)
   useEffect(() => {
@@ -180,7 +213,8 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
     }
 
     setCheckingConflict(true)
-    Promise.all([checkActiveEmployee(norm, employeeToEdit?.id), checkDiretoriaCargo(norm)])
+    const excludeId = existingEmployeeId || employeeToEdit?.id || undefined
+    Promise.all([checkActiveEmployee(norm, excludeId), checkDiretoriaCargo(norm)])
       .then(([empConflict, dirInfo]) => {
         setActiveConflict(empConflict)
         setDiretoriaCargoInfo({
@@ -190,7 +224,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
       })
       .catch((err) => console.error(err))
       .finally(() => setCheckingConflict(false))
-  }, [cpf, open, employeeToEdit])
+  }, [cpf, open, existingEmployeeId, employeeToEdit])
 
   const handleSelectMember = (member: Member) => {
     setSelectedMember(member)
@@ -250,9 +284,10 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
       const userName = user?.nome_completo || user?.name || user?.email || 'Sistema'
       const numSalario = salario.trim() !== '' ? parseFloat(salario.replace(',', '.')) : null
 
-      if (isEditing && employeeToEdit) {
+      if (existingEmployeeId) {
+        // Atualiza o registro complementar já existente em employees
         await updateEmployee(
-          employeeToEdit.id,
+          existingEmployeeId,
           {
             member_cpf: normCpf,
             matricula: matricula.trim(),
@@ -270,9 +305,10 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
 
         toast({
           title: 'Funcionário atualizado',
-          description: 'Os dados do funcionário foram salvos com sucesso.',
+          description: 'Os dados funcionais foram salvos com sucesso.',
         })
       } else {
+        // Cria novo registro de funcionário em employees (seja novo ou associado já com vinculo=funcionario que ainda não tinha dados complementares)
         await createEmployee(
           {
             member_cpf: normCpf,
@@ -284,14 +320,14 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
             observacoes: observacoes.trim(),
           },
           {
-            atualizarVinculoAssociado: atualizarVinculo,
+            atualizarVinculoAssociado: true,
             registradoPor: userName,
           },
         )
 
         toast({
-          title: 'Funcionário cadastrado',
-          description: `Associado vinculado ao módulo de Funcionários com sucesso.`,
+          title: 'Funcionário salvo',
+          description: `Dados funcionais vinculados ao associado com sucesso (isenção de mensalidade aplicada).`,
         })
       }
 
@@ -318,11 +354,11 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-xl font-bold text-[#0F3A4D]">
             <Briefcase className="h-6 w-6 text-[#2E9E6B]" />
-            {isEditing ? 'Editar Funcionário' : 'Novo Funcionário'}
+            {isEditing ? 'Dados Funcionais do Associado' : 'Cadastrar / Vincular Funcionário'}
           </DialogTitle>
           <DialogDescription className="text-xs text-slate-600">
             {isEditing
-              ? 'Atualize os dados funcionais: matrícula, cargo, salário, data de admissão e situação.'
+              ? 'Atualize os dados funcionais complementares: matrícula, cargo, salário, data de admissão e situação.'
               : 'Todo funcionário é associado da entidade. Localize o associado pelo CPF ou Nome para vinculá-lo como funcionário. Cargo e salário podem ser preenchidos agora ou editados posteriormente.'}
           </DialogDescription>
         </DialogHeader>
@@ -582,7 +618,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
             </div>
 
             {/* Checkbox de Atualização de Vínculo com Isenção */}
-            {!isEditing && selectedMember?.vinculo !== 'funcionario' && (
+            {selectedMember?.vinculo !== 'funcionario' && (
               <div className="rounded-lg border border-emerald-100 bg-emerald-50/50 p-3 mt-3">
                 <div className="flex items-start space-x-2.5">
                   <Checkbox
@@ -600,8 +636,8 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                     </label>
                     <p className="text-[11px] text-slate-600">
                       <strong>Isento de mensalidade automaticamente.</strong> Como todo funcionário
-                      é sócio isento, o associado terá seu vínculo atualizado para "funcionario",
-                      aplicando as regras de isenção no sistema.
+                      é associado isento (Categoria 10 FUNC CAMPEC), o associado terá seu vínculo
+                      atualizado para "funcionario", garantindo a isenção de mensalidade no sistema.
                     </p>
                   </div>
                 </div>

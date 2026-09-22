@@ -1,5 +1,5 @@
 import pb from '@/lib/pocketbase/client'
-import { Employee, Member, SituacaoEmployee } from '@/types/association'
+import { Employee, Member, SituacaoEmployee, EmployeeListItem } from '@/types/association'
 import { normalizeCpf, formatCpf, normalizeName } from '@/lib/cpf'
 import { checkActiveCargo, getCargoLabel } from '@/services/diretoria'
 
@@ -9,8 +9,16 @@ export interface GetEmployeesParams {
   page?: number
   perPage?: number
   search?: string
-  situacao?: 'todos' | SituacaoEmployee
+  situacao?: 'todos' | SituacaoEmployee | 'sem_complemento'
   sort?: string
+}
+
+export interface GetEmployeesResult {
+  page: number
+  perPage: number
+  totalItems: number
+  totalPages: number
+  items: EmployeeListItem[]
 }
 
 export function formatSalario(valor?: number | null): string {
@@ -24,105 +32,223 @@ export function formatSalario(valor?: number | null): string {
 }
 
 /**
- * Busca funcionários paginados, com enriquecimento pelo CPF em members
+ * Busca o Quadro de Funcionários derivado da tabela de Associados (`members` com vinculo = 'funcionario' e ativos),
+ * enriquecido com os dados complementares de `employees`.
  */
 export async function getEmployees({
   page = 1,
   perPage = 25,
   search = '',
   situacao = 'todos',
-  sort = '-created',
-}: GetEmployeesParams = {}) {
-  const filters: string[] = []
+  sort = 'nome',
+}: GetEmployeesParams = {}): Promise<GetEmployeesResult> {
+  // 1. Busca todos os associados com vinculo = 'funcionario'
+  // Filtrar apenas em atividade (sem data_exclusao nem motivo_exclusao)
+  const memberFilter = `vinculo = 'funcionario' && (data_exclusao = '' || data_exclusao = null) && (motivo_exclusao = '' || motivo_exclusao = null)`
 
-  // Filtro de situação
-  if (situacao && situacao !== 'todos') {
-    filters.push(`situacao = '${situacao}'`)
-  }
-
-  const sTrim = search.trim()
-  const sOnlyDigits = sTrim.replace(/\D/g, '')
-
-  if (sTrim) {
-    if (sOnlyDigits.length >= 3) {
-      filters.push(
-        `(member_cpf ~ '${sOnlyDigits}' || member_cpf ~ '${sTrim}' || matricula ~ '${sTrim}')`,
-      )
-    } else {
-      // Busca pode ser matrícula ou cargo direto em employees, ou nome do associado em members
-      try {
-        const matchingMembers = await pb.collection('members').getList<Member>(1, 100, {
-          filter: `nome ~ '${sTrim.replace(/'/g, "\\'")}'`,
-          fields: 'cpf',
-        })
-        const cpfs = matchingMembers.items
-          .map((m) => normalizeCpf(m.cpf))
-          .filter((c): c is string => Boolean(c))
-
-        const searchEscaped = sTrim.replace(/'/g, "\\'")
-        const orEmployeesDirect = `matricula ~ '${searchEscaped}' || cargo ~ '${searchEscaped}'`
-
-        if (cpfs.length > 0) {
-          const orCpfs = cpfs.map((c) => `member_cpf = '${c}'`).join(' || ')
-          filters.push(`(${orCpfs} || ${orEmployeesDirect})`)
-        } else {
-          // Apenas busca por matricula ou cargo
-          filters.push(`(${orEmployeesDirect})`)
-        }
-      } catch (err) {
-        console.warn('Erro ao pesquisar associados para funcionários:', err)
-        filters.push(
-          `(matricula ~ '${sTrim.replace(/'/g, "\\'")}' || cargo ~ '${sTrim.replace(/'/g, "\\'")}')`,
-        )
+  let members: Member[] = []
+  try {
+    members = await pb.collection('members').getFullList<Member>({
+      filter: memberFilter,
+      sort: 'nome',
+    })
+  } catch (err) {
+    console.warn(
+      'Erro ao buscar associados com vínculo funcionario pelo filtro completo, tentando fallback:',
+      err,
+    )
+    try {
+      members = await pb.collection('members').getFullList<Member>({
+        filter: `vinculo = 'funcionario'`,
+        sort: 'nome',
+      })
+      // Filtra em memória para garantir apenas ativos
+      members = members.filter((m) => !m.data_exclusao && !m.motivo_exclusao)
+    } catch (err2) {
+      console.error('Falha crítica ao buscar members com vinculo funcionario:', err2)
+      return {
+        page: 1,
+        perPage,
+        totalItems: 0,
+        totalPages: 1,
+        items: [],
       }
     }
   }
 
-  const filter = filters.length > 0 ? filters.join(' && ') : ''
+  // 2. Busca todos os registros de `employees` para complementar
+  let employeesRecords: Employee[] = []
+  try {
+    employeesRecords = await pb.collection('employees').getFullList<Employee>({
+      sort: '-created',
+    })
+  } catch (err) {
+    console.warn('Aviso: falha ao buscar registros complementares de employees:', err)
+  }
 
-  const res = await pb.collection('employees').getList<Employee>(page, perPage, {
-    filter,
-    sort,
-  })
-
-  // Enriquecer com dados de associados pelo CPF
-  const cpfsToLookup = Array.from(
-    new Set(res.items.map((item) => normalizeCpf(item.member_cpf)).filter(Boolean)),
-  )
-
-  let membersMap: Record<string, Member> = {}
-  if (cpfsToLookup.length > 0) {
-    try {
-      const orFilter = cpfsToLookup.map((c) => `cpf ~ '${c}'`).join(' || ')
-      const members = await pb.collection('members').getFullList<Member>({
-        filter: orFilter,
-        fields:
-          'id,controle,categoria,cpf,nome,dtanasc,endereco,numero,bairro,compl,cidade,estado,cep,telefone,email,formadesconto,banco,agencia,conta,valormensal,vinculo',
-      })
-      membersMap = members.reduce(
-        (acc, m) => {
-          const norm = normalizeCpf(m.cpf)
-          if (norm) acc[norm] = m
-          return acc
-        },
-        {} as Record<string, Member>,
-      )
-    } catch (err) {
-      console.warn('Falha ao enriquecer funcionários com membros:', err)
+  // Mapeia os registros de employees pelo CPF normalizado (pode haver mais de um; preferir ativo ou mais recente)
+  const empMap = new Map<string, Employee>()
+  for (const emp of employeesRecords) {
+    const norm = normalizeCpf(emp.member_cpf)
+    if (!norm) continue
+    const existing = empMap.get(norm)
+    if (!existing) {
+      empMap.set(norm, emp)
+    } else {
+      // Priorizar registro ativo
+      if (existing.situacao !== 'ativo' && emp.situacao === 'ativo') {
+        empMap.set(norm, emp)
+      }
     }
   }
 
-  const enrichedItems: Employee[] = res.items.map((item) => {
-    const norm = normalizeCpf(item.member_cpf)
+  // 3. Montar a lista unificada de EmployeeListItem
+  const allItems: EmployeeListItem[] = members.map((m) => {
+    const normCpf = normalizeCpf(m.cpf) || ''
+    const emp = normCpf ? empMap.get(normCpf) : undefined
+
     return {
-      ...item,
-      associado: norm ? membersMap[norm] : undefined,
+      id: m.id,
+      memberId: m.id,
+      cpf: normCpf,
+      nome: m.nome,
+      controle: m.controle,
+      endereco: m.endereco,
+      numero: m.numero,
+      compl: m.compl,
+      bairro: m.bairro,
+      cidade: m.cidade,
+      estado: m.estado,
+      cep: m.cep,
+      telefone: m.telefone,
+      email: m.email,
+      formadesconto: m.formadesconto,
+      valormensal: m.valormensal,
+      vinculo: m.vinculo || 'funcionario',
+      isento: true, // todo vinculo funcionario é isento
+      data_exclusao: m.data_exclusao,
+      motivo_exclusao: m.motivo_exclusao,
+      data_inclusao: m.data_inclusao,
+      created: m.created,
+      updated: m.updated,
+
+      // Complementos de employees
+      employeeId: emp?.id,
+      matricula: emp?.matricula || '',
+      cargo: emp?.cargo || '',
+      salario: emp?.salario !== undefined ? emp.salario : null,
+      data_admissao: emp?.data_admissao || '',
+      situacao: emp ? emp.situacao : 'ativo', // default ativo se já é funcionário no member
+      observacoes: emp?.observacoes || '',
+      hasEmployeeRecord: Boolean(emp),
+
+      member: m,
+      employee: emp,
     }
   })
 
+  // 4. Aplicar filtros em memória: busca textual e situação
+  let filtered = allItems
+
+  const sTrim = search.trim().toLowerCase()
+  const sDigits = sTrim.replace(/\D/g, '')
+
+  if (sTrim) {
+    filtered = filtered.filter((item) => {
+      const matchNome = item.nome?.toLowerCase().includes(sTrim)
+      const matchCargo = item.cargo?.toLowerCase().includes(sTrim)
+      const matchMatricula = item.matricula?.toLowerCase().includes(sTrim)
+      const matchCpf = item.cpf.includes(sDigits.length > 0 ? sDigits : sTrim)
+      const matchControle = item.controle ? String(item.controle).includes(sTrim) : false
+      const matchCidade = item.cidade?.toLowerCase().includes(sTrim)
+
+      return matchNome || matchCargo || matchMatricula || matchCpf || matchControle || matchCidade
+    })
+  }
+
+  if (situacao && situacao !== 'todos') {
+    if (situacao === 'sem_complemento') {
+      filtered = filtered.filter((item) => !item.hasEmployeeRecord)
+    } else {
+      filtered = filtered.filter((item) => {
+        // Se tem registro em employees, compara item.situacao
+        // Se não tem registro complementar, é considerado 'ativo' pelo vínculo no associado
+        const currentSit = item.hasEmployeeRecord ? item.situacao : 'ativo'
+        return currentSit === situacao
+      })
+    }
+  }
+
+  // 5. Ordenação
+  filtered.sort((a, b) => {
+    let order = 0
+    const cleanSort = sort.startsWith('-') ? sort.slice(1) : sort
+    const isDesc = sort.startsWith('-')
+
+    switch (cleanSort) {
+      case 'nome': {
+        order = a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' })
+        break
+      }
+      case 'matricula': {
+        const matA = a.matricula || ''
+        const matB = b.matricula || ''
+        order = matA.localeCompare(matB, 'pt-BR', { sensitivity: 'base' })
+        break
+      }
+      case 'cargo': {
+        const carA = a.cargo || ''
+        const carB = b.cargo || ''
+        order = carA.localeCompare(carB, 'pt-BR', { sensitivity: 'base' })
+        break
+      }
+      case 'salario': {
+        const salA = a.salario || 0
+        const salB = b.salario || 0
+        order = salA - salB
+        break
+      }
+      case 'data_admissao': {
+        const dtA = a.data_admissao || ''
+        const dtB = b.data_admissao || ''
+        order = dtA.localeCompare(dtB)
+        break
+      }
+      case 'situacao': {
+        const sitA = a.situacao || ''
+        const sitB = b.situacao || ''
+        order = sitA.localeCompare(sitB)
+        break
+      }
+      case 'controle': {
+        const cA = a.controle || 0
+        const cB = b.controle || 0
+        order = cA - cB
+        break
+      }
+      case 'created':
+      default: {
+        order = (a.created || '').localeCompare(b.created || '')
+        break
+      }
+    }
+
+    return isDesc ? -order : order
+  })
+
+  // 6. Paginação
+  const totalItems = filtered.length
+  const totalPages = Math.max(1, Math.ceil(totalItems / perPage))
+  const safePage = Math.min(Math.max(1, page), totalPages)
+  const startIndex = (safePage - 1) * perPage
+  const paginatedItems = filtered.slice(startIndex, startIndex + perPage)
+
   return {
-    ...res,
-    items: enrichedItems,
+    page: safePage,
+    perPage,
+    totalItems,
+    totalPages,
+    items: paginatedItems,
   }
 }
 
@@ -219,8 +345,8 @@ export interface UpdateEmployeeInput {
 }
 
 /**
- * Cria registro de funcionário vinculado a associado.
- * Oferece opção de atualizar vínculo do associado para 'funcionario' (isenção automática).
+ * Cria ou complementa registro de funcionário vinculado a associado.
+ * Garante que o vínculo do associado seja 'funcionario' (isenção automática).
  */
 export async function createEmployee(
   data: CreateEmployeeInput,
@@ -234,7 +360,7 @@ export async function createEmployee(
     throw new Error('CPF inválido ou não informado.')
   }
 
-  // Validação: não permitir duplicar funcionário ativo
+  // Validação: não permitir duplicar funcionário ativo na tabela employees
   const existingActive = await checkActiveEmployee(normCpf)
   if (existingActive) {
     throw new Error(
@@ -254,27 +380,25 @@ export async function createEmployee(
 
   const created = await pb.collection('employees').create<Employee>(payload)
 
-  // Atualiza vínculo do associado para 'funcionario' se solicitado
-  if (options?.atualizarVinculoAssociado) {
-    try {
-      const member = await findMemberByCpf(normCpf)
-      if (member && member.vinculo !== 'funcionario') {
-        await pb.collection('members').update(member.id, {
-          vinculo: 'funcionario',
-          usuario_alteracao: options.registradoPor || 'Sistema',
-          data_alteracao: new Date().toISOString(),
-        })
-      }
-    } catch (err) {
-      console.warn('Não foi possível atualizar o vínculo do associado para funcionario:', err)
+  // Sempre sincroniza o vínculo do associado para 'funcionario' caso ainda não seja
+  try {
+    const member = await findMemberByCpf(normCpf)
+    if (member && member.vinculo !== 'funcionario') {
+      await pb.collection('members').update(member.id, {
+        vinculo: 'funcionario',
+        usuario_alteracao: options?.registradoPor || 'Sistema',
+        data_alteracao: new Date().toISOString(),
+      })
     }
+  } catch (err) {
+    console.warn('Não foi possível atualizar o vínculo do associado para funcionario:', err)
   }
 
   return created
 }
 
 /**
- * Atualiza um registro de funcionário
+ * Atualiza ou cria o complemento de um funcionário
  */
 export async function updateEmployee(
   id: string,
@@ -347,7 +471,61 @@ export async function updateEmployee(
 }
 
 /**
+ * Remove o vínculo de funcionário do associado (revertendo para 'associado')
+ * e exclui o registro complementar em `employees` (se existir).
+ */
+export async function removeEmployeeRole(
+  memberId: string,
+  options?: {
+    employeeId?: string
+    cpf?: string
+    reverterVinculo?: boolean
+    registradoPor?: string
+  },
+): Promise<boolean> {
+  // 1. Reverter o vínculo do member para 'associado' se solicitado
+  if (options?.reverterVinculo !== false) {
+    try {
+      await pb.collection('members').update(memberId, {
+        vinculo: 'associado',
+        usuario_alteracao: options?.registradoPor || 'Sistema',
+        data_alteracao: new Date().toISOString(),
+      })
+    } catch (err) {
+      console.error('Erro ao reverter vínculo em members:', err)
+      throw err
+    }
+  }
+
+  // 2. Se houver registro em employees, deletar
+  if (options?.employeeId) {
+    try {
+      await pb.collection('employees').delete(options.employeeId)
+    } catch (err) {
+      console.warn('Aviso: falha ao remover registro de employees:', err)
+    }
+  } else if (options?.cpf) {
+    const norm = normalizeCpf(options.cpf)
+    if (norm) {
+      try {
+        const matches = await pb.collection('employees').getFullList<Employee>({
+          filter: `member_cpf = '${norm}' || member_cpf ~ '${norm}'`,
+        })
+        for (const m of matches) {
+          await pb.collection('employees').delete(m.id)
+        }
+      } catch (err) {
+        console.warn('Aviso: falha ao limpar registros de employees por CPF:', err)
+      }
+    }
+  }
+
+  return true
+}
+
+/**
  * Exclui um funcionário com opção de reverter o vínculo do associado para 'associado'
+ * (Mantido para compatibilidade com chamadas existentes)
  */
 export async function deleteEmployee(
   id: string,

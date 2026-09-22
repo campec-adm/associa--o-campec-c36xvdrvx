@@ -217,6 +217,48 @@ export interface Employee {
   associado?: Member
 }
 
+/**
+ * Item exibido no Quadro de Funcionários derivado da tabela de Associados (members com vinculo = 'funcionario')
+ * com complemento opcional da coleção employees.
+ */
+export interface EmployeeListItem {
+  id: string // ID do member ou ID composto
+  memberId: string
+  cpf: string
+  nome: string
+  controle?: number
+  endereco?: string
+  numero?: string
+  compl?: string
+  bairro?: string
+  cidade?: string
+  estado?: string
+  cep?: string
+  telefone?: string
+  email?: string
+  formadesconto?: number
+  valormensal?: number
+  vinculo: VinculoType
+  isento: boolean
+  data_exclusao?: string
+  motivo_exclusao?: string
+  data_inclusao?: string
+  created: string
+  updated: string
+  // Complemento funcional (se cadastrado em employees)
+  employeeId?: string
+  matricula?: string
+  cargo?: string
+  salario?: number | null
+  data_admissao?: string
+  situacao?: SituacaoEmployee
+  observacoes?: string
+  hasEmployeeRecord: boolean
+  // Referências completas
+  member: Member
+  employee?: Employee
+}
+
 export type AdhesionModo = 'adesao' | 'recadastramento'
 export type AdhesionStatus = 'pendente' | 'aprovada' | 'rejeitada'
 
