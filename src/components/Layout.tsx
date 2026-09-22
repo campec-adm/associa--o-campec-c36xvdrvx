@@ -20,11 +20,37 @@ import {
   Building2,
   ShieldCheck,
   ChevronRight,
+  ChevronDown,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+
+type SubNavItem = {
+  to: string
+  label: string
+  icon: React.ComponentType<{ className?: string }>
+  roles: string[]
+}
+
+type NavGroupItem = {
+  type: 'group'
+  id: string
+  label: string
+  icon: React.ComponentType<{ className?: string }>
+  items: SubNavItem[]
+}
+
+type SingleNavItem = {
+  type: 'single'
+  to: string
+  label: string
+  icon: React.ComponentType<{ className?: string }>
+  roles: string[]
+}
+
+type NavEntry = SingleNavItem | NavGroupItem
 
 export default function Layout() {
   const { user, perfil, logout } = useAuth()
@@ -33,76 +59,140 @@ export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [globalSearch, setGlobalSearch] = useState('')
 
-  const navItems = [
+  // Controla o estado de expansão manual dos grupos de navegação
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({})
+
+  // Garante que, ao navegar para a rota de um subitem, o grupo pai fique expandido
+  React.useEffect(() => {
+    navEntries.forEach((entry) => {
+      if (entry.type === 'group') {
+        const hasActive = entry.items.some((sub) =>
+          sub.to === '/' ? location.pathname === '/' : location.pathname.startsWith(sub.to),
+        )
+        if (hasActive) {
+          setOpenGroups((prev) => ({
+            ...prev,
+            [entry.id]: true,
+          }))
+        }
+      }
+    })
+  }, [location.pathname])
+
+  const navEntries: NavEntry[] = [
     {
+      type: 'single',
       to: '/',
       label: 'Início',
       icon: LayoutDashboard,
       roles: ['admin', 'analista', 'atendente'],
     },
     {
-      to: '/associados',
+      type: 'group',
+      id: 'associados',
       label: 'Associados',
       icon: Users,
-      roles: ['admin', 'analista', 'atendente'],
+      items: [
+        {
+          to: '/associados',
+          label: 'Associados',
+          icon: Users,
+          roles: ['admin', 'analista', 'atendente'],
+        },
+        {
+          to: '/dependentes',
+          label: 'Dependentes',
+          icon: Users2,
+          roles: ['admin', 'analista', 'atendente'],
+        },
+        {
+          to: '/documentos',
+          label: 'Documentos',
+          icon: FileText,
+          roles: ['admin', 'analista', 'atendente'],
+        },
+      ],
     },
     {
-      to: '/diretoria',
-      label: 'Diretoria',
-      icon: Award,
-      roles: ['admin', 'analista', 'atendente'],
-    },
-    {
-      to: '/funcionarios',
-      label: 'Funcionários',
-      icon: Briefcase,
-      roles: ['admin', 'analista', 'atendente'],
-    },
-    {
-      to: '/dependentes',
-      label: 'Dependentes',
-      icon: Users2,
-      roles: ['admin', 'analista', 'atendente'],
-    },
-    {
-      to: '/adesoes',
-      label: 'Adesões',
-      icon: ClipboardCheck,
-      roles: ['admin', 'analista'], // Admin e Analista apenas; Atendente NÃO vê
-    },
-    {
-      to: '/documentos',
-      label: 'Documentos',
-      icon: FileText,
-      roles: ['admin', 'analista', 'atendente'],
-    },
-    {
+      type: 'single',
       to: '/mensalidades',
       label: 'Mensalidades',
       icon: CreditCard,
-      roles: ['admin', 'analista'], // Atendente não gerencia mensalidades
+      roles: ['admin', 'analista'],
     },
     {
+      type: 'single',
       to: '/beneficios',
       label: 'Benefícios',
       icon: Gift,
       roles: ['admin', 'analista'],
     },
     {
+      type: 'single',
       to: '/servicos',
       label: 'Serviços',
       icon: CalendarDays,
       roles: ['admin', 'analista', 'atendente'],
     },
     {
+      type: 'single',
+      to: '/adesoes',
+      label: 'Adesões',
+      icon: ClipboardCheck,
+      roles: ['admin', 'analista'],
+    },
+    {
+      type: 'group',
+      id: 'administracao',
+      label: 'Administração',
+      icon: Building2,
+      items: [
+        {
+          to: '/diretoria',
+          label: 'Diretoria',
+          icon: Award,
+          roles: ['admin', 'analista', 'atendente'],
+        },
+        {
+          to: '/funcionarios',
+          label: 'Funcionários',
+          icon: Briefcase,
+          roles: ['admin', 'analista', 'atendente'],
+        },
+      ],
+    },
+    {
+      type: 'single',
       to: '/usuarios',
       label: 'Usuários',
       icon: UserCog,
-      roles: ['admin'], // Somente admin vê usuários
+      roles: ['admin'],
     },
   ]
 
-  const filteredNavItems = navItems.filter((item) => item.roles.includes(perfil))
+  const toggleGroup = (groupId: string, currentlyOpen: boolean) => {
+    setOpenGroups((prev) => ({
+      ...prev,
+      [groupId]: !currentlyOpen,
+    }))
+  }
+
+  // Filtragem com base nos perfis do usuário logado
+  const filteredNavEntries = navEntries
+    .map((entry) => {
+      if (entry.type === 'single') {
+        return entry.roles.includes(perfil) ? entry : null
+      }
+      // Para grupos: filtrar subitens permitidos
+      const accessibleSubItems = entry.items.filter((item) => item.roles.includes(perfil))
+      // Se não houver subitens visíveis, não exibe o grupo
+      if (accessibleSubItems.length === 0) return null
+      return {
+        ...entry,
+        items: accessibleSubItems,
+      }
+    })
+    .filter((entry): entry is NavEntry => entry !== null)
 
   const getPageTitle = () => {
     const path = location.pathname
@@ -165,32 +255,119 @@ export default function Layout() {
             Navegação Principal
           </p>
           <nav className="space-y-1">
-            {filteredNavItems.map((item) => {
-              const Icon = item.icon
-              const isActive =
-                item.to === '/' ? location.pathname === '/' : location.pathname.startsWith(item.to)
+            {filteredNavEntries.map((entry) => {
+              if (entry.type === 'single') {
+                const Icon = entry.icon
+                const isActive =
+                  entry.to === '/'
+                    ? location.pathname === '/'
+                    : location.pathname.startsWith(entry.to)
+
+                return (
+                  <NavLink
+                    key={entry.to}
+                    to={entry.to}
+                    onClick={() => setMobileOpen(false)}
+                    className={cn(
+                      'group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-150',
+                      isActive
+                        ? 'bg-teal-800/70 text-white font-semibold shadow-inner border-l-4 border-[#2E9E6B]'
+                        : 'text-slate-300 hover:bg-teal-950/40 hover:text-white',
+                    )}
+                  >
+                    <Icon
+                      className={cn(
+                        'h-5 w-5 shrink-0 transition-transform group-hover:scale-105',
+                        isActive ? 'text-[#2E9E6B]' : 'text-slate-400 group-hover:text-slate-200',
+                      )}
+                    />
+                    <span className="truncate">{entry.label}</span>
+                    {isActive && (
+                      <ChevronRight className="ml-auto h-4 w-4 shrink-0 text-[#2E9E6B]" />
+                    )}
+                  </NavLink>
+                )
+              }
+
+              // Grupo colapsável com subitens
+              const GroupIcon = entry.icon
+              const hasActiveChild = entry.items.some((sub) =>
+                sub.to === '/' ? location.pathname === '/' : location.pathname.startsWith(sub.to),
+              )
+              // Se o usuário alternou o grupo, respeita seu clique; por padrão fica expandido ou ativo
+              const isOpen = openGroups[entry.id] ?? true
 
               return (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  onClick={() => setMobileOpen(false)}
-                  className={cn(
-                    'group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-150',
-                    isActive
-                      ? 'bg-teal-800/70 text-white font-semibold shadow-inner border-l-4 border-[#2E9E6B]'
-                      : 'text-slate-300 hover:bg-teal-950/40 hover:text-white',
-                  )}
-                >
-                  <Icon
+                <div key={entry.id} className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(entry.id, isOpen)}
                     className={cn(
-                      'h-5 w-5 transition-transform group-hover:scale-105',
-                      isActive ? 'text-[#2E9E6B]' : 'text-slate-400 group-hover:text-slate-200',
+                      'group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-150 text-left cursor-pointer',
+                      hasActiveChild
+                        ? 'text-white bg-teal-950/30'
+                        : 'text-slate-300 hover:bg-teal-950/40 hover:text-white',
                     )}
-                  />
-                  <span>{item.label}</span>
-                  {isActive && <ChevronRight className="ml-auto h-4 w-4 text-[#2E9E6B]" />}
-                </NavLink>
+                    aria-expanded={isOpen}
+                  >
+                    <GroupIcon
+                      className={cn(
+                        'h-5 w-5 shrink-0 transition-transform group-hover:scale-105',
+                        hasActiveChild
+                          ? 'text-[#2E9E6B]'
+                          : 'text-slate-400 group-hover:text-slate-200',
+                      )}
+                    />
+                    <span className="flex-1 font-semibold tracking-wide text-xs uppercase text-teal-200/90">
+                      {entry.label}
+                    </span>
+                    <ChevronDown
+                      className={cn(
+                        'h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200',
+                        isOpen && 'rotate-180 text-teal-200',
+                      )}
+                    />
+                  </button>
+
+                  {isOpen && (
+                    <div className="ml-4 space-y-1 border-l border-teal-900/60 pl-2">
+                      {entry.items.map((subItem) => {
+                        const SubIcon = subItem.icon
+                        const isSubActive =
+                          subItem.to === '/'
+                            ? location.pathname === '/'
+                            : location.pathname.startsWith(subItem.to)
+
+                        return (
+                          <NavLink
+                            key={subItem.to}
+                            to={subItem.to}
+                            onClick={() => setMobileOpen(false)}
+                            className={cn(
+                              'group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-all duration-150',
+                              isSubActive
+                                ? 'bg-teal-800/70 text-white font-semibold shadow-inner border-l-4 border-[#2E9E6B]'
+                                : 'text-slate-300 hover:bg-teal-950/40 hover:text-white',
+                            )}
+                          >
+                            <SubIcon
+                              className={cn(
+                                'h-4 w-4 shrink-0 transition-transform group-hover:scale-105',
+                                isSubActive
+                                  ? 'text-[#2E9E6B]'
+                                  : 'text-slate-400 group-hover:text-slate-200',
+                              )}
+                            />
+                            <span className="truncate">{subItem.label}</span>
+                            {isSubActive && (
+                              <ChevronRight className="ml-auto h-3.5 w-3.5 shrink-0 text-[#2E9E6B]" />
+                            )}
+                          </NavLink>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
               )
             })}
           </nav>
