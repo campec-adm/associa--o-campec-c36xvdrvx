@@ -122,35 +122,92 @@
 
 /* Regras de impressão para emissão de fichas e relatórios */
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm 12mm;
+  }
+
+  /* Reset de layout na impressão */
+  html,
+  body {
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    font-size: 10pt;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
   /* Ocultar navegação, cabeçalho da aplicação, rodapés e barras de ação */
   aside,
   header,
   footer,
   nav,
   .no-print,
-  button,
-  [role='dialog'] > div:last-child:not(.print-include) {
-    /* elementos interativos escondidos */
+  button {
+    display: none !important;
   }
 
-  /* Reset de layout na impressão */
-  body,
-  html {
-    background-color: #ffffff !important;
-    color: #000000 !important;
-    font-size: 11pt;
+  /* ISOLAMENTO GERAL: se o diálogo de impressão estiver presente ou tela em impressão */
+  .no-print,
+  .print-hidden {
+    display: none !important;
+  }
+
+  /* ISOLAMENTO TOTAL QUANDO MODAL DE IMPRESSÃO ESTÁ ATIVO */
+  body.print-modal-active #root {
+    display: none !important;
+  }
+
+  body.print-modal-active [data-radix-dialog-overlay] {
+    display: none !important;
+  }
+
+  /* O Dialog Content de impressão toma controle absoluto da página impressa */
+  body.print-modal-active [data-radix-dialog-content].print-dialog-root {
+    position: static !important;
+    transform: none !important;
+    inset: auto !important;
+    max-width: none !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
     margin: 0 !important;
     padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+
+  /* Oculta botão 'X' fechar do modal Radix */
+  body.print-modal-active [data-radix-dialog-content].print-dialog-root > button,
+  body.print-modal-active [data-radix-dialog-content].print-dialog-root button {
+    display: none !important;
+  }
+
+  /* Regras para Ficha Individual em 1 página A4 */
+  .single-page-sheet {
+    page-break-inside: avoid !important;
+    break-inside: avoid-page !important;
+    max-height: 270mm;
   }
 
   /* Forçar quebra de página limpa e evitar quebras indesejadas em tabelas/blocos */
   .page-break-after {
     page-break-after: always;
+    break-after: page;
   }
 
-  .avoid-break-inside {
-    page-break-inside: avoid;
-    break-inside: avoid;
+  .avoid-break-inside,
+  .page-break-inside-avoid {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
   }
 
   /* Exibir áreas marcadas com print-only e esconder no-print */

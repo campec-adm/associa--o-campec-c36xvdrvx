@@ -37,6 +37,18 @@ export function EmployeePrintModal({
   employeesList = [],
   filterInfo,
 }: EmployeePrintModalProps) {
+  // Gerencia a classe 'print-modal-active' no <body> para isolar completamente o documento impresso
+  React.useEffect(() => {
+    if (open) {
+      document.body.classList.add('print-modal-active')
+      return () => {
+        document.body.classList.remove('print-modal-active')
+      }
+    } else {
+      document.body.classList.remove('print-modal-active')
+    }
+  }, [open])
+
   if (!open) return null
 
   const handlePrint = () => {
@@ -82,7 +94,7 @@ export function EmployeePrintModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto p-0 border-slate-300 print:max-w-none print:max-h-none print:overflow-visible print:border-none print:shadow-none print:p-0">
+      <DialogContent className="print-dialog-root max-w-4xl max-h-[92vh] overflow-y-auto p-0 border-slate-300 print:max-w-none print:max-h-none print:overflow-visible print:border-none print:shadow-none print:p-0">
         {/* Barra superior de ações (oculta na impressão) */}
         <div className="no-print sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-slate-50 px-6 py-3">
           <div className="flex items-center gap-2">
@@ -118,30 +130,30 @@ export function EmployeePrintModal({
         {/* ÁREA DO DOCUMENTO IMPRESSO */}
         <div className="p-8 bg-white print:p-0 text-slate-900 print:text-black">
           {mode === 'single' && employee && (
-            <div className="space-y-6">
+            <div className="single-page-sheet flex flex-col justify-between space-y-4 print:space-y-3.5">
               {/* Cabeçalho do Relatório com Logo */}
-              <div className="border-b-2 border-slate-800 pb-4">
+              <div className="border-b-2 border-slate-800 pb-3 print:pb-2.5">
                 <div className="flex items-center justify-between gap-4">
                   <div className="flex items-center gap-4">
                     <img
                       src="/logo-campec.png"
                       alt="Logo CAMPEC"
-                      className="h-16 w-auto max-w-[130px] object-contain"
+                      className="h-14 w-auto max-w-[120px] object-contain print:h-12"
                     />
                     <div>
-                      <h1 className="text-xl font-bold tracking-tight text-[#0F3A4D] print:text-black uppercase">
+                      <h1 className="text-lg font-bold tracking-tight text-[#0F3A4D] print:text-black uppercase leading-tight print:text-base">
                         CAMPEC &bull; Associação dos Policiais Militares
                       </h1>
-                      <p className="text-xs text-slate-600 print:text-slate-800">
+                      <p className="text-xs text-slate-600 print:text-slate-800 print:text-[10px]">
                         Sistema Integrado de Gestão &bull; Ficha Cadastral e Funcional
                       </p>
-                      <h2 className="text-sm font-semibold text-emerald-800 print:text-black mt-1">
+                      <h2 className="text-xs font-semibold text-emerald-800 print:text-black mt-0.5 uppercase tracking-wide">
                         FICHA INDIVIDUAL DO FUNCIONÁRIO
                       </h2>
                     </div>
                   </div>
 
-                  <div className="text-right text-xs text-slate-500 print:text-slate-700">
+                  <div className="text-right text-xs text-slate-500 print:text-slate-700 print:text-[10px] shrink-0">
                     <div>
                       Emissão: <strong>{currentDate}</strong>
                     </div>
@@ -152,7 +164,7 @@ export function EmployeePrintModal({
                       </span>
                     </div>
                     {employee.matricula && (
-                      <div className="font-mono text-xs">
+                      <div className="font-mono text-xs print:text-[10px]">
                         Matrícula: <strong>{employee.matricula}</strong>
                       </div>
                     )}
@@ -161,29 +173,29 @@ export function EmployeePrintModal({
               </div>
 
               {/* Bloco 1: Dados do Associado */}
-              <div className="border border-slate-300 rounded-lg p-4 bg-slate-50/50 print:bg-white print:border-slate-400">
-                <div className="flex items-center justify-between border-b border-slate-300 pb-2 mb-3">
+              <div className="border border-slate-300 rounded-lg p-3.5 bg-slate-50/50 print:bg-white print:border-slate-400 print:p-3">
+                <div className="flex items-center justify-between border-b border-slate-300 pb-1.5 mb-2.5">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#0F3A4D] print:text-black flex items-center gap-1.5">
-                    <UserCheck className="h-4 w-4 text-emerald-700 print:text-black" />
+                    <UserCheck className="h-3.5 w-3.5 text-emerald-700 print:text-black" />
                     1. Dados Pessoais e Cadastrais (Associado Titular)
                   </h3>
-                  <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded print:border-black print:text-black">
+                  <span className="text-[10px] font-semibold text-emerald-800 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded print:border-black print:text-black">
                     ● Isento de Mensalidade (Vínculo: Funcionário)
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-y-3 gap-x-4 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-y-2.5 gap-x-4 text-xs print:text-[10px]">
                   <div>
-                    <span className="text-slate-500 print:text-slate-700 block text-[11px]">
+                    <span className="text-slate-500 print:text-slate-700 block text-[10px]">
                       Nome Completo:
                     </span>
-                    <strong className="text-slate-900 print:text-black text-sm">
+                    <strong className="text-slate-900 print:text-black text-xs sm:text-sm print:text-xs">
                       {employee.nome}
                     </strong>
                   </div>
 
                   <div>
-                    <span className="text-slate-500 print:text-slate-700 block text-[11px]">
+                    <span className="text-slate-500 print:text-slate-700 block text-[10px]">
                       CPF:
                     </span>
                     <span className="font-mono font-semibold text-slate-800 print:text-black">
@@ -192,7 +204,7 @@ export function EmployeePrintModal({
                   </div>
 
                   <div>
-                    <span className="text-slate-500 print:text-slate-700 block text-[11px]">
+                    <span className="text-slate-500 print:text-slate-700 block text-[10px]">
                       Código / Controle:
                     </span>
                     <span className="font-mono text-slate-800 print:text-black">
@@ -201,7 +213,7 @@ export function EmployeePrintModal({
                   </div>
 
                   <div className="col-span-2 sm:col-span-3">
-                    <span className="text-slate-500 print:text-slate-700 block text-[11px]">
+                    <span className="text-slate-500 print:text-slate-700 block text-[10px]">
                       Endereço Completo:
                     </span>
                     <span className="text-slate-800 print:text-black">
@@ -210,7 +222,7 @@ export function EmployeePrintModal({
                   </div>
 
                   <div>
-                    <span className="text-slate-500 print:text-slate-700 block text-[11px]">
+                    <span className="text-slate-500 print:text-slate-700 block text-[10px]">
                       Telefone / Celular:
                     </span>
                     <span className="text-slate-800 print:text-black">
@@ -219,14 +231,14 @@ export function EmployeePrintModal({
                   </div>
 
                   <div>
-                    <span className="text-slate-500 print:text-slate-700 block text-[11px]">
+                    <span className="text-slate-500 print:text-slate-700 block text-[10px]">
                       E-mail:
                     </span>
                     <span className="text-slate-800 print:text-black">{employee.email || '—'}</span>
                   </div>
 
                   <div>
-                    <span className="text-slate-500 print:text-slate-700 block text-[11px]">
+                    <span className="text-slate-500 print:text-slate-700 block text-[10px]">
                       Forma de Desconto / Pgto:
                     </span>
                     <span className="font-semibold text-slate-800 print:text-black">
@@ -235,7 +247,7 @@ export function EmployeePrintModal({
                   </div>
 
                   <div>
-                    <span className="text-slate-500 print:text-slate-700 block text-[11px]">
+                    <span className="text-slate-500 print:text-slate-700 block text-[10px]">
                       Vínculo Social:
                     </span>
                     <span className="text-slate-800 print:text-black font-semibold uppercase">
@@ -244,7 +256,7 @@ export function EmployeePrintModal({
                   </div>
 
                   <div>
-                    <span className="text-slate-500 print:text-slate-700 block text-[11px]">
+                    <span className="text-slate-500 print:text-slate-700 block text-[10px]">
                       Data de Inclusão no Quadro:
                     </span>
                     <span className="text-slate-800 print:text-black">
@@ -255,41 +267,41 @@ export function EmployeePrintModal({
               </div>
 
               {/* Bloco 2: Dados Funcionais Complementares */}
-              <div className="border border-slate-300 rounded-lg p-4 bg-slate-50/50 print:bg-white print:border-slate-400">
-                <div className="flex items-center justify-between border-b border-slate-300 pb-2 mb-3">
+              <div className="border border-slate-300 rounded-lg p-3.5 bg-slate-50/50 print:bg-white print:border-slate-400 print:p-3">
+                <div className="flex items-center justify-between border-b border-slate-300 pb-1.5 mb-2.5">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#0F3A4D] print:text-black flex items-center gap-1.5">
-                    <Briefcase className="h-4 w-4 text-emerald-700 print:text-black" />
+                    <Briefcase className="h-3.5 w-3.5 text-emerald-700 print:text-black" />
                     2. Dados Funcionais e Contratuais
                   </h3>
-                  <span className="text-[11px] font-mono text-slate-600 print:text-black">
+                  <span className="text-[10px] font-mono text-slate-600 print:text-black">
                     Registro de Funcionário
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-y-3 gap-x-4 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-y-2.5 gap-x-4 text-xs print:text-[10px]">
                   <div>
-                    <span className="text-slate-500 print:text-slate-700 block text-[11px]">
+                    <span className="text-slate-500 print:text-slate-700 block text-[10px]">
                       Matrícula Funcional:
                     </span>
-                    <span className="font-mono font-bold text-slate-800 print:text-black text-sm">
+                    <span className="font-mono font-bold text-slate-800 print:text-black text-xs sm:text-sm print:text-xs">
                       {employee.matricula || '—'}
                     </span>
                   </div>
 
                   <div>
-                    <span className="text-slate-500 print:text-slate-700 block text-[11px]">
+                    <span className="text-slate-500 print:text-slate-700 block text-[10px]">
                       Cargo / Função:
                     </span>
-                    <strong className="text-slate-900 print:text-black text-sm">
+                    <strong className="text-slate-900 print:text-black text-xs sm:text-sm print:text-xs">
                       {employee.cargo || '—'}
                     </strong>
                   </div>
 
                   <div>
-                    <span className="text-slate-500 print:text-slate-700 block text-[11px]">
+                    <span className="text-slate-500 print:text-slate-700 block text-[10px]">
                       Salário (R$):
                     </span>
-                    <strong className="font-mono text-emerald-800 print:text-black text-sm">
+                    <strong className="font-mono text-emerald-800 print:text-black text-xs sm:text-sm print:text-xs">
                       {employee.salario !== undefined && employee.salario !== null
                         ? formatSalario(employee.salario)
                         : '—'}
@@ -297,7 +309,7 @@ export function EmployeePrintModal({
                   </div>
 
                   <div>
-                    <span className="text-slate-500 print:text-slate-700 block text-[11px]">
+                    <span className="text-slate-500 print:text-slate-700 block text-[10px]">
                       Data de Admissão:
                     </span>
                     <span className="font-semibold text-slate-800 print:text-black">
@@ -306,7 +318,7 @@ export function EmployeePrintModal({
                   </div>
 
                   <div>
-                    <span className="text-slate-500 print:text-slate-700 block text-[11px]">
+                    <span className="text-slate-500 print:text-slate-700 block text-[10px]">
                       Situação Funcional:
                     </span>
                     <span className="inline-block font-semibold uppercase text-slate-800 print:text-black">
@@ -315,7 +327,7 @@ export function EmployeePrintModal({
                   </div>
 
                   <div className="col-span-2 sm:col-span-3">
-                    <span className="text-slate-500 print:text-slate-700 block text-[11px]">
+                    <span className="text-slate-500 print:text-slate-700 block text-[10px]">
                       Observações:
                     </span>
                     <span className="text-slate-800 print:text-black">
@@ -326,28 +338,28 @@ export function EmployeePrintModal({
               </div>
 
               {/* Bloco 3: Assinatura e Carimbo para arquivo */}
-              <div className="pt-12 mt-8 border-t border-slate-300 text-xs">
+              <div className="pt-6 mt-4 border-t border-slate-300 text-xs print:text-[10px] print:pt-5 print:mt-3">
                 <div className="grid grid-cols-2 gap-8 text-center">
                   <div>
-                    <div className="border-t border-slate-700 pt-1.5 w-64 mx-auto font-semibold">
+                    <div className="border-t border-slate-700 pt-1.5 w-56 mx-auto font-semibold">
                       {employee.nome}
                     </div>
-                    <div className="text-[11px] text-slate-500 print:text-slate-700">
+                    <div className="text-[10px] text-slate-500 print:text-slate-700">
                       Assinatura do Funcionário
                     </div>
                   </div>
 
                   <div>
-                    <div className="border-t border-slate-700 pt-1.5 w-64 mx-auto font-semibold">
+                    <div className="border-t border-slate-700 pt-1.5 w-56 mx-auto font-semibold">
                       CAMPEC — Diretoria / Recursos Humanos
                     </div>
-                    <div className="text-[11px] text-slate-500 print:text-slate-700">
+                    <div className="text-[10px] text-slate-500 print:text-slate-700">
                       Responsável pela Emissão
                     </div>
                   </div>
                 </div>
 
-                <div className="text-center text-[10px] text-slate-400 print:text-slate-600 mt-8">
+                <div className="text-center text-[9px] text-slate-400 print:text-slate-600 mt-4 print:mt-3">
                   Documento emitido eletronicamente pelo Sistema de Gestão SACCAMPEC em{' '}
                   {currentDate}.
                 </div>
@@ -396,21 +408,21 @@ export function EmployeePrintModal({
               </div>
 
               {/* Tabela do Relatório */}
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-[10.5px] border-collapse print:text-[10px]">
+              <div className="overflow-x-auto print:overflow-visible">
+                <table className="w-full text-left text-[10.5px] border-collapse print:text-[9.5px]">
                   <thead>
-                    <tr className="border-b-2 border-slate-800 bg-slate-100 print:bg-transparent text-slate-900 font-bold">
-                      <th className="py-2 px-1.5 whitespace-nowrap">Matrícula</th>
-                      <th className="py-2 px-1.5 whitespace-nowrap">CPF</th>
-                      <th className="py-2 px-2">Nome</th>
-                      <th className="py-2 px-2">Endereço</th>
-                      <th className="py-2 px-1.5 whitespace-nowrap">Forma de Pagamento</th>
-                      <th className="py-2 px-2 whitespace-nowrap">Cargo</th>
-                      <th className="py-2 px-1.5 whitespace-nowrap text-right">Salário (R$)</th>
-                      <th className="py-2 px-1.5 whitespace-nowrap text-center">
+                    <tr className="border-b-2 border-slate-800 bg-slate-100 print:bg-slate-100 text-slate-900 font-bold">
+                      <th className="py-1.5 px-1.5 whitespace-nowrap">Matrícula</th>
+                      <th className="py-1.5 px-1.5 whitespace-nowrap">CPF</th>
+                      <th className="py-1.5 px-2">Nome</th>
+                      <th className="py-1.5 px-2">Endereço</th>
+                      <th className="py-1.5 px-1.5 whitespace-nowrap">Forma de Pagamento</th>
+                      <th className="py-1.5 px-2 whitespace-nowrap">Cargo</th>
+                      <th className="py-1.5 px-1.5 whitespace-nowrap text-right">Salário (R$)</th>
+                      <th className="py-1.5 px-1.5 whitespace-nowrap text-center">
                         Data de Admissão
                       </th>
-                      <th className="py-2 px-1.5 whitespace-nowrap text-center">Situação</th>
+                      <th className="py-1.5 px-1.5 whitespace-nowrap text-center">Situação</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -427,7 +439,7 @@ export function EmployeePrintModal({
                         return (
                           <tr
                             key={emp.id}
-                            className="hover:bg-slate-50/60 print:hover:bg-transparent page-break-inside-avoid"
+                            className="hover:bg-slate-50/60 print:hover:bg-transparent page-break-inside-avoid break-inside-avoid"
                           >
                             <td className="py-1.5 px-1.5 font-mono font-semibold text-slate-800 print:text-black whitespace-nowrap">
                               {emp.matricula || '—'}
