@@ -120,6 +120,55 @@
   }
 }
 
+/* Regras de impressão para emissão de fichas e relatórios */
+@media print {
+  /* Ocultar navegação, cabeçalho da aplicação, rodapés e barras de ação */
+  aside,
+  header,
+  footer,
+  nav,
+  .no-print,
+  button,
+  [role='dialog'] > div:last-child:not(.print-include) {
+    /* elementos interativos escondidos */
+  }
+
+  /* Reset de layout na impressão */
+  body,
+  html {
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    font-size: 11pt;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* Forçar quebra de página limpa e evitar quebras indesejadas em tabelas/blocos */
+  .page-break-after {
+    page-break-after: always;
+  }
+
+  .avoid-break-inside {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  /* Exibir áreas marcadas com print-only e esconder no-print */
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+}
+
+@media screen {
+  .print-only {
+    display: none !important;
+  }
+}
+
 @layer utilities {
   /* KEEP ALL THE ANIMATIONS CLASSES THAT ARE USED BELOW */
   @keyframes accordion-down {

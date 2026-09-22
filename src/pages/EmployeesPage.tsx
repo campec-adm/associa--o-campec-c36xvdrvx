@@ -18,6 +18,8 @@ import {
   CheckCircle2,
   XCircle,
   FileBadge,
+  Printer,
+  Loader2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -46,6 +48,7 @@ import { EmployeeListItem, SituacaoEmployee } from '@/types/association'
 import { getEmployees, removeEmployeeRole, formatSalario, formatCpf } from '@/services/employees'
 import { getFormaDescontoLabel } from '@/lib/constants/paymentMethods'
 import { EmployeeModal } from '@/components/EmployeeModal'
+import { EmployeePrintModal } from '@/components/EmployeePrintModal'
 
 export default function EmployeesPage() {
   const navigate = useNavigate()
@@ -69,6 +72,13 @@ export default function EmployeesPage() {
   // Modais
   const [modalOpen, setModalOpen] = useState(false)
   const [selectedToEdit, setSelectedToEdit] = useState<EmployeeListItem | null>(null)
+
+  // Modal de Impressão (Ficha individual ou Relatório geral de todos)
+  const [printModalOpen, setPrintModalOpen] = useState(false)
+  const [printMode, setPrintMode] = useState<'single' | 'all'>('all')
+  const [printEmployeeTarget, setPrintEmployeeTarget] = useState<EmployeeListItem | null>(null)
+  const [allPrintEmployees, setAllPrintEmployees] = useState<EmployeeListItem[]>([])
+  const [loadingPrintAll, setLoadingPrintAll] = useState(false)
 
   // Diálogo de exclusão com opção de reverter vínculo
   const [deleteTarget, setDeleteTarget] = useState<EmployeeListItem | null>(null)
@@ -156,6 +166,41 @@ export default function EmployeesPage() {
     }
   }
 
+  // Abertura de impressão individual da Ficha do Funcionário
+  const handlePrintSingle = (emp: EmployeeListItem) => {
+    setPrintMode('single')
+    setPrintEmployeeTarget(emp)
+    setPrintModalOpen(true)
+  }
+
+  // Abertura de impressão do relatório de Todos os Funcionários (conforme filtros atuais)
+  const handlePrintAll = async () => {
+    setLoadingPrintAll(true)
+    try {
+      // Busca todos os funcionários filtrados (sem o limite da página atual)
+      const res = await getEmployees({
+        page: 1,
+        perPage: 9999,
+        search,
+        situacao: situacaoFilter,
+        sort: sortField,
+      })
+      setAllPrintEmployees(res.items)
+      setPrintMode('all')
+      setPrintEmployeeTarget(null)
+      setPrintModalOpen(true)
+    } catch (err: unknown) {
+      console.error('Erro ao buscar todos os funcionários para impressão:', err)
+      toast({
+        title: 'Erro ao preparar impressão',
+        description: 'Não foi possível carregar o relatório de funcionários.',
+        variant: 'destructive',
+      })
+    } finally {
+      setLoadingPrintAll(false)
+    }
+  }
+
   // Contagem de estatísticas
   const ativosCount = employees.filter((e) =>
     e.hasEmployeeRecord ? e.situacao === 'ativo' : true,
@@ -188,6 +233,22 @@ export default function EmployeesPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handlePrintAll}
+            disabled={loadingPrintAll || loading}
+            className="border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-slate-900 gap-2 h-10 shadow-xs font-medium"
+            title="Imprimir relatório completo de todos os funcionários com os filtros aplicados"
+          >
+            {loadingPrintAll ? (
+              <Loader2 className="h-4 w-4 animate-spin text-slate-500" />
+            ) : (
+              <Printer className="h-4 w-4 text-[#0F3A4D]" />
+            )}
+            Imprimir Todos
+          </Button>
+
           <Button
             onClick={() => {
               setSelectedToEdit(null)
@@ -344,14 +405,23 @@ export default function EmployeesPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 flex-wrap">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handlePrintSingle(emp)}
+                      className="h-8 text-xs gap-1 text-[#0F3A4D] border-slate-200 hover:bg-slate-50"
+                      title="Imprimir Ficha Individual do Funcionário"
+                    >
+                      <Printer className="h-3.5 w-3.5 text-emerald-700" /> Imprimir Ficha
+                    </Button>
                     <Button
                       size="sm"
                       variant="outline"
                       onClick={() => navigate(`/associados/${emp.memberId}`)}
                       className="h-8 text-xs gap-1"
                     >
-                      <Eye className="h-3.5 w-3.5" /> Ficha do Associado
+                      <Eye className="h-3.5 w-3.5" /> Ver Associado
                     </Button>
                     <Button
                       size="sm"
@@ -592,6 +662,15 @@ export default function EmployeesPage() {
                           <Button
                             variant="ghost"
                             size="icon"
+                            title="Imprimir Ficha Individual do Funcionário"
+                            onClick={() => handlePrintSingle(emp)}
+                            className="h-8 w-8 text-[#0F3A4D] hover:bg-teal-50 hover:text-emerald-700"
+                          >
+                            <Printer className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
                             title="Ver Cadastro Completo do Associado"
                             onClick={() => navigate(`/associados/${emp.memberId}`)}
                             className="h-8 w-8 text-teal-700 hover:bg-teal-50"
@@ -674,6 +753,26 @@ export default function EmployeesPage() {
         onOpenChange={setModalOpen}
         itemToEdit={selectedToEdit}
         onSuccess={fetchEmployeesList}
+      />
+
+      {/* Modal de Impressão (Ficha individual ou Relatório geral) */}
+      <EmployeePrintModal
+        open={printModalOpen}
+        onOpenChange={setPrintModalOpen}
+        mode={printMode}
+        employee={printEmployeeTarget}
+        employeesList={allPrintEmployees}
+        filterInfo={{
+          search,
+          situacaoLabel:
+            situacaoFilter === 'todos'
+              ? 'Todas as Situações'
+              : situacaoFilter === 'ativo'
+                ? 'Apenas Ativos'
+                : situacaoFilter === 'inativo'
+                  ? 'Apenas Inativos'
+                  : 'Sem Complemento',
+        }}
       />
 
       {/* Confirmação de Exclusão */}
