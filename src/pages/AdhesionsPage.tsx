@@ -105,7 +105,7 @@ export default function AdhesionsPage() {
           <div>
             <h2 className="text-xl font-bold tracking-tight text-slate-800 flex items-center gap-2">
               <FileText className="h-5 w-5 text-teal-600" />
-              CAMPEC &bull; Fila de Adesões e Recadastramentos
+              CAMPEC &bull; Adesões e Recadastramento
             </h2>
             <p className="text-xs text-slate-500">
               Acompanhe, confira os anexos e aprove antes da inclusão definitiva de associados no

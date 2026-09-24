@@ -77,7 +77,7 @@ const App = () => (
             {/* 2.3 Dependentes e Beneficiários */}
             <Route path="/dependentes" element={<DependentsPage />} />
 
-            {/* 2.4 Fila de Adesões e Recadastramentos (Admin & Analista) */}
+            {/* 2.4 Adesões e Recadastramento (Admin & Analista) */}
             <Route
               path="/adesoes"
               element={

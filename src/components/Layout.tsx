@@ -202,7 +202,7 @@ export default function Layout() {
     if (path.startsWith('/diretoria')) return 'Diretoria Executiva'
     if (path.startsWith('/funcionarios')) return 'Quadro de Funcionários'
     if (path.startsWith('/dependentes')) return 'Dependentes & Beneficiários'
-    if (path.startsWith('/adesoes')) return 'Fila de Adesões & Recadastramentos'
+    if (path.startsWith('/adesoes')) return 'Adesões e Recadastramento'
     if (path.startsWith('/documentos')) return 'Arquivo de Documentos Digitalizados'
     if (path.startsWith('/mensalidades')) return 'Controle de Mensalidades'
     if (path.startsWith('/beneficios')) return 'Benefícios da Associação'

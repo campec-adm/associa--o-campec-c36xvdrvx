@@ -399,7 +399,9 @@ export default function PublicAdhesionPage() {
               />
             </div>
             <div>
-              <h1 className="text-lg font-bold tracking-tight text-white leading-tight">CAMPEC</h1>
+              <h1 className="text-lg font-bold tracking-tight text-white leading-tight">
+                CAMPEC &bull; Adesões e Recadastramento
+              </h1>
               <p className="text-xs text-teal-200/90 font-medium">
                 Associação dos Policiais Militares &bull; Ficha Oficial Online
               </p>
@@ -1084,7 +1086,7 @@ export default function PublicAdhesionPage() {
             CAMPEC - Associação dos Policiais Militares
           </span>
         </div>
-        <p>Sistema Integrado de Gestão &bull; Formulário Oficial de Adesão e Recadastramento</p>
+        <p>Sistema Integrado de Gestão &bull; Adesões e Recadastramento</p>
       </footer>
     </div>
   )
