@@ -230,7 +230,7 @@ export default function AdhesionsPage() {
           </span>
           {statusFilter === 'pendente' && (
             <Badge className="bg-amber-100 text-amber-800 border-amber-300 text-[11px]">
-              Fila de Pendências Ativa
+              Pendências Ativas
             </Badge>
           )}
         </div>
