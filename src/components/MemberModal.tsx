@@ -21,10 +21,11 @@ import { useToast } from '@/hooks/use-toast'
 import { createMember, updateMember } from '@/services/members'
 import { Member, VinculoType, PerfilType } from '@/types/association'
 import { useAuth } from '@/contexts/AuthContext'
-import { UserCheck, ShieldAlert } from 'lucide-react'
+import { UserCheck, ShieldAlert, Loader2 } from 'lucide-react'
 import { CATEGORIAS_OFICIAIS } from '@/lib/constants/categories'
 import { FORMAS_DESCONTO } from '@/lib/constants/paymentMethods'
-import { normalizeCpf, normalizeControle } from '@/lib/cpf'
+import { normalizeCpf, isValidCpf, formatCpf, normalizeControle } from '@/lib/cpf'
+import { fetchAddressByCep, normalizeCep, formatCep } from '@/services/viacep'
 import pb from '@/lib/pocketbase/client'
 
 interface MemberModalProps {
@@ -43,6 +44,9 @@ export const MemberModal: React.FC<MemberModalProps> = ({
   const { toast } = useToast()
   const { user } = useAuth()
   const [loading, setLoading] = useState(false)
+  const [loadingCep, setLoadingCep] = useState(false)
+  const [cepError, setCepError] = useState<string | null>(null)
+  const [cpfError, setCpfError] = useState<string | null>(null)
 
   const [formData, setFormData] = useState<Partial<Member>>({
     nome: '',
@@ -74,9 +78,13 @@ export const MemberModal: React.FC<MemberModalProps> = ({
   })
 
   useEffect(() => {
+    setCpfError(null)
+    setCepError(null)
     if (memberToEdit) {
       setFormData({
         ...memberToEdit,
+        cpf: memberToEdit.cpf ? formatCpf(memberToEdit.cpf) : '',
+        cep: memberToEdit.cep ? formatCep(memberToEdit.cep) : '',
         dtanasc: memberToEdit.dtanasc ? memberToEdit.dtanasc.substring(0, 10) : '',
         adesao: memberToEdit.adesao ? memberToEdit.adesao.substring(0, 10) : '',
       })
@@ -112,6 +120,55 @@ export const MemberModal: React.FC<MemberModalProps> = ({
     }
   }, [memberToEdit, open])
 
+  // Busca CEP via ViaCEP
+  const handleCepInputChange = async (value: string) => {
+    const formatted = formatCep(value)
+    handleChange('cep', formatted)
+    setCepError(null)
+
+    const raw = normalizeCep(value)
+    if (raw.length === 8) {
+      setLoadingCep(true)
+      try {
+        const data = await fetchAddressByCep(raw)
+        if (data) {
+          setFormData((prev) => ({
+            ...prev,
+            cep: formatted,
+            endereco: data.logradouro || prev.endereco || '',
+            bairro: data.bairro || prev.bairro || '',
+            cidade: data.localidade || prev.cidade || '',
+            estado: data.uf ? data.uf.toUpperCase() : prev.estado || '',
+          }))
+        } else {
+          setCepError('CEP não encontrado. Preencha o endereço manualmente.')
+        }
+      } catch {
+        setCepError('Erro ao consultar CEP. Preencha o endereço manualmente.')
+      } finally {
+        setLoadingCep(false)
+      }
+    }
+  }
+
+  // Manipulador de digitação do CPF com formatação automática e validação
+  const handleCpfInputChange = (value: string) => {
+    const formatted = formatCpf(value)
+    handleChange('cpf', formatted)
+    const clean = normalizeCpf(value)
+    if (!clean) {
+      setCpfError('O CPF do associado é obrigatório.')
+    } else if (clean.length === 11) {
+      if (!isValidCpf(clean)) {
+        setCpfError('CPF inválido. Verifique os dígitos.')
+      } else {
+        setCpfError(null)
+      }
+    } else {
+      setCpfError('Informe os 11 dígitos do CPF.')
+    }
+  }
+
   const isIsento = formData.vinculo === 'funcionario' || formData.vinculo === 'diretoria'
 
   const handleChange = (field: keyof Member, value: unknown) => {
@@ -142,6 +199,27 @@ export const MemberModal: React.FC<MemberModalProps> = ({
       return
     }
 
+    const cleanCpf = normalizeCpf(formData.cpf)
+    if (!cleanCpf) {
+      setCpfError('O CPF do associado é obrigatório.')
+      toast({
+        title: 'CPF obrigatório',
+        description: 'O CPF do associado é obrigatório.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    if (!isValidCpf(cleanCpf)) {
+      setCpfError('CPF inválido. Verifique os dígitos e tente novamente.')
+      toast({
+        title: 'CPF inválido',
+        description: 'O CPF digitado é inválido (dígitos verificadores incorretos ou repetidos).',
+        variant: 'destructive',
+      })
+      return
+    }
+
     if (formData.usuario_sistema && !formData.perfil) {
       toast({
         title: 'Perfil obrigatório',
@@ -151,7 +229,6 @@ export const MemberModal: React.FC<MemberModalProps> = ({
       return
     }
 
-    const cleanCpf = normalizeCpf(formData.cpf)
     const cleanControle = normalizeControle(formData.controle)
 
     setLoading(true)
@@ -259,14 +336,26 @@ export const MemberModal: React.FC<MemberModalProps> = ({
               </div>
 
               <div>
-                <Label className="text-xs font-medium">CPF</Label>
+                <Label
+                  className={`text-xs font-medium ${cpfError ? 'text-red-600 font-semibold' : ''}`}
+                >
+                  CPF *
+                </Label>
                 <Input
+                  required
                   value={formData.cpf || ''}
-                  onChange={(e) => handleChange('cpf', e.target.value.replace(/\D/g, ''))}
-                  placeholder="Apenas números"
-                  className="h-9 text-xs"
-                  maxLength={11}
+                  onChange={(e) => handleCpfInputChange(e.target.value)}
+                  placeholder="000.000.000-00"
+                  className={`h-9 text-xs font-mono ${
+                    cpfError ? 'border-red-500 focus-visible:ring-red-400 bg-red-50/30' : ''
+                  }`}
+                  maxLength={14}
                 />
+                {cpfError && (
+                  <span className="text-[11px] text-red-600 font-medium block mt-0.5">
+                    {cpfError}
+                  </span>
+                )}
               </div>
 
               <div>
@@ -421,18 +510,20 @@ export const MemberModal: React.FC<MemberModalProps> = ({
             <h4 className="text-xs font-bold uppercase tracking-wider text-[#0F3A4D] border-b pb-1 mb-3">
               3. Contato & Endereço
             </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-              <div className="sm:col-span-2">
+
+            {/* Contato */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+              <div>
                 <Label className="text-xs font-medium">Telefone / WhatsApp</Label>
                 <Input
                   value={formData.telefone || ''}
                   onChange={(e) => handleChange('telefone', e.target.value)}
-                  placeholder="Ex: 11987654321"
+                  placeholder="Ex: (11) 98765-4321"
                   className="h-9 text-xs"
                 />
               </div>
 
-              <div className="sm:col-span-2">
+              <div>
                 <Label className="text-xs font-medium">E-mail</Label>
                 <Input
                   type="email"
@@ -442,63 +533,103 @@ export const MemberModal: React.FC<MemberModalProps> = ({
                   className="h-9 text-xs"
                 />
               </div>
+            </div>
 
-              <div className="sm:col-span-3">
-                <Label className="text-xs font-medium">Logradouro / Endereço</Label>
-                <Input
-                  value={formData.endereco || ''}
-                  onChange={(e) => handleChange('endereco', e.target.value)}
-                  placeholder="Rua, Avenida, etc."
-                  className="h-9 text-xs"
-                />
+            {/* Endereço com CEP no topo */}
+            <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                  Endereço Residencial
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  Digite o CEP para autocompletar logradouro, bairro, cidade e estado.
+                </span>
               </div>
 
-              <div>
-                <Label className="text-xs font-medium">Número</Label>
-                <Input
-                  value={formData.numero || ''}
-                  onChange={(e) => handleChange('numero', e.target.value)}
-                  placeholder="123"
-                  className="h-9 text-xs"
-                />
-              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div className="sm:col-span-2">
+                  <Label className="text-xs font-medium flex items-center gap-1.5">
+                    CEP
+                    {loadingCep && (
+                      <span className="text-[11px] text-teal-600 font-normal flex items-center gap-1">
+                        <Loader2 className="h-3 w-3 animate-spin" /> Buscando no ViaCEP...
+                      </span>
+                    )}
+                  </Label>
+                  <Input
+                    value={formData.cep || ''}
+                    onChange={(e) => handleCepInputChange(e.target.value)}
+                    placeholder="00000-000"
+                    maxLength={9}
+                    className={`h-9 text-xs font-mono bg-white ${
+                      cepError ? 'border-amber-500 focus-visible:ring-amber-400' : ''
+                    }`}
+                  />
+                  {cepError && (
+                    <span className="text-[11px] text-amber-700 font-medium block mt-0.5">
+                      {cepError}
+                    </span>
+                  )}
+                </div>
 
-              <div>
-                <Label className="text-xs font-medium">Bairro</Label>
-                <Input
-                  value={formData.bairro || ''}
-                  onChange={(e) => handleChange('bairro', e.target.value)}
-                  className="h-9 text-xs"
-                />
-              </div>
+                <div className="sm:col-span-2">
+                  <Label className="text-xs font-medium">Número</Label>
+                  <Input
+                    value={formData.numero || ''}
+                    onChange={(e) => handleChange('numero', e.target.value)}
+                    placeholder="123 ou S/N"
+                    className="h-9 text-xs bg-white"
+                  />
+                </div>
 
-              <div>
-                <Label className="text-xs font-medium">Complemento</Label>
-                <Input
-                  value={formData.compl || ''}
-                  onChange={(e) => handleChange('compl', e.target.value)}
-                  placeholder="Apto, Bloco"
-                  className="h-9 text-xs"
-                />
-              </div>
+                <div className="sm:col-span-3">
+                  <Label className="text-xs font-medium">Logradouro / Endereço</Label>
+                  <Input
+                    value={formData.endereco || ''}
+                    onChange={(e) => handleChange('endereco', e.target.value)}
+                    placeholder="Rua, Avenida, etc."
+                    className="h-9 text-xs bg-white"
+                  />
+                </div>
 
-              <div>
-                <Label className="text-xs font-medium">Cidade</Label>
-                <Input
-                  value={formData.cidade || ''}
-                  onChange={(e) => handleChange('cidade', e.target.value)}
-                  className="h-9 text-xs"
-                />
-              </div>
+                <div>
+                  <Label className="text-xs font-medium">Complemento</Label>
+                  <Input
+                    value={formData.compl || ''}
+                    onChange={(e) => handleChange('compl', e.target.value)}
+                    placeholder="Apto, Bloco"
+                    className="h-9 text-xs bg-white"
+                  />
+                </div>
 
-              <div>
-                <Label className="text-xs font-medium">Estado (UF)</Label>
-                <Input
-                  value={formData.estado || ''}
-                  onChange={(e) => handleChange('estado', e.target.value)}
-                  maxLength={2}
-                  className="h-9 text-xs"
-                />
+                <div className="sm:col-span-2">
+                  <Label className="text-xs font-medium">Bairro</Label>
+                  <Input
+                    value={formData.bairro || ''}
+                    onChange={(e) => handleChange('bairro', e.target.value)}
+                    placeholder="Bairro"
+                    className="h-9 text-xs bg-white"
+                  />
+                </div>
+
+                <div>
+                  <Label className="text-xs font-medium">Cidade</Label>
+                  <Input
+                    value={formData.cidade || ''}
+                    onChange={(e) => handleChange('cidade', e.target.value)}
+                    className="h-9 text-xs bg-white"
+                  />
+                </div>
+
+                <div>
+                  <Label className="text-xs font-medium">Estado (UF)</Label>
+                  <Input
+                    value={formData.estado || ''}
+                    onChange={(e) => handleChange('estado', e.target.value.toUpperCase())}
+                    maxLength={2}
+                    className="h-9 text-xs bg-white uppercase"
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -592,7 +723,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
             </Button>
             <Button
               type="submit"
-              disabled={loading}
+              disabled={loading || loadingCep || (!!formData.cpf && !isValidCpf(formData.cpf))}
               className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D]"
             >
               {loading ? 'Salvando...' : memberToEdit ? 'Atualizar Associado' : 'Salvar Cadastro'}

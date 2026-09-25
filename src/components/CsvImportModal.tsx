@@ -42,7 +42,7 @@ import { createMember, updateMember } from '@/services/members'
 import { createDependent, updateDependent } from '@/services/dependents'
 import { Member, Dependent } from '@/types/association'
 import { CATEGORIAS_OFICIAIS } from '@/lib/constants/categories'
-import { normalizeCpf, formatCpf, normalizeControle } from '@/lib/cpf'
+import { normalizeCpf, isValidCpf, formatCpf, normalizeControle } from '@/lib/cpf'
 import {
   DuplicateStatus,
   RowPrecheckMember,
@@ -450,6 +450,13 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
       return 'ignored'
     }
 
+    // Validação de CPF do Associado: rejeita linha se CPF estiver vazio ou inválido
+    const rawCpfVal = mappings['cpf'] ? rawRow[mappings['cpf']] : ''
+    const cleanCpfVal = normalizeCpf(rawCpfVal)
+    if (!cleanCpfVal || !isValidCpf(cleanCpfVal)) {
+      throw new Error('CPF inválido')
+    }
+
     // 2. Já cadastrada: ignorar ou atualizar
     if (currentStatus === 'db_duplicate') {
       if (strategy === 'ignore') {
@@ -590,6 +597,19 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     // 1. Linhas marcadas como duplicadas no próprio arquivo CSV são sempre ignoradas
     if (currentStatus === 'file_duplicate') {
       return 'ignored'
+    }
+
+    // Validação do CPF do Titular e CPF do Dependente (se preenchido)
+    const rawTitularCpf = mappings['cpf_titular'] ? rawRow[mappings['cpf_titular']] : ''
+    const cleanTitularCpf = normalizeCpf(rawTitularCpf)
+    if (!cleanTitularCpf || !isValidCpf(cleanTitularCpf)) {
+      throw new Error('CPF inválido (CPF do titular)')
+    }
+
+    const rawDepCpf = mappings['cpf_dep'] ? rawRow[mappings['cpf_dep']] : ''
+    const cleanDepCpf = normalizeCpf(rawDepCpf)
+    if (cleanDepCpf && !isValidCpf(cleanDepCpf)) {
+      throw new Error('CPF inválido (CPF do dependente)')
     }
 
     // 2. Linhas já cadastradas no banco

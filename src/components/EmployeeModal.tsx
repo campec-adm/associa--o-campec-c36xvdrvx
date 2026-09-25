@@ -32,6 +32,7 @@ import {
   formatCpf,
   normalizeCpf,
 } from '@/services/employees'
+import { isValidCpf } from '@/lib/cpf'
 import { getFormaDescontoLabel } from '@/lib/constants/paymentMethods'
 import {
   Briefcase,
@@ -73,6 +74,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
   const [situacao, setSituacao] = useState<SituacaoEmployee>('ativo')
   const [observacoes, setObservacoes] = useState('')
   const [atualizarVinculo, setAtualizarVinculo] = useState(true)
+  const [cpfError, setCpfError] = useState<string | null>(null)
 
   // Estados da busca e autocomplete de associado
   const [searchQuery, setSearchQuery] = useState('')
@@ -95,9 +97,10 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
 
   // Reset ou preenchimento ao abrir
   useEffect(() => {
+    setCpfError(null)
     if (open) {
       if (itemToEdit) {
-        setCpf(itemToEdit.cpf || '')
+        setCpf(itemToEdit.cpf ? formatCpf(itemToEdit.cpf) : '')
         setMatricula(itemToEdit.matricula || '')
         setCargo(itemToEdit.cargo || '')
         setSalario(
@@ -125,7 +128,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
           })
         }
       } else if (employeeToEdit) {
-        setCpf(employeeToEdit.member_cpf || '')
+        setCpf(employeeToEdit.member_cpf ? formatCpf(employeeToEdit.member_cpf) : '')
         setMatricula(employeeToEdit.matricula || '')
         setCargo(employeeToEdit.cargo || '')
         setSalario(
@@ -180,6 +183,24 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
     }
   }, [open, itemToEdit, employeeToEdit])
 
+  // Manipulador de digitação de CPF com formatação dinâmica e validação
+  const handleCpfInputChange = (value: string) => {
+    const formatted = formatCpf(value)
+    setCpf(formatted)
+    const clean = normalizeCpf(value)
+    if (!clean) {
+      setCpfError('Informe o CPF do associado.')
+    } else if (clean.length === 11) {
+      if (!isValidCpf(clean)) {
+        setCpfError('CPF inválido. Verifique os dígitos.')
+      } else {
+        setCpfError(null)
+      }
+    } else {
+      setCpfError('Informe os 11 dígitos do CPF.')
+    }
+  }
+
   // Busca rápida de associados (autocomplete)
   useEffect(() => {
     if (!open || isEditing) return
@@ -229,7 +250,8 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
   const handleSelectMember = (member: Member) => {
     setSelectedMember(member)
     if (member.cpf) {
-      setCpf(normalizeCpf(member.cpf))
+      setCpf(formatCpf(member.cpf))
+      setCpfError(null)
     }
     setSearchResults([])
     setSearchQuery('')
@@ -242,14 +264,21 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
 
   const handleCpfBlur = async () => {
     const norm = normalizeCpf(cpf)
-    if (norm && (!selectedMember || normalizeCpf(selectedMember.cpf) !== norm)) {
-      const found = await findMemberByCpf(norm)
-      if (found) {
-        setSelectedMember(found)
-        if (found.vinculo === 'funcionario') {
-          setAtualizarVinculo(false)
-        } else {
-          setAtualizarVinculo(true)
+    if (norm) {
+      if (!isValidCpf(norm)) {
+        setCpfError('CPF inválido. Verifique os dígitos.')
+        return
+      }
+      setCpfError(null)
+      if (!selectedMember || normalizeCpf(selectedMember.cpf) !== norm) {
+        const found = await findMemberByCpf(norm)
+        if (found) {
+          setSelectedMember(found)
+          if (found.vinculo === 'funcionario') {
+            setAtualizarVinculo(false)
+          } else {
+            setAtualizarVinculo(true)
+          }
         }
       }
     }
@@ -260,9 +289,20 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
 
     const normCpf = normalizeCpf(cpf)
     if (!normCpf || normCpf.length !== 11) {
+      setCpfError('Informe um CPF com 11 dígitos.')
       toast({
         title: 'CPF obrigatório',
-        description: 'Informe um CPF válido com 11 dígitos.',
+        description: 'Informe o CPF do associado.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    if (!isValidCpf(normCpf)) {
+      setCpfError('CPF inválido. Verifique os dígitos.')
+      toast({
+        title: 'CPF inválido',
+        description: 'O CPF informado é inválido (dígitos verificadores incorretos ou repetidos).',
         variant: 'destructive',
       })
       return
@@ -456,27 +496,38 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
-                <Label htmlFor="cpf" className="text-xs text-slate-700">
+                <Label
+                  htmlFor="cpf"
+                  className={`text-xs ${cpfError ? 'text-red-600 font-semibold' : 'text-slate-700'}`}
+                >
                   CPF do Associado *
                 </Label>
                 <Input
                   id="cpf"
-                  placeholder="000.000.000-00 ou dígitos"
+                  placeholder="000.000.000-00"
                   value={cpf}
-                  onChange={(e) => setCpf(e.target.value)}
+                  onChange={(e) => handleCpfInputChange(e.target.value)}
                   onBlur={handleCpfBlur}
+                  maxLength={14}
                   required
                   disabled={isEditing}
-                  className="h-9 text-xs bg-white font-mono mt-1"
+                  className={`h-9 text-xs bg-white font-mono mt-1 ${
+                    cpfError ? 'border-red-500 focus-visible:ring-red-400 bg-red-50/30' : ''
+                  }`}
                 />
+                {cpfError && (
+                  <span className="text-[11px] text-red-600 font-medium block mt-0.5">
+                    {cpfError}
+                  </span>
+                )}
               </div>
               <div className="flex items-end pb-1 text-xs text-slate-500">
                 {checkingConflict ? (
-                  <span className="flex items-center gap-1">
+                  <span className="flex items-center gap-1 text-teal-700 font-medium">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" /> Verificando CPF...
                   </span>
                 ) : (
-                  <span>Insira o CPF completo (11 dígitos).</span>
+                  <span>Digite 11 dígitos para formatação e validação automática.</span>
                 )}
               </div>
             </div>
@@ -656,7 +707,11 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
             </Button>
             <Button
               type="submit"
-              disabled={isSubmitting || (situacao === 'ativo' && !!activeConflict)}
+              disabled={
+                isSubmitting ||
+                (situacao === 'ativo' && !!activeConflict) ||
+                (!!cpf && !isValidCpf(cpf))
+              }
               className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-2"
             >
               {isSubmitting ? (

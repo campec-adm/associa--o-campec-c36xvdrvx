@@ -1,6 +1,6 @@
 import pb from '@/lib/pocketbase/client'
 import { Member, Dependent } from '@/types/association'
-import { normalizeCpf, normalizeName, normalizeControle } from '@/lib/cpf'
+import { normalizeCpf, isValidCpf, normalizeName, normalizeControle } from '@/lib/cpf'
 
 export type DuplicateStatus = 'new' | 'file_duplicate' | 'db_duplicate'
 
@@ -176,7 +176,17 @@ export async function precheckMembersCsv(
       seenControleRow.set(item.normalizedControle, item.rowIndex)
     }
 
-    // 2. Se não é duplicata interna, verifica se já existe no banco de dados (members)
+    // 2. Validação de CPF válido
+    if (status === 'new') {
+      if (!item.normalizedCpf) {
+        status = 'file_duplicate' // ou marcado como conflito
+        conflictReason = 'CPF ausente ou vazio'
+      } else if (!isValidCpf(item.normalizedCpf)) {
+        conflictReason = 'CPF inválido (dígitos verificadores incorretos)'
+      }
+    }
+
+    // 3. Se não é duplicata interna, verifica se já existe no banco de dados (members)
     if (status === 'new') {
       if (item.normalizedCpf && byCpf.has(item.normalizedCpf)) {
         status = 'db_duplicate'
@@ -271,7 +281,16 @@ export async function precheckDependentsCsv(
       seenDepsInFile.set(fileKeyByName, item.rowIndex)
     }
 
-    // 2. Duplicidade com registros já existentes no banco
+    // 2. Validação de CPFs
+    if (status === 'new') {
+      if (!item.normalizedTitularCpf || !isValidCpf(item.normalizedTitularCpf)) {
+        conflictReason = 'CPF do titular inválido'
+      } else if (item.normalizedDepCpf && !isValidCpf(item.normalizedDepCpf)) {
+        conflictReason = 'CPF do dependente inválido'
+      }
+    }
+
+    // 3. Duplicidade com registros já existentes no banco
     if (status === 'new' && item.normalizedTitularCpf) {
       const existingForTitular = existingDepsMap.get(item.normalizedTitularCpf) || []
 
