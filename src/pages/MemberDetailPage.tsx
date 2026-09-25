@@ -25,6 +25,7 @@ import {
   ExternalLink,
   FolderArchive,
   UploadCloud,
+  Eye,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -53,8 +54,10 @@ import {
 } from '@/types/association'
 import { MemberModal } from '@/components/MemberModal'
 import { DependentModal } from '@/components/DependentModal'
+import { DependentDetailModal } from '@/components/DependentDetailModal'
 import { DocumentUploadModal } from '@/components/DocumentUploadModal'
 import { DocumentBatchImportModal } from '@/components/DocumentBatchImportModal'
+import { DocumentPreviewModal } from '@/components/DocumentPreviewModal'
 import { getCategoriaLabel } from '@/lib/constants/categories'
 import { getFormaDescontoLabel } from '@/lib/constants/paymentMethods'
 import {
@@ -88,6 +91,7 @@ export default function MemberDetailPage() {
 
   // Modal de Dependente no contexto do associado
   const [dependentModalOpen, setDependentModalOpen] = useState(false)
+  const [dependentDetailOpen, setDependentDetailOpen] = useState(false)
   const [selectedDependent, setSelectedDependent] = useState<Dependent | null>(null)
   const [deleteDepId, setDeleteDepId] = useState<string | null>(null)
 
@@ -95,6 +99,7 @@ export default function MemberDetailPage() {
   const [docUploadModalOpen, setDocUploadModalOpen] = useState(false)
   const [docBatchModalOpen, setDocBatchModalOpen] = useState(false)
   const [selectedDocument, setSelectedDocument] = useState<AssociationDocument | null>(null)
+  const [previewDocModalOpen, setPreviewDocModalOpen] = useState(false)
   const [deleteDocId, setDeleteDocId] = useState<string | null>(null)
 
   const fetchAllDetails = useCallback(async () => {
@@ -470,7 +475,14 @@ export default function MemberDetailPage() {
                               : 'bg-slate-50 text-slate-700 border-slate-200'
 
                       return (
-                        <tr key={doc.id} className="hover:bg-slate-50/80">
+                        <tr
+                          key={doc.id}
+                          onClick={() => {
+                            setSelectedDocument(doc)
+                            setPreviewDocModalOpen(true)
+                          }}
+                          className="cursor-pointer hover:bg-teal-50/50 transition-colors duration-150"
+                        >
                           <td className="p-2.5">
                             <span
                               className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-semibold border ${badgeClass}`}
@@ -509,8 +521,25 @@ export default function MemberDetailPage() {
                               minute: '2-digit',
                             })}
                           </td>
-                          <td className="p-2.5 text-right whitespace-nowrap">
+                          <td
+                            className="p-2.5 text-right whitespace-nowrap"
+                            onClick={(e) => e.stopPropagation()}
+                          >
                             <div className="flex items-center justify-end gap-1">
+                              {/* Visualizar no modal */}
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                title="Visualizar documento"
+                                onClick={() => {
+                                  setSelectedDocument(doc)
+                                  setPreviewDocModalOpen(true)
+                                }}
+                                className="h-7 w-7 text-teal-700 hover:bg-teal-50"
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                              </Button>
+
                               {/* Visualizar no navegador */}
                               <a
                                 href={viewUrl}
@@ -636,7 +665,14 @@ export default function MemberDetailPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {dependents.map((dep) => (
-                      <tr key={dep.id} className="hover:bg-slate-50/80">
+                      <tr
+                        key={dep.id}
+                        onClick={() => {
+                          setSelectedDependent(dep)
+                          setDependentDetailOpen(true)
+                        }}
+                        className="cursor-pointer hover:bg-teal-50/50 transition-colors duration-150"
+                      >
                         <td className="p-2.5 font-mono text-slate-600 font-medium">
                           {dep.controle || '-'}
                         </td>
@@ -662,8 +698,23 @@ export default function MemberDetailPage() {
                         <td className="p-2.5 text-slate-600 max-w-[150px] truncate">
                           {dep.email || '-'}
                         </td>
-                        <td className="p-2.5 text-right whitespace-nowrap">
+                        <td
+                          className="p-2.5 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           <div className="flex items-center justify-end gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title="Visualizar Detalhes"
+                              onClick={() => {
+                                setSelectedDependent(dep)
+                                setDependentDetailOpen(true)
+                              }}
+                              className="h-7 w-7 text-teal-700 hover:bg-teal-50"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                            </Button>
                             <Button
                               variant="ghost"
                               size="icon"
@@ -973,6 +1024,17 @@ export default function MemberDetailPage() {
         onSuccess={fetchAllDetails}
       />
 
+      {/* Modal Detalhes do Dependente */}
+      <DependentDetailModal
+        open={dependentDetailOpen}
+        onOpenChange={setDependentDetailOpen}
+        dependent={selectedDependent}
+        onEdit={(dep) => {
+          setSelectedDependent(dep)
+          setDependentModalOpen(true)
+        }}
+      />
+
       {/* Modal Adicionar/Editar Dependente com vínculo fixado */}
       <DependentModal
         open={dependentModalOpen}
@@ -981,6 +1043,17 @@ export default function MemberDetailPage() {
         fixedTitularCpf={member.cpf}
         fixedTitularNome={member.nome}
         onSuccess={reloadDependents}
+      />
+
+      {/* Modal Prévia do Documento */}
+      <DocumentPreviewModal
+        open={previewDocModalOpen}
+        onOpenChange={setPreviewDocModalOpen}
+        document={selectedDocument}
+        onEdit={(doc) => {
+          setSelectedDocument(doc)
+          setDocUploadModalOpen(true)
+        }}
       />
 
       {/* Modal de Upload de Documento (Individual / Múltiplo / Edição) */}

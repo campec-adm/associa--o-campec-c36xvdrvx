@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   CreditCard,
   PlusCircle,
@@ -44,6 +45,7 @@ import { Payment, Member, PaymentStatus, PaymentMethod } from '@/types/associati
 import { useRealtime } from '@/hooks/use-realtime'
 
 export default function PaymentsPage() {
+  const navigate = useNavigate()
   const { toast } = useToast()
 
   const [payments, setPayments] = useState<Payment[]>([])
@@ -303,13 +305,40 @@ export default function PaymentsPage() {
                   const memberName = p.expand?.member?.nome || 'Associado'
                   const memberCpf = p.expand?.member?.cpf || ''
 
+                  const handleRowClick = () => {
+                    handleOpenDoc(p, p.forma_cobranca || 'holerite')
+                  }
+
                   return (
-                    <tr key={p.id} className="hover:bg-slate-50 transition-colors">
+                    <tr
+                      key={p.id}
+                      onClick={handleRowClick}
+                      className="cursor-pointer hover:bg-teal-50/50 transition-colors duration-150 group"
+                    >
                       <td className="px-4 py-3">
-                        <div className="font-semibold text-[#1A2B3C]">{memberName}</div>
-                        {memberCpf && (
-                          <div className="text-[11px] text-slate-400 font-mono">
-                            CPF: {memberCpf}
+                        {p.expand?.member?.id ? (
+                          <div onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/associados/${p.expand?.member?.id}`)}
+                              className="font-semibold text-[#0F3A4D] hover:underline text-left"
+                            >
+                              {memberName}
+                            </button>
+                            {memberCpf && (
+                              <div className="text-[11px] text-slate-400 font-mono">
+                                CPF: {memberCpf}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div>
+                            <div className="font-semibold text-[#1A2B3C]">{memberName}</div>
+                            {memberCpf && (
+                              <div className="text-[11px] text-slate-400 font-mono">
+                                CPF: {memberCpf}
+                              </div>
+                            )}
                           </div>
                         )}
                       </td>
@@ -344,7 +373,10 @@ export default function PaymentsPage() {
                           ? new Date(p.data_pagamento).toLocaleDateString('pt-BR')
                           : '-'}
                       </td>
-                      <td className="px-3 py-3 text-right whitespace-nowrap">
+                      <td
+                        className="px-3 py-3 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <div className="flex items-center justify-end gap-1.5">
                           {p.status !== 'pago' && (
                             <Button

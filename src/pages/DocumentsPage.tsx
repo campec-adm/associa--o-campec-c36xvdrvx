@@ -45,6 +45,7 @@ import { formatCpf } from '@/services/dependents'
 import { AssociationDocument, DocumentTipo } from '@/types/association'
 import { DocumentUploadModal } from '@/components/DocumentUploadModal'
 import { DocumentBatchImportModal } from '@/components/DocumentBatchImportModal'
+import { DocumentPreviewModal } from '@/components/DocumentPreviewModal'
 
 export default function DocumentsPage() {
   const navigate = useNavigate()
@@ -67,6 +68,8 @@ export default function DocumentsPage() {
   const [uploadModalOpen, setUploadModalOpen] = useState(false)
   const [batchModalOpen, setBatchModalOpen] = useState(false)
   const [selectedDocument, setSelectedDocument] = useState<AssociationDocument | null>(null)
+  const [previewDoc, setPreviewDoc] = useState<AssociationDocument | null>(null)
+  const [previewModalOpen, setPreviewModalOpen] = useState(false)
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null)
 
   const fetchDocs = useCallback(async () => {
@@ -252,7 +255,23 @@ export default function DocumentsPage() {
               const memberId = doc.expand?.member?.id
 
               return (
-                <div key={doc.id} className="p-4 space-y-2 hover:bg-slate-50">
+                <div
+                  key={doc.id}
+                  onClick={() => {
+                    setPreviewDoc(doc)
+                    setPreviewModalOpen(true)
+                  }}
+                  className="p-4 space-y-2 hover:bg-teal-50/40 active:bg-teal-50/70 cursor-pointer transition-colors duration-150"
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      setPreviewDoc(doc)
+                      setPreviewModalOpen(true)
+                    }
+                  }}
+                >
                   <div className="flex items-start justify-between">
                     <div>
                       <div className="flex items-center gap-1.5 font-bold text-[#1A2B3C] text-sm">
@@ -280,7 +299,11 @@ export default function DocumentsPage() {
                   <div className="text-xs text-slate-700">
                     {memberId ? (
                       <button
-                        onClick={() => navigate(`/associados/${memberId}`)}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          navigate(`/associados/${memberId}`)
+                        }}
                         className="text-[#0F3A4D] font-semibold hover:underline text-left"
                       >
                         {memberName}
@@ -291,14 +314,28 @@ export default function DocumentsPage() {
                     {doc.descricao && <p className="text-slate-500 mt-1">{doc.descricao}</p>}
                   </div>
 
-                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                  <div
+                    className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setPreviewDoc(doc)
+                        setPreviewModalOpen(true)
+                      }}
+                      className="h-7 text-xs gap-1 text-teal-700 border-teal-200 hover:bg-teal-50"
+                    >
+                      <Eye className="h-3 w-3" /> Visualizar
+                    </Button>
                     <a
                       href={viewUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 text-xs text-teal-700 hover:underline px-2 py-1"
                     >
-                      <ExternalLink className="h-3.5 w-3.5" /> Ver
+                      <ExternalLink className="h-3.5 w-3.5" /> Aba
                     </a>
                     <a
                       href={downloadUrl}
@@ -404,7 +441,11 @@ export default function DocumentsPage() {
                   return (
                     <tr
                       key={doc.id}
-                      className="hover:bg-slate-50/80 transition-colors duration-150"
+                      onClick={() => {
+                        setPreviewDoc(doc)
+                        setPreviewModalOpen(true)
+                      }}
+                      className="cursor-pointer hover:bg-teal-50/50 transition-colors duration-150 group"
                     >
                       <td className="px-4 py-3">
                         <span
@@ -422,7 +463,11 @@ export default function DocumentsPage() {
                       <td className="px-4 py-3">
                         {member ? (
                           <button
-                            onClick={() => navigate(`/associados/${member.id}`)}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              navigate(`/associados/${member.id}`)
+                            }}
                             className="font-semibold text-[#0F3A4D] hover:underline text-left block truncate max-w-[180px]"
                             title={member.nome}
                           >
@@ -469,14 +514,31 @@ export default function DocumentsPage() {
                         })}
                       </td>
 
-                      <td className="px-3 py-3 text-right whitespace-nowrap">
+                      <td
+                        className="px-3 py-3 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <div className="flex items-center justify-end gap-1">
-                          {/* Visualizar */}
+                          {/* Visualizar Modal */}
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Visualizar Documento"
+                            onClick={() => {
+                              setPreviewDoc(doc)
+                              setPreviewModalOpen(true)
+                            }}
+                            className="h-7 w-7 text-teal-700 hover:bg-teal-50"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                          </Button>
+
+                          {/* Visualizar em nova aba */}
                           <a
                             href={viewUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            title="Visualizar em nova aba"
+                            title="Abrir arquivo em nova aba"
                             className="inline-flex h-7 w-7 items-center justify-center rounded text-teal-700 hover:bg-teal-50"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
@@ -556,6 +618,17 @@ export default function DocumentsPage() {
           </div>
         </div>
       </div>
+
+      {/* Modal Visualização Prévia */}
+      <DocumentPreviewModal
+        open={previewModalOpen}
+        onOpenChange={setPreviewModalOpen}
+        document={previewDoc}
+        onEdit={(doc) => {
+          setSelectedDocument(doc)
+          setUploadModalOpen(true)
+        }}
+      />
 
       {/* Modal Upload / Edição */}
       <DocumentUploadModal

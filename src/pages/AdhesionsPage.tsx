@@ -277,7 +277,11 @@ export default function AdhesionsPage() {
                   const anexosCount = [hasAssinatura, hasDoc, hasSelfie].filter(Boolean).length
 
                   return (
-                    <TableRow key={req.id} className="hover:bg-slate-50/80 transition-colors">
+                    <TableRow
+                      key={req.id}
+                      onClick={() => handleOpenDetail(req)}
+                      className="cursor-pointer hover:bg-teal-50/50 transition-colors duration-150"
+                    >
                       {/* Modo */}
                       <TableCell>
                         <Badge
@@ -382,7 +386,10 @@ export default function AdhesionsPage() {
                       </TableCell>
 
                       {/* Ações */}
-                      <TableCell className="text-right whitespace-nowrap">
+                      <TableCell
+                        className="text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <Button
                           variant="outline"
                           size="sm"

@@ -340,7 +340,19 @@ export default function EmployeesPage() {
                 : 'Endereço não informado'
 
               return (
-                <div key={emp.id} className="p-4 space-y-3 hover:bg-slate-50">
+                <div
+                  key={emp.id}
+                  onClick={() => navigate(`/associados/${emp.memberId}`)}
+                  className="p-4 space-y-3 hover:bg-teal-50/40 active:bg-teal-50/70 cursor-pointer transition-colors duration-150"
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      navigate(`/associados/${emp.memberId}`)
+                    }
+                  }}
+                >
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-2">
@@ -405,7 +417,10 @@ export default function EmployeesPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 flex-wrap">
+                  <div
+                    className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 flex-wrap"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <Button
                       size="sm"
                       variant="outline"
@@ -419,7 +434,7 @@ export default function EmployeesPage() {
                       size="sm"
                       variant="outline"
                       onClick={() => navigate(`/associados/${emp.memberId}`)}
-                      className="h-8 text-xs gap-1"
+                      className="h-8 text-xs gap-1 border-teal-200 text-teal-800 hover:bg-teal-50"
                     >
                       <Eye className="h-3.5 w-3.5" /> Ver Associado
                     </Button>
@@ -430,7 +445,7 @@ export default function EmployeesPage() {
                         setSelectedToEdit(emp)
                         setModalOpen(true)
                       }}
-                      className="h-8 text-xs text-slate-600"
+                      className="h-8 text-xs text-slate-600 hover:bg-slate-100"
                     >
                       <Edit2 className="h-3.5 w-3.5" /> Editar
                     </Button>
@@ -534,7 +549,8 @@ export default function EmployeesPage() {
                   return (
                     <tr
                       key={emp.id}
-                      className="hover:bg-slate-50/80 transition-colors duration-150"
+                      onClick={() => navigate(`/associados/${emp.memberId}`)}
+                      className="cursor-pointer hover:bg-teal-50/50 transition-colors duration-150 group"
                     >
                       {/* MATRÍCULA */}
                       <td className="px-3 py-3 whitespace-nowrap font-mono text-slate-700">
@@ -553,15 +569,13 @@ export default function EmployeesPage() {
                       {/* NOME DO ASSOCIADO */}
                       <td className="px-4 py-3">
                         <div>
-                          <button
-                            type="button"
-                            onClick={() => navigate(`/associados/${emp.memberId}`)}
-                            className="font-bold text-[#0F3A4D] hover:underline flex items-center gap-1 text-left"
+                          <span
+                            className="font-bold text-[#0F3A4D] group-hover:underline flex items-center gap-1 text-left"
                             title="Abrir detalhes da ficha do associado"
                           >
                             <span className="truncate max-w-[220px] inline-block">{emp.nome}</span>
                             <ExternalLink className="h-3 w-3 shrink-0 text-[#2E9E6B]" />
-                          </button>
+                          </span>
                           <div className="flex items-center gap-1 text-[11px] text-slate-400">
                             <span>Cód: {emp.controle || '—'}</span>
                             <span className="inline-flex items-center text-emerald-600 font-medium">
@@ -605,7 +619,8 @@ export default function EmployeesPage() {
                         ) : (
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={(e) => {
+                              e.stopPropagation()
                               setSelectedToEdit(emp)
                               setModalOpen(true)
                             }}
@@ -626,7 +641,8 @@ export default function EmployeesPage() {
                         ) : (
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={(e) => {
+                              e.stopPropagation()
                               setSelectedToEdit(emp)
                               setModalOpen(true)
                             }}
@@ -657,7 +673,10 @@ export default function EmployeesPage() {
                       </td>
 
                       {/* AÇÕES */}
-                      <td className="px-3 py-3 text-right whitespace-nowrap">
+                      <td
+                        className="px-3 py-3 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <div className="flex items-center justify-end gap-1">
                           <Button
                             variant="ghost"

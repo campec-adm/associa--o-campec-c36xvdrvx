@@ -47,6 +47,7 @@ import {
   getGrauParentescoLabel,
 } from '@/lib/constants/dependents'
 import { DependentModal } from '@/components/DependentModal'
+import { DependentDetailModal } from '@/components/DependentDetailModal'
 import { CsvImportModal } from '@/components/CsvImportModal'
 
 export default function DependentsPage() {
@@ -69,6 +70,7 @@ export default function DependentsPage() {
 
   // Modais
   const [modalOpen, setModalOpen] = useState(false)
+  const [detailModalOpen, setDetailModalOpen] = useState(false)
   const [selectedDependent, setSelectedDependent] = useState<Dependent | null>(null)
   const [csvModalOpen, setCsvModalOpen] = useState(false)
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null)
@@ -272,7 +274,23 @@ export default function DependentsPage() {
             </div>
           ) : (
             dependents.map((dep) => (
-              <div key={dep.id} className="p-4 space-y-2 hover:bg-slate-50">
+              <div
+                key={dep.id}
+                onClick={() => {
+                  setSelectedDependent(dep)
+                  setDetailModalOpen(true)
+                }}
+                className="p-4 space-y-2 hover:bg-teal-50/40 active:bg-teal-50/70 cursor-pointer transition-colors duration-150"
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    setSelectedDependent(dep)
+                    setDetailModalOpen(true)
+                  }
+                }}
+              >
                 <div className="flex items-start justify-between">
                   <div>
                     <h4 className="font-bold text-[#1A2B3C] text-sm">{dep.nome}</h4>
@@ -297,7 +315,10 @@ export default function DependentsPage() {
                     {dep.titular ? (
                       <button
                         type="button"
-                        onClick={() => navigate(`/associados/${dep.titular?.id}`)}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          navigate(`/associados/${dep.titular?.id}`)
+                        }}
                         className="text-left font-semibold text-[#0F3A4D] hover:underline flex items-center gap-1"
                       >
                         {dep.titular.nome}
@@ -317,15 +338,29 @@ export default function DependentsPage() {
                   )}
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <div
+                  className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setSelectedDependent(dep)
+                      setDetailModalOpen(true)
+                    }}
+                    className="h-8 text-xs gap-1 border-teal-200 text-teal-800 hover:bg-teal-50"
+                  >
+                    <Eye className="h-3.5 w-3.5" /> Detalhes
+                  </Button>
                   {dep.titular && (
                     <Button
                       size="sm"
                       variant="outline"
                       onClick={() => navigate(`/associados/${dep.titular?.id}`)}
-                      className="h-8 text-xs gap-1"
+                      className="h-8 text-xs gap-1 text-slate-700 hover:bg-slate-100"
                     >
-                      <Eye className="h-3.5 w-3.5" /> Ver Titular
+                      <ExternalLink className="h-3.5 w-3.5" /> Ver Titular
                     </Button>
                   )}
                   <Button
@@ -398,7 +433,14 @@ export default function DependentsPage() {
                 </tr>
               ) : (
                 dependents.map((dep) => (
-                  <tr key={dep.id} className="hover:bg-slate-50/80 transition-colors duration-150">
+                  <tr
+                    key={dep.id}
+                    onClick={() => {
+                      setSelectedDependent(dep)
+                      setDetailModalOpen(true)
+                    }}
+                    className="cursor-pointer hover:bg-teal-50/50 transition-colors duration-150 group"
+                  >
                     <td className="px-3 py-3 font-mono text-slate-600 font-medium">
                       {dep.controle || '-'}
                     </td>
@@ -413,7 +455,10 @@ export default function DependentsPage() {
                         <div>
                           <button
                             type="button"
-                            onClick={() => navigate(`/associados/${dep.titular?.id}`)}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              navigate(`/associados/${dep.titular?.id}`)
+                            }}
                             className="font-medium text-[#0F3A4D] hover:underline flex items-center gap-1 text-left"
                             title="Abrir cadastro do associado titular"
                           >
@@ -469,8 +514,23 @@ export default function DependentsPage() {
                         '-'
                       )}
                     </td>
-                    <td className="px-3 py-3 text-right whitespace-nowrap">
+                    <td
+                      className="px-3 py-3 text-right whitespace-nowrap"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <div className="flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          title="Visualizar Ficha do Dependente"
+                          onClick={() => {
+                            setSelectedDependent(dep)
+                            setDetailModalOpen(true)
+                          }}
+                          className="h-8 w-8 text-teal-700 hover:bg-teal-50"
+                        >
+                          <Eye className="h-4 w-4" />
+                        </Button>
                         <Button
                           variant="ghost"
                           size="icon"
@@ -529,6 +589,17 @@ export default function DependentsPage() {
           </div>
         </div>
       </div>
+
+      {/* Modal Detalhes/Visualização */}
+      <DependentDetailModal
+        open={detailModalOpen}
+        onOpenChange={setDetailModalOpen}
+        dependent={selectedDependent}
+        onEdit={(dep) => {
+          setSelectedDependent(dep)
+          setModalOpen(true)
+        }}
+      />
 
       {/* Modal Cadastro/Edição */}
       <DependentModal

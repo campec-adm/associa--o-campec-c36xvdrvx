@@ -346,8 +346,29 @@ export default function DiretoriaPage() {
                 ? `${assoc.endereco}${assoc.numero ? `, ${assoc.numero}` : ''}${assoc.bairro ? ` - ${assoc.bairro}` : ''}${assoc.cidade ? ` - ${assoc.cidade}/${assoc.estado || ''}` : ''}`
                 : 'Endereço não informado'
 
+              const handleRowClick = () => {
+                if (assoc?.id) {
+                  navigate(`/associados/${assoc.id}`)
+                } else {
+                  setSelectedToEdit(dir)
+                  setModalOpen(true)
+                }
+              }
+
               return (
-                <div key={dir.id} className="p-4 space-y-3 hover:bg-slate-50">
+                <div
+                  key={dir.id}
+                  onClick={handleRowClick}
+                  className="p-4 space-y-3 hover:bg-teal-50/40 active:bg-teal-50/70 cursor-pointer transition-colors duration-150"
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      handleRowClick()
+                    }
+                  }}
+                >
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-2">
@@ -384,13 +405,16 @@ export default function DiretoriaPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                  <div
+                    className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     {assoc && (
                       <Button
                         size="sm"
                         variant="outline"
                         onClick={() => navigate(`/associados/${assoc.id}`)}
-                        className="h-8 text-xs gap-1"
+                        className="h-8 text-xs gap-1 border-teal-200 text-teal-800 hover:bg-teal-50"
                       >
                         <Eye className="h-3.5 w-3.5" /> Ver Associado
                       </Button>
@@ -402,7 +426,7 @@ export default function DiretoriaPage() {
                         setSelectedToEdit(dir)
                         setModalOpen(true)
                       }}
-                      className="h-8 text-xs text-slate-600"
+                      className="h-8 text-xs text-slate-600 hover:bg-slate-100"
                     >
                       <Edit2 className="h-3.5 w-3.5" />
                     </Button>
@@ -472,10 +496,20 @@ export default function DiretoriaPage() {
                     ? `${assoc.endereco}${assoc.numero ? `, ${assoc.numero}` : ''}${assoc.compl ? ` - ${assoc.compl}` : ''}${assoc.bairro ? ` - ${assoc.bairro}` : ''}${assoc.cidade ? ` - ${assoc.cidade}/${assoc.estado || ''}` : ''}`
                     : '-'
 
+                  const handleRowClick = () => {
+                    if (assoc?.id) {
+                      navigate(`/associados/${assoc.id}`)
+                    } else {
+                      setSelectedToEdit(dir)
+                      setModalOpen(true)
+                    }
+                  }
+
                   return (
                     <tr
                       key={dir.id}
-                      className="hover:bg-slate-50/80 transition-colors duration-150"
+                      onClick={handleRowClick}
+                      className="cursor-pointer hover:bg-teal-50/50 transition-colors duration-150 group"
                     >
                       {/* CARGO */}
                       <td className="px-4 py-3 whitespace-nowrap">
@@ -495,7 +529,7 @@ export default function DiretoriaPage() {
                       {/* NOME */}
                       <td className="px-4 py-3">
                         {assoc ? (
-                          <div>
+                          <div onClick={(e) => e.stopPropagation()}>
                             <button
                               type="button"
                               onClick={() => navigate(`/associados/${assoc.id}`)}
@@ -554,7 +588,10 @@ export default function DiretoriaPage() {
                       </td>
 
                       {/* AÇÕES */}
-                      <td className="px-3 py-3 text-right whitespace-nowrap">
+                      <td
+                        className="px-3 py-3 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <div className="flex items-center justify-end gap-1">
                           {assoc && (
                             <Button

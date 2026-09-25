@@ -1,0 +1,182 @@
+import React from 'react'
+import { useNavigate } from 'react-router-dom'
+import {
+  Users,
+  User,
+  Phone,
+  Mail,
+  ShieldAlert,
+  Edit2,
+  ExternalLink,
+  Calendar,
+  Building,
+} from 'lucide-react'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Dependent } from '@/types/association'
+import {
+  getSituacaoLabel,
+  getSituacaoBadgeClass,
+  getGrauParentescoLabel,
+} from '@/lib/constants/dependents'
+import { formatCpf } from '@/services/dependents'
+
+interface DependentDetailModalProps {
+  dependent: Dependent | null
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onEdit?: (dep: Dependent) => void
+}
+
+export function DependentDetailModal({
+  dependent: dep,
+  open,
+  onOpenChange,
+  onEdit,
+}: DependentDetailModalProps) {
+  const navigate = useNavigate()
+
+  if (!dep) return null
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-lg rounded-xl border-t-4 border-t-[#0F3A4D] p-6 shadow-2xl">
+        <DialogHeader className="space-y-1">
+          <div className="flex items-center justify-between gap-2 pr-6">
+            <DialogTitle className="text-xl font-bold text-[#0F3A4D] flex items-center gap-2">
+              <Users className="h-5 w-5 text-[#2E9E6B]" />
+              Ficha do Dependente
+            </DialogTitle>
+            <span
+              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold border ${getSituacaoBadgeClass(dep.situacao)}`}
+            >
+              {getSituacaoLabel(dep.situacao)}
+            </span>
+          </div>
+          <p className="text-xs text-slate-500">Detalhes cadastrais do dependente / beneficiário</p>
+        </DialogHeader>
+
+        <div className="space-y-4 pt-2">
+          {/* Card Nome & Identificação */}
+          <div className="rounded-lg bg-slate-50 p-3.5 border border-slate-200/80 space-y-1.5">
+            <div className="font-bold text-[#1A2B3C] text-base">{dep.nome}</div>
+            <div className="grid grid-cols-2 gap-2 text-xs text-slate-600">
+              <div>
+                <span className="text-slate-400">CPF Dependente: </span>
+                <span className="font-mono font-medium text-slate-700">
+                  {formatCpf(dep.cpf_dep) || 'Não informado'}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-400">Cód. Controle: </span>
+                <span className="font-mono font-medium text-slate-700">{dep.controle || '-'}</span>
+              </div>
+              <div>
+                <span className="text-slate-400">Grau de Parentesco: </span>
+                <span className="font-semibold text-slate-800">
+                  {getGrauParentescoLabel(dep.grau_parentesco)}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-400">Situação: </span>
+                <span className="font-semibold text-slate-800">
+                  {getSituacaoLabel(dep.situacao)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Card Titular Vinculado */}
+          <div className="rounded-lg border border-teal-100 bg-teal-50/40 p-3.5 space-y-2">
+            <div className="text-xs font-bold uppercase tracking-wider text-[#0F3A4D] flex items-center gap-1.5">
+              <User className="h-3.5 w-3.5 text-[#2E9E6B]" />
+              Associado Titular Vinculado
+            </div>
+            {dep.titular ? (
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="font-semibold text-[#0F3A4D] text-sm">{dep.titular.nome}</div>
+                  <div className="text-xs text-slate-500 font-mono">
+                    CPF: {formatCpf(dep.cpf_titular)}
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    onOpenChange(false)
+                    navigate(`/associados/${dep.titular?.id}`)
+                  }}
+                  className="h-8 text-xs gap-1 border-teal-200 text-teal-800 hover:bg-teal-100/50"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" /> Abrir Ficha
+                </Button>
+              </div>
+            ) : (
+              <div className="text-xs text-slate-600">
+                <span>CPF do Titular: </span>
+                <span className="font-mono font-bold text-slate-700">
+                  {formatCpf(dep.cpf_titular)}
+                </span>
+                <span className="block text-[11px] text-amber-700 mt-0.5">
+                  (Associado titular não localizado na base ativa)
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Contato */}
+          <div className="rounded-lg border border-slate-200/80 p-3 space-y-2 text-xs">
+            <div className="font-semibold text-slate-700">Dados de Contato</div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="flex items-center gap-1.5 text-slate-600">
+                <Phone className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                <span>{dep.telefone || 'Sem telefone cadastrado'}</span>
+              </div>
+              <div className="flex items-center gap-1.5 text-slate-600 truncate">
+                <Mail className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                <span className="truncate">{dep.email || 'Sem e-mail cadastrado'}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <DialogFooter className="border-t border-slate-100 pt-3 flex flex-row items-center justify-between sm:justify-between gap-2">
+          {onEdit ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                onOpenChange(false)
+                onEdit(dep)
+              }}
+              className="text-xs gap-1.5 text-slate-700"
+            >
+              <Edit2 className="h-3.5 w-3.5" /> Editar Cadastro
+            </Button>
+          ) : (
+            <div />
+          )}
+
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            onClick={() => onOpenChange(false)}
+            className="bg-[#0F3A4D] hover:bg-[#0C2F3D] text-white text-xs h-8 px-4"
+          >
+            Fechar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

@@ -293,7 +293,19 @@ export default function MembersPage() {
             </div>
           ) : (
             members.map((m) => (
-              <div key={m.id} className="p-4 space-y-2 hover:bg-slate-50">
+              <div
+                key={m.id}
+                onClick={() => navigate(`/associados/${m.id}`)}
+                className="p-4 space-y-2 hover:bg-teal-50/40 active:bg-teal-50/70 cursor-pointer transition-colors duration-150"
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    navigate(`/associados/${m.id}`)
+                  }
+                }}
+              >
                 <div className="flex items-start justify-between">
                   <div>
                     <h4 className="font-bold text-[#1A2B3C] text-sm">{m.nome}</h4>
@@ -317,12 +329,15 @@ export default function MembersPage() {
                     </strong>
                   </div>
                 </div>
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <div
+                  className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100"
+                  onClick={(e) => e.stopPropagation()}
+                >
                   <Button
                     size="sm"
                     variant="outline"
                     onClick={() => navigate(`/associados/${m.id}`)}
-                    className="h-8 text-xs gap-1"
+                    className="h-8 text-xs gap-1 border-teal-200 text-teal-800 hover:bg-teal-50"
                   >
                     <Eye className="h-3.5 w-3.5" /> Ver Detalhes
                   </Button>
@@ -333,9 +348,9 @@ export default function MembersPage() {
                       setSelectedMember(m)
                       setMemberModalOpen(true)
                     }}
-                    className="h-8 text-xs"
+                    className="h-8 text-xs text-slate-600 hover:bg-slate-100"
                   >
-                    <Edit2 className="h-3.5 w-3.5 text-slate-600" />
+                    <Edit2 className="h-3.5 w-3.5" />
                   </Button>
                 </div>
               </div>
@@ -389,7 +404,11 @@ export default function MembersPage() {
                 </tr>
               ) : (
                 members.map((m) => (
-                  <tr key={m.id} className="hover:bg-slate-50/80 transition-colors duration-150">
+                  <tr
+                    key={m.id}
+                    onClick={() => navigate(`/associados/${m.id}`)}
+                    className="cursor-pointer hover:bg-teal-50/50 transition-colors duration-150 group"
+                  >
                     <td className="px-3 py-3 font-mono text-slate-600 font-medium">
                       {m.controle || '-'}
                     </td>
@@ -437,7 +456,10 @@ export default function MembersPage() {
                         </Badge>
                       )}
                     </td>
-                    <td className="px-3 py-3 text-right whitespace-nowrap">
+                    <td
+                      className="px-3 py-3 text-right whitespace-nowrap"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <div className="flex items-center justify-end gap-1">
                         <Button
                           variant="ghost"
