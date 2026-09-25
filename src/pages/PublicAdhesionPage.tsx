@@ -72,6 +72,14 @@ export default function PublicAdhesionPage() {
   const [estado, setEstado] = useState('SP')
   const [loadingCep, setLoadingCep] = useState(false)
   const [cepError, setCepError] = useState<string | null>(null)
+  const [addressErrors, setAddressErrors] = useState<{
+    cep?: string
+    endereco?: string
+    numero?: string
+    bairro?: string
+    cidade?: string
+    estado?: string
+  }>({})
 
   // Forma de Pagamento e Dados Bancários
   const [formadesconto, setFormadesconto] = useState<number>(3) // Padrão: 3 - Boleto
@@ -115,21 +123,46 @@ export default function PublicAdhesionPage() {
 
   const isMaiorDe70 = idadeCalculada !== null && idadeCalculada >= 70
 
+  // Limpa erro de campo de endereço individual
+  const clearAddressError = (
+    field: 'cep' | 'endereco' | 'numero' | 'bairro' | 'cidade' | 'estado',
+  ) => {
+    setAddressErrors((prev) => {
+      if (!prev[field]) return prev
+      const next = { ...prev }
+      delete next[field]
+      return next
+    })
+  }
+
   // Consulta de endereço pelo CEP via ViaCEP
   const handleCepChange = async (value: string) => {
     const formatted = formatCep(value)
     setCep(formatted)
     setCepError(null)
+    clearAddressError('cep')
     const raw = normalizeCep(value)
     if (raw.length === 8) {
       setLoadingCep(true)
       try {
         const data = await fetchAddressByCep(raw)
         if (data) {
-          if (data.logradouro) setEndereco(data.logradouro)
-          if (data.bairro) setBairro(data.bairro)
-          if (data.localidade) setCidade(data.localidade)
-          if (data.uf) setEstado(data.uf.toUpperCase())
+          if (data.logradouro) {
+            setEndereco(data.logradouro)
+            clearAddressError('endereco')
+          }
+          if (data.bairro) {
+            setBairro(data.bairro)
+            clearAddressError('bairro')
+          }
+          if (data.localidade) {
+            setCidade(data.localidade)
+            clearAddressError('cidade')
+          }
+          if (data.uf) {
+            setEstado(data.uf.toUpperCase())
+            clearAddressError('estado')
+          }
         } else {
           setCepError('CEP não encontrado. Por favor, preencha o endereço manualmente.')
         }
@@ -253,14 +286,58 @@ export default function PublicAdhesionPage() {
       return
     }
 
+    // Validação dos campos obrigatórios de endereço: CEP, Endereço, Número, Bairro, Cidade e Estado (Complemento permanece opcional)
+    const newAddressErrors: {
+      cep?: string
+      endereco?: string
+      numero?: string
+      bairro?: string
+      cidade?: string
+      estado?: string
+    } = {}
+
     const cleanCep = normalizeCep(cep)
-    if (!cleanCep || cleanCep.length !== 8) {
-      setGeneralError('Informe um CEP válido com 8 dígitos (campo obrigatório).')
-      return
+    if (!cleanCep) {
+      newAddressErrors.cep = 'Informe o CEP (campo obrigatório).'
+    } else if (cleanCep.length !== 8) {
+      newAddressErrors.cep = 'Informe um CEP válido com 8 dígitos.'
     }
 
     if (!endereco.trim()) {
-      setGeneralError('Informe o logradouro / endereço residencial (campo obrigatório).')
+      newAddressErrors.endereco = 'Informe o logradouro / endereço residencial (campo obrigatório).'
+    }
+
+    if (!numero.trim()) {
+      newAddressErrors.numero = 'Informe o número do endereço (campo obrigatório).'
+    }
+
+    if (!bairro.trim()) {
+      newAddressErrors.bairro = 'Informe o bairro (campo obrigatório).'
+    }
+
+    if (!cidade.trim()) {
+      newAddressErrors.cidade = 'Informe a cidade (campo obrigatório).'
+    }
+
+    if (!estado.trim()) {
+      newAddressErrors.estado = 'Informe o estado/UF (campo obrigatório).'
+    } else if (estado.trim().length !== 2) {
+      newAddressErrors.estado = 'Informe uma UF válida com 2 letras.'
+    }
+
+    if (Object.keys(newAddressErrors).length > 0) {
+      setAddressErrors(newAddressErrors)
+      const firstErrorMessage =
+        newAddressErrors.cep ||
+        newAddressErrors.endereco ||
+        newAddressErrors.numero ||
+        newAddressErrors.bairro ||
+        newAddressErrors.cidade ||
+        newAddressErrors.estado
+      setGeneralError(
+        firstErrorMessage ||
+          'Preencha todos os campos obrigatórios do endereço residencial (CEP, Endereço, Número, Bairro, Cidade e Estado).',
+      )
       return
     }
 
@@ -734,7 +811,11 @@ export default function PublicAdhesionPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-4 gap-3">
                     {/* CEP no topo */}
                     <div className="sm:col-span-1 space-y-1">
-                      <Label className="text-xs font-semibold text-slate-700 flex items-center justify-between">
+                      <Label
+                        className={`text-xs font-semibold flex items-center justify-between ${
+                          addressErrors.cep ? 'text-red-600' : 'text-slate-700'
+                        }`}
+                      >
                         <span>
                           CEP <span className="text-red-500">*</span>
                         </span>
@@ -752,46 +833,91 @@ export default function PublicAdhesionPage() {
                         onChange={(e) => handleCepChange(e.target.value)}
                         required
                         className={`h-8 text-xs bg-white font-medium ${
-                          normalizeCep(cep).length === 8 ? 'border-teal-500' : ''
+                          addressErrors.cep
+                            ? 'border-red-500 focus-visible:ring-red-400 bg-red-50/30'
+                            : normalizeCep(cep).length === 8
+                              ? 'border-teal-500'
+                              : ''
                         }`}
                       />
-                      {cepError && (
+                      {addressErrors.cep ? (
+                        <span className="text-[11px] text-red-600 font-medium block">
+                          {addressErrors.cep}
+                        </span>
+                      ) : cepError ? (
                         <span className="text-[11px] text-amber-700 font-medium block">
                           {cepError}
                         </span>
-                      )}
+                      ) : null}
                     </div>
 
                     {/* Logradouro (Rua, Av.) */}
                     <div className="sm:col-span-2 space-y-1">
-                      <Label className="text-xs font-semibold text-slate-700">
+                      <Label
+                        className={`text-xs font-semibold ${
+                          addressErrors.endereco ? 'text-red-600' : 'text-slate-700'
+                        }`}
+                      >
                         Logradouro (Rua, Av.) <span className="text-red-500">*</span>
                       </Label>
                       <Input
                         type="text"
                         placeholder="Ex: Av. Paulista"
                         value={endereco}
-                        onChange={(e) => setEndereco(e.target.value)}
+                        onChange={(e) => {
+                          setEndereco(e.target.value)
+                          clearAddressError('endereco')
+                        }}
                         required
-                        className="h-8 text-xs bg-white"
+                        className={`h-8 text-xs bg-white ${
+                          addressErrors.endereco
+                            ? 'border-red-500 focus-visible:ring-red-400 bg-red-50/30'
+                            : ''
+                        }`}
                       />
+                      {addressErrors.endereco && (
+                        <span className="text-[11px] text-red-600 font-medium block">
+                          {addressErrors.endereco}
+                        </span>
+                      )}
                     </div>
 
                     {/* Número */}
                     <div className="space-y-1">
-                      <Label className="text-xs font-semibold text-slate-700">Número</Label>
+                      <Label
+                        className={`text-xs font-semibold ${
+                          addressErrors.numero ? 'text-red-600' : 'text-slate-700'
+                        }`}
+                      >
+                        Número <span className="text-red-500">*</span>
+                      </Label>
                       <Input
                         type="text"
-                        placeholder="123"
+                        placeholder="123 ou S/N"
                         value={numero}
-                        onChange={(e) => setNumero(e.target.value)}
-                        className="h-8 text-xs bg-white"
+                        onChange={(e) => {
+                          setNumero(e.target.value)
+                          clearAddressError('numero')
+                        }}
+                        required
+                        className={`h-8 text-xs bg-white ${
+                          addressErrors.numero
+                            ? 'border-red-500 focus-visible:ring-red-400 bg-red-50/30'
+                            : ''
+                        }`}
                       />
+                      {addressErrors.numero && (
+                        <span className="text-[11px] text-red-600 font-medium block">
+                          {addressErrors.numero}
+                        </span>
+                      )}
                     </div>
 
                     {/* Complemento */}
                     <div className="space-y-1">
-                      <Label className="text-xs text-slate-600">Complemento</Label>
+                      <Label className="text-xs text-slate-600">
+                        Complemento <span className="text-[10px] text-slate-400">(opcional)</span>
+                      </Label>
                       <Input
                         type="text"
                         placeholder="Apto 42, Bloco B"
@@ -803,39 +929,96 @@ export default function PublicAdhesionPage() {
 
                     {/* Bairro */}
                     <div className="space-y-1">
-                      <Label className="text-xs text-slate-600">Bairro</Label>
+                      <Label
+                        className={`text-xs font-semibold ${
+                          addressErrors.bairro ? 'text-red-600' : 'text-slate-700'
+                        }`}
+                      >
+                        Bairro <span className="text-red-500">*</span>
+                      </Label>
                       <Input
                         type="text"
                         placeholder="Bairro"
                         value={bairro}
-                        onChange={(e) => setBairro(e.target.value)}
-                        className="h-8 text-xs bg-white"
+                        onChange={(e) => {
+                          setBairro(e.target.value)
+                          clearAddressError('bairro')
+                        }}
+                        required
+                        className={`h-8 text-xs bg-white ${
+                          addressErrors.bairro
+                            ? 'border-red-500 focus-visible:ring-red-400 bg-red-50/30'
+                            : ''
+                        }`}
                       />
+                      {addressErrors.bairro && (
+                        <span className="text-[11px] text-red-600 font-medium block">
+                          {addressErrors.bairro}
+                        </span>
+                      )}
                     </div>
 
                     {/* Cidade */}
                     <div className="space-y-1">
-                      <Label className="text-xs text-slate-600">Cidade</Label>
+                      <Label
+                        className={`text-xs font-semibold ${
+                          addressErrors.cidade ? 'text-red-600' : 'text-slate-700'
+                        }`}
+                      >
+                        Cidade <span className="text-red-500">*</span>
+                      </Label>
                       <Input
                         type="text"
                         placeholder="São Paulo"
                         value={cidade}
-                        onChange={(e) => setCidade(e.target.value)}
-                        className="h-8 text-xs bg-white"
+                        onChange={(e) => {
+                          setCidade(e.target.value)
+                          clearAddressError('cidade')
+                        }}
+                        required
+                        className={`h-8 text-xs bg-white ${
+                          addressErrors.cidade
+                            ? 'border-red-500 focus-visible:ring-red-400 bg-red-50/30'
+                            : ''
+                        }`}
                       />
+                      {addressErrors.cidade && (
+                        <span className="text-[11px] text-red-600 font-medium block">
+                          {addressErrors.cidade}
+                        </span>
+                      )}
                     </div>
 
                     {/* Estado */}
                     <div className="space-y-1">
-                      <Label className="text-xs text-slate-600">Estado (UF)</Label>
+                      <Label
+                        className={`text-xs font-semibold ${
+                          addressErrors.estado ? 'text-red-600' : 'text-slate-700'
+                        }`}
+                      >
+                        Estado (UF) <span className="text-red-500">*</span>
+                      </Label>
                       <Input
                         type="text"
                         placeholder="SP"
                         maxLength={2}
                         value={estado}
-                        onChange={(e) => setEstado(e.target.value.toUpperCase())}
-                        className="h-8 text-xs bg-white font-mono"
+                        onChange={(e) => {
+                          setEstado(e.target.value.toUpperCase())
+                          clearAddressError('estado')
+                        }}
+                        required
+                        className={`h-8 text-xs bg-white font-mono uppercase ${
+                          addressErrors.estado
+                            ? 'border-red-500 focus-visible:ring-red-400 bg-red-50/30'
+                            : ''
+                        }`}
                       />
+                      {addressErrors.estado && (
+                        <span className="text-[11px] text-red-600 font-medium block">
+                          {addressErrors.estado}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>{' '}

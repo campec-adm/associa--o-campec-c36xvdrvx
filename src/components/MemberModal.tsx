@@ -47,6 +47,14 @@ export const MemberModal: React.FC<MemberModalProps> = ({
   const [loadingCep, setLoadingCep] = useState(false)
   const [cepError, setCepError] = useState<string | null>(null)
   const [cpfError, setCpfError] = useState<string | null>(null)
+  const [addressErrors, setAddressErrors] = useState<{
+    cep?: string
+    endereco?: string
+    numero?: string
+    bairro?: string
+    cidade?: string
+    estado?: string
+  }>({})
 
   const [formData, setFormData] = useState<Partial<Member>>({
     nome: '',
@@ -80,6 +88,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
   useEffect(() => {
     setCpfError(null)
     setCepError(null)
+    setAddressErrors({})
     if (memberToEdit) {
       setFormData({
         ...memberToEdit,
@@ -120,11 +129,24 @@ export const MemberModal: React.FC<MemberModalProps> = ({
     }
   }, [memberToEdit, open])
 
+  // Limpa erro de um campo de endereço ao alterar
+  const clearAddressError = (
+    field: 'cep' | 'endereco' | 'numero' | 'bairro' | 'cidade' | 'estado',
+  ) => {
+    setAddressErrors((prev) => {
+      if (!prev[field]) return prev
+      const next = { ...prev }
+      delete next[field]
+      return next
+    })
+  }
+
   // Busca CEP via ViaCEP
   const handleCepInputChange = async (value: string) => {
     const formatted = formatCep(value)
     handleChange('cep', formatted)
     setCepError(null)
+    clearAddressError('cep')
 
     const raw = normalizeCep(value)
     if (raw.length === 8) {
@@ -140,6 +162,16 @@ export const MemberModal: React.FC<MemberModalProps> = ({
             cidade: data.localidade || prev.cidade || '',
             estado: data.uf ? data.uf.toUpperCase() : prev.estado || '',
           }))
+          // Limpa erros dos campos preenchidos automaticamente pelo ViaCEP
+          setAddressErrors((prev) => {
+            const next = { ...prev }
+            delete next.cep
+            if (data.logradouro) delete next.endereco
+            if (data.bairro) delete next.bairro
+            if (data.localidade) delete next.cidade
+            if (data.uf) delete next.estado
+            return next
+          })
         } else {
           setCepError('CEP não encontrado. Preencha o endereço manualmente.')
         }
@@ -224,6 +256,62 @@ export const MemberModal: React.FC<MemberModalProps> = ({
       toast({
         title: 'Perfil obrigatório',
         description: 'Quando "Usuário do Sistema" for Sim, o campo Perfil deve ser selecionado.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    // Validação dos campos obrigatórios de endereço: CEP, Endereço, Número, Bairro, Cidade, Estado (Compl. permanece opcional)
+    const newAddressErrors: {
+      cep?: string
+      endereco?: string
+      numero?: string
+      bairro?: string
+      cidade?: string
+      estado?: string
+    } = {}
+
+    const cleanCep = normalizeCep(formData.cep || '')
+    if (!cleanCep) {
+      newAddressErrors.cep = 'Informe o CEP'
+    } else if (cleanCep.length !== 8) {
+      newAddressErrors.cep = 'CEP deve ter 8 dígitos'
+    }
+
+    if (!formData.endereco?.trim()) {
+      newAddressErrors.endereco = 'Informe o logradouro / endereço'
+    }
+
+    if (!formData.numero?.trim()) {
+      newAddressErrors.numero = 'Informe o número'
+    }
+
+    if (!formData.bairro?.trim()) {
+      newAddressErrors.bairro = 'Informe o bairro'
+    }
+
+    if (!formData.cidade?.trim()) {
+      newAddressErrors.cidade = 'Informe a cidade'
+    }
+
+    if (!formData.estado?.trim()) {
+      newAddressErrors.estado = 'Informe a UF'
+    } else if (formData.estado.trim().length !== 2) {
+      newAddressErrors.estado = 'UF deve ter 2 letras'
+    }
+
+    if (Object.keys(newAddressErrors).length > 0) {
+      setAddressErrors(newAddressErrors)
+      const firstError =
+        newAddressErrors.cep ||
+        newAddressErrors.numero ||
+        newAddressErrors.endereco ||
+        newAddressErrors.bairro ||
+        newAddressErrors.cidade ||
+        newAddressErrors.estado
+      toast({
+        title: 'Endereço incompleto',
+        description: `Preencha todos os campos obrigatórios de endereço. ${firstError ? `(${firstError})` : ''}`,
         variant: 'destructive',
       })
       return
@@ -548,8 +636,12 @@ export const MemberModal: React.FC<MemberModalProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div className="sm:col-span-2">
-                  <Label className="text-xs font-medium flex items-center gap-1.5">
-                    CEP
+                  <Label
+                    className={`text-xs font-medium flex items-center gap-1.5 ${
+                      addressErrors.cep ? 'text-red-600 font-semibold' : ''
+                    }`}
+                  >
+                    CEP *
                     {loadingCep && (
                       <span className="text-[11px] text-teal-600 font-normal flex items-center gap-1">
                         <Loader2 className="h-3 w-3 animate-spin" /> Buscando no ViaCEP...
@@ -557,43 +649,93 @@ export const MemberModal: React.FC<MemberModalProps> = ({
                     )}
                   </Label>
                   <Input
+                    required
                     value={formData.cep || ''}
                     onChange={(e) => handleCepInputChange(e.target.value)}
                     placeholder="00000-000"
                     maxLength={9}
                     className={`h-9 text-xs font-mono bg-white ${
-                      cepError ? 'border-amber-500 focus-visible:ring-amber-400' : ''
+                      addressErrors.cep
+                        ? 'border-red-500 focus-visible:ring-red-400 bg-red-50/30'
+                        : cepError
+                          ? 'border-amber-500 focus-visible:ring-amber-400'
+                          : ''
                     }`}
                   />
-                  {cepError && (
+                  {addressErrors.cep ? (
+                    <span className="text-[11px] text-red-600 font-medium block mt-0.5">
+                      {addressErrors.cep}
+                    </span>
+                  ) : cepError ? (
                     <span className="text-[11px] text-amber-700 font-medium block mt-0.5">
                       {cepError}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="sm:col-span-2">
+                  <Label
+                    className={`text-xs font-medium ${
+                      addressErrors.numero ? 'text-red-600 font-semibold' : ''
+                    }`}
+                  >
+                    Número *
+                  </Label>
+                  <Input
+                    required
+                    value={formData.numero || ''}
+                    onChange={(e) => {
+                      handleChange('numero', e.target.value)
+                      clearAddressError('numero')
+                    }}
+                    placeholder="123 ou S/N"
+                    className={`h-9 text-xs bg-white ${
+                      addressErrors.numero
+                        ? 'border-red-500 focus-visible:ring-red-400 bg-red-50/30'
+                        : ''
+                    }`}
+                  />
+                  {addressErrors.numero && (
+                    <span className="text-[11px] text-red-600 font-medium block mt-0.5">
+                      {addressErrors.numero}
                     </span>
                   )}
                 </div>
 
-                <div className="sm:col-span-2">
-                  <Label className="text-xs font-medium">Número</Label>
-                  <Input
-                    value={formData.numero || ''}
-                    onChange={(e) => handleChange('numero', e.target.value)}
-                    placeholder="123 ou S/N"
-                    className="h-9 text-xs bg-white"
-                  />
-                </div>
-
                 <div className="sm:col-span-3">
-                  <Label className="text-xs font-medium">Logradouro / Endereço</Label>
+                  <Label
+                    className={`text-xs font-medium ${
+                      addressErrors.endereco ? 'text-red-600 font-semibold' : ''
+                    }`}
+                  >
+                    Logradouro / Endereço *
+                  </Label>
                   <Input
+                    required
                     value={formData.endereco || ''}
-                    onChange={(e) => handleChange('endereco', e.target.value)}
+                    onChange={(e) => {
+                      handleChange('endereco', e.target.value)
+                      clearAddressError('endereco')
+                    }}
                     placeholder="Rua, Avenida, etc."
-                    className="h-9 text-xs bg-white"
+                    className={`h-9 text-xs bg-white ${
+                      addressErrors.endereco
+                        ? 'border-red-500 focus-visible:ring-red-400 bg-red-50/30'
+                        : ''
+                    }`}
                   />
+                  {addressErrors.endereco && (
+                    <span className="text-[11px] text-red-600 font-medium block mt-0.5">
+                      {addressErrors.endereco}
+                    </span>
+                  )}
                 </div>
 
                 <div>
-                  <Label className="text-xs font-medium">Complemento</Label>
+                  <Label className="text-xs font-medium text-slate-600">
+                    Complemento{' '}
+                    <span className="text-[10px] text-slate-400 font-normal">(opcional)</span>
+                  </Label>
                   <Input
                     value={formData.compl || ''}
                     onChange={(e) => handleChange('compl', e.target.value)}
@@ -603,32 +745,91 @@ export const MemberModal: React.FC<MemberModalProps> = ({
                 </div>
 
                 <div className="sm:col-span-2">
-                  <Label className="text-xs font-medium">Bairro</Label>
+                  <Label
+                    className={`text-xs font-medium ${
+                      addressErrors.bairro ? 'text-red-600 font-semibold' : ''
+                    }`}
+                  >
+                    Bairro *
+                  </Label>
                   <Input
+                    required
                     value={formData.bairro || ''}
-                    onChange={(e) => handleChange('bairro', e.target.value)}
+                    onChange={(e) => {
+                      handleChange('bairro', e.target.value)
+                      clearAddressError('bairro')
+                    }}
                     placeholder="Bairro"
-                    className="h-9 text-xs bg-white"
+                    className={`h-9 text-xs bg-white ${
+                      addressErrors.bairro
+                        ? 'border-red-500 focus-visible:ring-red-400 bg-red-50/30'
+                        : ''
+                    }`}
                   />
+                  {addressErrors.bairro && (
+                    <span className="text-[11px] text-red-600 font-medium block mt-0.5">
+                      {addressErrors.bairro}
+                    </span>
+                  )}
                 </div>
 
                 <div>
-                  <Label className="text-xs font-medium">Cidade</Label>
+                  <Label
+                    className={`text-xs font-medium ${
+                      addressErrors.cidade ? 'text-red-600 font-semibold' : ''
+                    }`}
+                  >
+                    Cidade *
+                  </Label>
                   <Input
+                    required
                     value={formData.cidade || ''}
-                    onChange={(e) => handleChange('cidade', e.target.value)}
-                    className="h-9 text-xs bg-white"
+                    onChange={(e) => {
+                      handleChange('cidade', e.target.value)
+                      clearAddressError('cidade')
+                    }}
+                    placeholder="Cidade"
+                    className={`h-9 text-xs bg-white ${
+                      addressErrors.cidade
+                        ? 'border-red-500 focus-visible:ring-red-400 bg-red-50/30'
+                        : ''
+                    }`}
                   />
+                  {addressErrors.cidade && (
+                    <span className="text-[11px] text-red-600 font-medium block mt-0.5">
+                      {addressErrors.cidade}
+                    </span>
+                  )}
                 </div>
 
                 <div>
-                  <Label className="text-xs font-medium">Estado (UF)</Label>
+                  <Label
+                    className={`text-xs font-medium ${
+                      addressErrors.estado ? 'text-red-600 font-semibold' : ''
+                    }`}
+                  >
+                    Estado (UF) *
+                  </Label>
                   <Input
+                    required
                     value={formData.estado || ''}
-                    onChange={(e) => handleChange('estado', e.target.value.toUpperCase())}
+                    onChange={(e) => {
+                      handleChange('estado', e.target.value.toUpperCase())
+                      clearAddressError('estado')
+                    }}
+                    placeholder="SP"
                     maxLength={2}
-                    className="h-9 text-xs bg-white uppercase"
+                    className={`h-9 text-xs bg-white uppercase font-mono ${
+                      addressErrors.estado
+                        ? 'border-red-500 focus-visible:ring-red-400 bg-red-50/30'
+                        : ''
+                    }`}
                   />
+                  {addressErrors.estado && (
+                    <span className="text-[11px] text-red-600 font-medium block mt-0.5">
+                      {addressErrors.estado}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
