@@ -28,7 +28,7 @@ import {
   Info,
   Calendar,
 } from 'lucide-react'
-import { formatCpf, normalizeCpf } from '@/lib/cpf'
+import { formatCpf, normalizeCpf, isValidCpf } from '@/lib/cpf'
 import { CATEGORIAS_OFICIAIS } from '@/lib/constants/categories'
 import { FORMAS_DESCONTO } from '@/lib/constants/paymentMethods'
 import { AdhesionDependentItem } from '@/types/association'
@@ -36,6 +36,7 @@ import { checkCpfAdhesion, submitAdhesionRequest } from '@/services/adhesions'
 import { SignatureCanvas } from '@/components/SignatureCanvas'
 import { DocumentPhotoUpload } from '@/components/DocumentPhotoUpload'
 import { DependentListManager } from '@/components/DependentListManager'
+import { fetchAddressByCep, formatCep, normalizeCep } from '@/services/viacep'
 
 export default function PublicAdhesionPage() {
   // Estado da etapa de consulta de CPF
@@ -69,6 +70,8 @@ export default function PublicAdhesionPage() {
   const [bairro, setBairro] = useState('')
   const [cidade, setCidade] = useState('')
   const [estado, setEstado] = useState('SP')
+  const [loadingCep, setLoadingCep] = useState(false)
+  const [cepError, setCepError] = useState<string | null>(null)
 
   // Forma de Pagamento e Dados Bancários
   const [formadesconto, setFormadesconto] = useState<number>(3) // Padrão: 3 - Boleto
@@ -112,6 +115,32 @@ export default function PublicAdhesionPage() {
 
   const isMaiorDe70 = idadeCalculada !== null && idadeCalculada >= 70
 
+  // Consulta de endereço pelo CEP via ViaCEP
+  const handleCepChange = async (value: string) => {
+    const formatted = formatCep(value)
+    setCep(formatted)
+    setCepError(null)
+    const raw = normalizeCep(value)
+    if (raw.length === 8) {
+      setLoadingCep(true)
+      try {
+        const data = await fetchAddressByCep(raw)
+        if (data) {
+          if (data.logradouro) setEndereco(data.logradouro)
+          if (data.bairro) setBairro(data.bairro)
+          if (data.localidade) setCidade(data.localidade)
+          if (data.uf) setEstado(data.uf.toUpperCase())
+        } else {
+          setCepError('CEP não encontrado. Por favor, preencha o endereço manualmente.')
+        }
+      } catch {
+        setCepError('Erro ao consultar CEP. Preencha manualmente.')
+      } finally {
+        setLoadingCep(false)
+      }
+    }
+  }
+
   // Consulta inicial do CPF
   const handleCheckCpf = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -119,8 +148,12 @@ export default function PublicAdhesionPage() {
     setPendingNotice(null)
 
     const clean = normalizeCpf(cpfInput)
-    if (clean.length !== 11) {
-      setCpfError('Por favor, informe um CPF válido com 11 dígitos.')
+    if (!clean) {
+      setCpfError('Por favor, informe o CPF.')
+      return
+    }
+    if (!isValidCpf(clean)) {
+      setCpfError('CPF inválido. Verifique os dígitos e tente novamente.')
       return
     }
 
@@ -205,14 +238,39 @@ export default function PublicAdhesionPage() {
     setGeneralError(null)
 
     // Validações obrigatórias
+    if (!isValidCpf(cpfInput)) {
+      setGeneralError('O CPF do titular é inválido.')
+      return
+    }
+
     if (!nome.trim()) {
       setGeneralError('Informe seu nome completo.')
       return
     }
 
     if (!dtanasc) {
-      setGeneralError('Informe sua data de nascimento.')
+      setGeneralError('Informe sua data de nascimento (campo obrigatório).')
       return
+    }
+
+    const cleanCep = normalizeCep(cep)
+    if (!cleanCep || cleanCep.length !== 8) {
+      setGeneralError('Informe um CEP válido com 8 dígitos (campo obrigatório).')
+      return
+    }
+
+    if (!endereco.trim()) {
+      setGeneralError('Informe o logradouro / endereço residencial (campo obrigatório).')
+      return
+    }
+
+    // Validar CPFs dos dependentes informados
+    for (let i = 0; i < dependents.length; i++) {
+      const dep = dependents[i]
+      if (dep.cpf_dep && !isValidCpf(dep.cpf_dep)) {
+        setGeneralError(`O CPF do dependente #${i + 1} (${dep.nome || 'sem nome'}) é inválido.`)
+        return
+      }
     }
 
     if (!telefone.trim()) {
@@ -662,46 +720,76 @@ export default function PublicAdhesionPage() {
                     </Select>
                   </div>
                 </div>
+                {/* Sub-seção: Endereço Residencial iniciando pelo CEP */}
+                <div className="pt-3 border-t border-slate-100 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                      Endereço Residencial
+                    </h4>
+                    <span className="text-[11px] text-slate-500">
+                      Digite o CEP para preencher o endereço automaticamente
+                    </span>
+                  </div>
 
-                {/* Sub-seção: Endereço Residencial */}
-                <div className="pt-3 border-t border-slate-100">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
-                    Endereço Residencial
-                  </h4>
                   <div className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                    <div className="space-y-1">
-                      <Label className="text-xs text-slate-600">CEP</Label>
+                    {/* CEP no topo */}
+                    <div className="sm:col-span-1 space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700 flex items-center justify-between">
+                        <span>
+                          CEP <span className="text-red-500">*</span>
+                        </span>
+                        {loadingCep && (
+                          <span className="text-[10px] text-teal-600 flex items-center gap-1 font-normal">
+                            <Loader2 className="h-3 w-3 animate-spin" /> Buscando...
+                          </span>
+                        )}
+                      </Label>
                       <Input
                         type="text"
                         placeholder="00000-000"
+                        maxLength={9}
                         value={cep}
-                        onChange={(e) => setCep(e.target.value)}
-                        className="h-8 text-xs"
+                        onChange={(e) => handleCepChange(e.target.value)}
+                        required
+                        className={`h-8 text-xs bg-white font-medium ${
+                          normalizeCep(cep).length === 8 ? 'border-teal-500' : ''
+                        }`}
                       />
+                      {cepError && (
+                        <span className="text-[11px] text-amber-700 font-medium block">
+                          {cepError}
+                        </span>
+                      )}
                     </div>
 
+                    {/* Logradouro (Rua, Av.) */}
                     <div className="sm:col-span-2 space-y-1">
-                      <Label className="text-xs text-slate-600">Logradouro (Rua, Av.)</Label>
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Logradouro (Rua, Av.) <span className="text-red-500">*</span>
+                      </Label>
                       <Input
                         type="text"
                         placeholder="Ex: Av. Paulista"
                         value={endereco}
                         onChange={(e) => setEndereco(e.target.value)}
-                        className="h-8 text-xs"
+                        required
+                        className="h-8 text-xs bg-white"
                       />
                     </div>
 
+                    {/* Número */}
                     <div className="space-y-1">
-                      <Label className="text-xs text-slate-600">Número</Label>
+                      <Label className="text-xs font-semibold text-slate-700">Número</Label>
                       <Input
                         type="text"
                         placeholder="123"
                         value={numero}
                         onChange={(e) => setNumero(e.target.value)}
-                        className="h-8 text-xs"
+                        className="h-8 text-xs bg-white"
                       />
                     </div>
 
+                    {/* Complemento */}
                     <div className="space-y-1">
                       <Label className="text-xs text-slate-600">Complemento</Label>
                       <Input
@@ -709,10 +797,11 @@ export default function PublicAdhesionPage() {
                         placeholder="Apto 42, Bloco B"
                         value={compl}
                         onChange={(e) => setCompl(e.target.value)}
-                        className="h-8 text-xs"
+                        className="h-8 text-xs bg-white"
                       />
                     </div>
 
+                    {/* Bairro */}
                     <div className="space-y-1">
                       <Label className="text-xs text-slate-600">Bairro</Label>
                       <Input
@@ -720,10 +809,11 @@ export default function PublicAdhesionPage() {
                         placeholder="Bairro"
                         value={bairro}
                         onChange={(e) => setBairro(e.target.value)}
-                        className="h-8 text-xs"
+                        className="h-8 text-xs bg-white"
                       />
                     </div>
 
+                    {/* Cidade */}
                     <div className="space-y-1">
                       <Label className="text-xs text-slate-600">Cidade</Label>
                       <Input
@@ -731,10 +821,11 @@ export default function PublicAdhesionPage() {
                         placeholder="São Paulo"
                         value={cidade}
                         onChange={(e) => setCidade(e.target.value)}
-                        className="h-8 text-xs"
+                        className="h-8 text-xs bg-white"
                       />
                     </div>
 
+                    {/* Estado */}
                     <div className="space-y-1">
                       <Label className="text-xs text-slate-600">Estado (UF)</Label>
                       <Input
@@ -743,11 +834,11 @@ export default function PublicAdhesionPage() {
                         maxLength={2}
                         value={estado}
                         onChange={(e) => setEstado(e.target.value.toUpperCase())}
-                        className="h-8 text-xs"
+                        className="h-8 text-xs bg-white font-mono"
                       />
                     </div>
                   </div>
-                </div>
+                </div>{' '}
               </CardContent>
             </Card>
 

@@ -257,10 +257,6 @@ export default function MemberDetailPage() {
                   </strong>
                 </span>
                 <span>
-                  Cód. Controle:{' '}
-                  <strong className="text-slate-700 font-mono">{member.controle || '-'}</strong>
-                </span>
-                <span>
                   Categoria:{' '}
                   <strong className="text-slate-700">
                     {member.categoria ? getCategoriaLabel(member.categoria, true) : 'Não informada'}
@@ -653,7 +649,6 @@ export default function MemberDetailPage() {
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-[#F1F5F9] text-slate-700 font-semibold border-b">
-                      <th className="p-2.5">Cód. Controle</th>
                       <th className="p-2.5">Nome do Dependente</th>
                       <th className="p-2.5">CPF Dependente</th>
                       <th className="p-2.5">Parentesco</th>
@@ -673,9 +668,6 @@ export default function MemberDetailPage() {
                         }}
                         className="cursor-pointer hover:bg-teal-50/50 transition-colors duration-150"
                       >
-                        <td className="p-2.5 font-mono text-slate-600 font-medium">
-                          {dep.controle || '-'}
-                        </td>
                         <td className="p-2.5 font-semibold text-[#1A2B3C]">{dep.nome}</td>
                         <td className="p-2.5 font-mono text-slate-600">
                           {formatCpf(dep.cpf_dep) || '-'}

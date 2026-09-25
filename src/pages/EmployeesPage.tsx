@@ -378,9 +378,7 @@ export default function EmployeesPage() {
                         )}
                       </div>
                       <h4 className="font-bold text-[#1A2B3C] text-base mt-1.5">{emp.nome}</h4>
-                      <p className="text-xs text-slate-500 font-mono">
-                        CPF: {formatCpf(emp.cpf)} &bull; Cód: {emp.controle || '—'}
-                      </p>
+                      <p className="text-xs text-slate-500 font-mono">CPF: {formatCpf(emp.cpf)}</p>
                     </div>
                   </div>
 
@@ -577,7 +575,6 @@ export default function EmployeesPage() {
                             <ExternalLink className="h-3 w-3 shrink-0 text-[#2E9E6B]" />
                           </span>
                           <div className="flex items-center gap-1 text-[11px] text-slate-400">
-                            <span>Cód: {emp.controle || '—'}</span>
                             <span className="inline-flex items-center text-emerald-600 font-medium">
                               &bull; Categoria 10 FUNC CAMPEC
                             </span>

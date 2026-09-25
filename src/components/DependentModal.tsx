@@ -275,21 +275,7 @@ export const DependentModal: React.FC<DependentModalProps> = ({
 
           {/* Seção 2: Dados do Dependente */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div>
-              <Label htmlFor="controle" className="text-xs text-slate-700">
-                Cód. Controle
-              </Label>
-              <Input
-                id="controle"
-                type="number"
-                placeholder="Ex: 40599"
-                value={controle}
-                onChange={(e) => setControle(e.target.value)}
-                className="h-8 text-xs bg-white font-mono mt-1"
-              />
-            </div>
-
-            <div className="md:col-span-2">
+            <div className="md:col-span-3">
               <Label htmlFor="nome" className="text-xs text-slate-700">
                 Nome Completo *
               </Label>

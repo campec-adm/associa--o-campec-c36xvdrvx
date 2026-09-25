@@ -309,9 +309,7 @@ export default function MembersPage() {
                 <div className="flex items-start justify-between">
                   <div>
                     <h4 className="font-bold text-[#1A2B3C] text-sm">{m.nome}</h4>
-                    <p className="text-xs text-slate-500">
-                      CPF: {m.cpf || 'Não informado'} &bull; Cód: {m.controle || '-'}
-                    </p>
+                    <p className="text-xs text-slate-500">CPF: {m.cpf || 'Não informado'}</p>
                   </div>
                   {getVinculoBadge(m.vinculo)}
                 </div>
@@ -364,14 +362,6 @@ export default function MembersPage() {
             <thead>
               <tr className="bg-[#F1F5F9] text-slate-700 font-semibold border-b border-slate-200">
                 <th
-                  onClick={() => toggleSort('controle')}
-                  className="px-3 py-3 cursor-pointer hover:bg-slate-200/60 whitespace-nowrap"
-                >
-                  <div className="flex items-center gap-1">
-                    Cód. Controle <ArrowUpDown className="h-3 w-3" />
-                  </div>
-                </th>
-                <th
                   onClick={() => toggleSort('nome')}
                   className="px-4 py-3 cursor-pointer hover:bg-slate-200/60 whitespace-nowrap"
                 >
@@ -380,6 +370,7 @@ export default function MembersPage() {
                   </div>
                 </th>
                 <th className="px-3 py-3 whitespace-nowrap">CPF</th>
+                <th className="px-3 py-3 whitespace-nowrap">CEP</th>
                 <th className="px-3 py-3 whitespace-nowrap">Vínculo</th>
                 <th className="px-3 py-3 whitespace-nowrap">Categoria</th>
                 <th className="px-3 py-3 whitespace-nowrap">Telefone</th>
@@ -409,14 +400,12 @@ export default function MembersPage() {
                     onClick={() => navigate(`/associados/${m.id}`)}
                     className="cursor-pointer hover:bg-teal-50/50 transition-colors duration-150 group"
                   >
-                    <td className="px-3 py-3 font-mono text-slate-600 font-medium">
-                      {m.controle || '-'}
-                    </td>
                     <td className="px-4 py-3">
                       <div className="font-semibold text-[#1A2B3C]">{m.nome}</div>
                       {m.email && <div className="text-[11px] text-slate-400">{m.email}</div>}
                     </td>
                     <td className="px-3 py-3 font-mono text-slate-600">{m.cpf || '-'}</td>
+                    <td className="px-3 py-3 font-mono text-slate-600">{m.cep || '-'}</td>
                     <td className="px-3 py-3 whitespace-nowrap">{getVinculoBadge(m.vinculo)}</td>
                     <td className="px-3 py-3 text-slate-700 font-medium">
                       {m.categoria ? (

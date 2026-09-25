@@ -1073,9 +1073,6 @@ export function DocumentBatchImportModal({
                                         <span className="font-semibold text-slate-900 block truncate max-w-[170px]">
                                           {item.member.nome}
                                         </span>
-                                        <span className="text-[10px] text-slate-400">
-                                          Cód: {item.member.controle || '-'}
-                                        </span>
                                       </div>
                                     ) : (
                                       <span className="text-red-600 font-medium text-[11px]">

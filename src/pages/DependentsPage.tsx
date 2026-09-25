@@ -295,7 +295,7 @@ export default function DependentsPage() {
                   <div>
                     <h4 className="font-bold text-[#1A2B3C] text-sm">{dep.nome}</h4>
                     <p className="text-xs text-slate-500">
-                      Cód: {dep.controle || '-'} &bull; CPF Dep:{' '}
+                      CPF Dep:{' '}
                       <span className="font-mono">{formatCpf(dep.cpf_dep) || 'Não informado'}</span>
                     </p>
                   </div>
@@ -394,14 +394,6 @@ export default function DependentsPage() {
             <thead>
               <tr className="bg-[#F1F5F9] text-slate-700 font-semibold border-b border-slate-200">
                 <th
-                  onClick={() => toggleSort('controle')}
-                  className="px-3 py-3 cursor-pointer hover:bg-slate-200/60 whitespace-nowrap"
-                >
-                  <div className="flex items-center gap-1">
-                    Controle <ArrowUpDown className="h-3 w-3" />
-                  </div>
-                </th>
-                <th
                   onClick={() => toggleSort('nome')}
                   className="px-4 py-3 cursor-pointer hover:bg-slate-200/60 whitespace-nowrap"
                 >
@@ -441,9 +433,6 @@ export default function DependentsPage() {
                     }}
                     className="cursor-pointer hover:bg-teal-50/50 transition-colors duration-150 group"
                   >
-                    <td className="px-3 py-3 font-mono text-slate-600 font-medium">
-                      {dep.controle || '-'}
-                    </td>
                     <td className="px-4 py-3">
                       <div className="font-semibold text-[#1A2B3C]">{dep.nome}</div>
                     </td>

@@ -270,17 +270,6 @@ export const MemberModal: React.FC<MemberModalProps> = ({
               </div>
 
               <div>
-                <Label className="text-xs font-medium">Código Controle</Label>
-                <Input
-                  type="number"
-                  value={formData.controle ?? ''}
-                  onChange={(e) => handleChange('controle', e.target.value)}
-                  placeholder="Ex: 48550"
-                  className="h-9 text-xs"
-                />
-              </div>
-
-              <div>
                 <Label className="text-xs font-medium">Categoria</Label>
                 <Select
                   value={

@@ -13,7 +13,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Plus, Trash2, Users2, AlertCircle } from 'lucide-react'
 import { AdhesionDependentItem, SituacaoDependente, GrauParentesco } from '@/types/association'
 import { SITUACOES_DEPENDENTE, GRAUS_PARENTESCO } from '@/lib/constants/dependents'
-import { formatCpf, normalizeCpf } from '@/lib/cpf'
+import { formatCpf, normalizeCpf, isValidCpf } from '@/lib/cpf'
 
 interface DependentListManagerProps {
   dependents: AdhesionDependentItem[]
@@ -177,7 +177,7 @@ export const DependentListManager: React.FC<DependentListManagerProps> = ({
                     </Select>
                   </div>
 
-                  {/* CPF (Opcional) */}
+                  {/* CPF (Opcional, mas se preenchido deve ser válido) */}
                   <div className="space-y-1">
                     <Label className="text-xs text-slate-600">CPF (opcional)</Label>
                     <Input
@@ -187,8 +187,17 @@ export const DependentListManager: React.FC<DependentListManagerProps> = ({
                       onChange={(e) => handleChange(index, 'cpf_dep', normalizeCpf(e.target.value))}
                       disabled={disabled}
                       maxLength={14}
-                      className="h-8 text-xs bg-white"
+                      className={`h-8 text-xs bg-white ${
+                        dep.cpf_dep && !isValidCpf(dep.cpf_dep)
+                          ? 'border-red-500 focus-visible:ring-red-400 bg-red-50/20'
+                          : ''
+                      }`}
                     />
+                    {dep.cpf_dep && !isValidCpf(dep.cpf_dep) && (
+                      <span className="text-[10px] text-red-600 font-medium block">
+                        CPF inválido
+                      </span>
+                    )}
                   </div>
 
                   {/* Data de Nascimento */}

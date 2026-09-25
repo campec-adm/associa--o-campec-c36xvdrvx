@@ -542,10 +542,9 @@ export default function DiretoriaPage() {
                               <ExternalLink className="h-3 w-3 shrink-0 text-[#2E9E6B]" />
                             </button>
                             <div className="flex items-center gap-1 text-[11px] text-slate-400">
-                              <span>Cód: {assoc.controle || '-'}</span>
                               {assoc.vinculo === 'diretoria' && (
                                 <span className="inline-flex items-center text-emerald-600 font-medium">
-                                  &bull; Vínculo Diretoria (Isento)
+                                  Vínculo Diretoria (Isento)
                                 </span>
                               )}
                             </div>

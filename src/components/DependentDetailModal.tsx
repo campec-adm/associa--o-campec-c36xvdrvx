@@ -74,10 +74,7 @@ export function DependentDetailModal({
                   {formatCpf(dep.cpf_dep) || 'Não informado'}
                 </span>
               </div>
-              <div>
-                <span className="text-slate-400">Cód. Controle: </span>
-                <span className="font-mono font-medium text-slate-700">{dep.controle || '-'}</span>
-              </div>
+
               <div>
                 <span className="text-slate-400">Grau de Parentesco: </span>
                 <span className="font-semibold text-slate-800">

@@ -203,15 +203,6 @@ export function EmployeePrintModal({
                     </span>
                   </div>
 
-                  <div>
-                    <span className="text-slate-500 print:text-slate-700 block text-[10px]">
-                      Código / Controle:
-                    </span>
-                    <span className="font-mono text-slate-800 print:text-black">
-                      {employee.controle ? String(employee.controle) : '—'}
-                    </span>
-                  </div>
-
                   <div className="col-span-2 sm:col-span-3">
                     <span className="text-slate-500 print:text-slate-700 block text-[10px]">
                       Endereço Completo:
@@ -449,11 +440,6 @@ export function EmployeePrintModal({
                             </td>
                             <td className="py-1.5 px-2 font-semibold text-slate-900 print:text-black">
                               <div>{emp.nome}</div>
-                              {emp.controle ? (
-                                <div className="text-[9px] text-slate-400 print:text-slate-600 font-mono">
-                                  Cód: {emp.controle}
-                                </div>
-                              ) : null}
                             </td>
                             <td
                               className="py-1.5 px-2 text-slate-700 print:text-black max-w-[180px] truncate"
