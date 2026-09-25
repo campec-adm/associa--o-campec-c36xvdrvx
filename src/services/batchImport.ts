@@ -313,6 +313,67 @@ export async function processInBatches<T>(
 /**
  * Gera um arquivo CSV no navegador com os detalhes de todas as linhas que falharam
  */
+export interface DocumentImportItemFailure {
+  fileName: string
+  cpfDetected: string | null
+  memberFound: string | null
+  tipo: string
+  reason: string
+  attempts: number
+  statusHttp?: number
+}
+
+/**
+ * Gera um arquivo CSV no navegador com os detalhes dos documentos que falharam ou foram rejeitados
+ */
+export function downloadDocumentFailuresCsv(failures: DocumentImportItemFailure[]): void {
+  if (failures.length === 0) return
+
+  const headers = [
+    'Arquivo',
+    'CPF_Detectado',
+    'Associado',
+    'Tipo_Documento',
+    'Motivo_Rejeicao',
+    'Tentativas',
+    'Status_HTTP',
+  ]
+
+  const escapeCsvCol = (val: unknown): string => {
+    if (val === undefined || val === null) return '""'
+    const str = String(val).replace(/"/g, '""')
+    return `"${str}"`
+  }
+
+  const csvRows: string[] = []
+  csvRows.push('\uFEFF' + headers.map(escapeCsvCol).join(';'))
+
+  for (const f of failures) {
+    const row = [
+      escapeCsvCol(f.fileName),
+      escapeCsvCol(f.cpfDetected || ''),
+      escapeCsvCol(f.memberFound || ''),
+      escapeCsvCol(f.tipo),
+      escapeCsvCol(f.reason),
+      escapeCsvCol(f.attempts),
+      escapeCsvCol(f.statusHttp ?? ''),
+    ]
+    csvRows.push(row.join(';'))
+  }
+
+  const csvString = csvRows.join('\r\n')
+  const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  const dateStr = new Date().toISOString().slice(0, 10)
+  a.href = url
+  a.download = `relatorio_falhas_documentos_${dateStr}.csv`
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
+
 export function downloadFailuresCsv(
   failures: ImportItemFailure[],
   type: 'members' | 'dependents',
