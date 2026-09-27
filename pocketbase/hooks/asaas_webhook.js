@@ -1,11 +1,12 @@
 // Webhook público para baixa automática de mensalidades via Asaas
 routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
   // 1. Obter e validar token de autenticação enviado pelo Asaas no header "asaas-access-token"
-  // Também checa headers alternativos (ex.: access_token, x-asaas-access-token, authorization) para flexibilidade
+  // Aceita "asaas-access-token" e por compatibilidade "access_token", "Authorization: Bearer <token>", "asaas-token", etc.
   const headers = e.requestInfo().headers || {}
 
   let receivedToken = ''
-  // Normalizar chaves de header para minúsculo
+  let matchedHeaderName = ''
+
   const headerKeys = Object.keys(headers)
   for (let i = 0; i < headerKeys.length; i++) {
     const k = headerKeys[i]
@@ -13,32 +14,57 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
     if (
       lowerK === 'asaas-access-token' ||
       lowerK === 'access_token' ||
-      lowerK === 'x-asaas-access-token'
+      lowerK === 'x-asaas-access-token' ||
+      lowerK === 'asaas-token' ||
+      lowerK === 'token'
     ) {
-      receivedToken = headers[k]
+      receivedToken = String(headers[k] || '').trim()
+      matchedHeaderName = lowerK
       break
     }
   }
 
-  if (!receivedToken && headers['authorization']) {
-    const authHeader = String(headers['authorization']).trim()
-    if (authHeader.startsWith('Bearer ')) {
-      receivedToken = authHeader.substring(7).trim()
-    } else {
-      receivedToken = authHeader
+  if (!receivedToken) {
+    for (let i = 0; i < headerKeys.length; i++) {
+      const k = headerKeys[i]
+      if (k.toLowerCase() === 'authorization') {
+        const authHeader = String(headers[k] || '').trim()
+        if (authHeader.toLowerCase().startsWith('bearer ')) {
+          receivedToken = authHeader.substring(7).trim()
+        } else {
+          receivedToken = authHeader
+        }
+        matchedHeaderName = 'authorization'
+        break
+      }
     }
   }
 
-  // Tokens configurados no ambiente
-  const webhookToken = $os.getenv('ASAAS_WEBHOOK_TOKEN') || ''
-  const apiKey = $os.getenv('ASAAS_API_KEY') || ''
+  // Tokens configurados no ambiente (tolerante a espaços em branco)
+  const webhookToken = String($os.getenv('ASAAS_WEBHOOK_TOKEN') || '').trim()
+  const apiKey = String($os.getenv('ASAAS_API_KEY') || '').trim()
 
-  // Validação estrita: o token recebido precisa bater com ASAAS_WEBHOOK_TOKEN ou com ASAAS_API_KEY
   const isValidAuth =
-    (webhookToken && receivedToken === webhookToken) || (apiKey && receivedToken === apiKey)
+    (webhookToken !== '' && receivedToken === webhookToken) ||
+    (apiKey !== '' && receivedToken === apiKey)
 
   if (!isValidAuth) {
-    console.error('[Asaas Webhook] Acesso negado: token de autenticação ausente ou inválido.')
+    let refusalReason = ''
+    if (!receivedToken) {
+      refusalReason = 'header ausente ou vazio (headers recebidos: ' + headerKeys.join(', ') + ')'
+    } else if (!webhookToken && !apiKey) {
+      refusalReason =
+        'nenhum token configurado no ambiente (ASAAS_WEBHOOK_TOKEN e ASAAS_API_KEY ausentes)'
+    } else {
+      refusalReason =
+        'token nao correspondente (via header "' +
+        matchedHeaderName +
+        '", comprimento: ' +
+        receivedToken.length +
+        ')'
+    }
+
+    console.warn('[Asaas Webhook] Acesso negado: ' + refusalReason)
     return e.json(401, { error: 'Unauthorized: invalid or missing asaas-access-token header' })
   }
 
@@ -334,10 +360,19 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
                 ? 'Cartão de Débito'
                 : rawBillingType || 'Asaas'
 
+      // Atualizar valor se o Asaas enviou valor real pago / líquido
+      const paidValue =
+        paymentData.value !== undefined && paymentData.value !== null
+          ? parseFloat(paymentData.value)
+          : null
+      if (paidValue !== null && !isNaN(paidValue) && paidValue > 0) {
+        matchedPayment.set('valor', paidValue)
+      }
+
       const obsTexto =
-        'Baixa automática via Asaas (' +
+        'Baixa automatica via Asaas (' +
         billingLabel +
-        ') - Cobrança: ' +
+        ') - Cobranca: ' +
         asaasPaymentId +
         ' - Evento: ' +
         event
