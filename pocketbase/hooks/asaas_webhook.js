@@ -1,41 +1,58 @@
 // Webhook público para baixa automática de mensalidades via Asaas
 routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
   // 1. Obter e validar token de autenticação enviado pelo Asaas no header "asaas-access-token"
-  // Aceita "asaas-access-token" e por compatibilidade "access_token", "Authorization: Bearer <token>", "asaas-token", etc.
+  // Aceita "asaas-access-token", "asaas_access_token", "access_token", "asaas-token", "asaas_token", "token", "authorization", etc.
   const headers = e.requestInfo().headers || {}
 
   let receivedToken = ''
   let matchedHeaderName = ''
 
   const headerKeys = Object.keys(headers)
+
+  // Função auxiliar interna para normalizar chaves de header:
+  // Converte para minúsculas e remove hífens e underscores para correspondência ultra tolerante
   for (let i = 0; i < headerKeys.length; i++) {
     const k = headerKeys[i]
-    const lowerK = k.toLowerCase()
+    const rawVal = headers[k]
+    const val = (Array.isArray(rawVal) ? String(rawVal[0] || '') : String(rawVal || '')).trim()
+    if (!val) {
+      continue
+    }
+
+    const lower = k.toLowerCase().trim()
+    const canon = lower.replace(/[-_]/g, '') // ex: asaasaccesstoken, accesstoken, asaastoken
+
     if (
-      lowerK === 'asaas-access-token' ||
-      lowerK === 'access_token' ||
-      lowerK === 'x-asaas-access-token' ||
-      lowerK === 'asaas-token' ||
-      lowerK === 'token'
+      canon === 'asaasaccesstoken' ||
+      canon === 'xasaasaccesstoken' ||
+      canon === 'accesstoken' ||
+      canon === 'asaastoken' ||
+      canon === 'token'
     ) {
-      receivedToken = String(headers[k] || '').trim()
-      matchedHeaderName = lowerK
+      receivedToken = val
+      matchedHeaderName = k
       break
     }
   }
 
+  // Fallback: tentar obter do header Authorization se ainda não achou
   if (!receivedToken) {
     for (let i = 0; i < headerKeys.length; i++) {
       const k = headerKeys[i]
-      if (k.toLowerCase() === 'authorization') {
-        const authHeader = String(headers[k] || '').trim()
-        if (authHeader.toLowerCase().startsWith('bearer ')) {
-          receivedToken = authHeader.substring(7).trim()
-        } else {
-          receivedToken = authHeader
+      if (k.toLowerCase().trim() === 'authorization') {
+        const rawVal = headers[k]
+        const authHeader = (
+          Array.isArray(rawVal) ? String(rawVal[0] || '') : String(rawVal || '')
+        ).trim()
+        if (authHeader) {
+          if (authHeader.toLowerCase().startsWith('bearer ')) {
+            receivedToken = authHeader.substring(7).trim()
+          } else {
+            receivedToken = authHeader
+          }
+          matchedHeaderName = k
+          break
         }
-        matchedHeaderName = 'authorization'
-        break
       }
     }
   }
@@ -43,23 +60,25 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
   // Tokens configurados no ambiente (tolerante a espaços em branco)
   const webhookToken = String($os.getenv('ASAAS_WEBHOOK_TOKEN') || '').trim()
   const apiKey = String($os.getenv('ASAAS_API_KEY') || '').trim()
+  const envAsaas = String($os.getenv('ASAAS') || '').trim()
 
   const isValidAuth =
     (webhookToken !== '' && receivedToken === webhookToken) ||
-    (apiKey !== '' && receivedToken === apiKey)
+    (apiKey !== '' && receivedToken === apiKey) ||
+    (envAsaas !== '' && receivedToken === envAsaas)
 
   if (!isValidAuth) {
     let refusalReason = ''
     if (!receivedToken) {
       refusalReason = 'header ausente ou vazio (headers recebidos: ' + headerKeys.join(', ') + ')'
-    } else if (!webhookToken && !apiKey) {
+    } else if (!webhookToken && !apiKey && !envAsaas) {
       refusalReason =
-        'nenhum token configurado no ambiente (ASAAS_WEBHOOK_TOKEN e ASAAS_API_KEY ausentes)'
+        'nenhum token configurado no ambiente (ASAAS_WEBHOOK_TOKEN, ASAAS_API_KEY e ASAAS ausentes)'
     } else {
       refusalReason =
         'token nao correspondente (via header "' +
         matchedHeaderName +
-        '", comprimento: ' +
+        '", comprimento do token recebido: ' +
         receivedToken.length +
         ')'
     }
