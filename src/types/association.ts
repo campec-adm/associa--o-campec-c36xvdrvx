@@ -69,6 +69,8 @@ export interface Payment {
   forma_cobranca: PaymentMethod
   data_pagamento?: string
   observacao?: string
+  asaas_payment_id?: string
+  asaas_customer_id?: string
   created: string
   updated: string
   expand?: {

@@ -837,6 +837,7 @@ export default function MemberDetailPage() {
                       <th className="p-2.5">Desconto</th>
                       <th className="p-2.5">Status</th>
                       <th className="p-2.5">Data Pagamento</th>
+                      <th className="p-2.5">Origem / Observação</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -872,6 +873,15 @@ export default function MemberDetailPage() {
                           {p.data_pagamento
                             ? new Date(p.data_pagamento).toLocaleDateString('pt-BR')
                             : '-'}
+                        </td>
+                        <td className="p-2.5 text-slate-500">
+                          {p.asaas_payment_id ? (
+                            <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-blue-50 text-blue-700 border border-blue-200">
+                              Asaas ({p.asaas_payment_id})
+                            </span>
+                          ) : (
+                            p.observacao || '-'
+                          )}
                         </td>
                       </tr>
                     ))}

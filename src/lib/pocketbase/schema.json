@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-25T16:57:44.331Z",
+  "generatedAt": "2026-09-27T15:07:06.034Z",
   "collections": [
     {
       "name": "users",
@@ -564,12 +564,25 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "asaas_payment_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "asaas_customer_id",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
         "CREATE INDEX idx_payments_member ON payments (member)",
         "CREATE INDEX idx_payments_status ON payments (status)",
-        "CREATE INDEX idx_payments_mes_referencia ON payments (mes_referencia)"
+        "CREATE INDEX idx_payments_mes_referencia ON payments (mes_referencia)",
+        "CREATE INDEX `idx_payments_asaas_payment_id` ON `payments` (asaas_payment_id)"
       ]
     },
     {

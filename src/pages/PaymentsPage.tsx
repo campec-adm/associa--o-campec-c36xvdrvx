@@ -283,19 +283,20 @@ export default function PaymentsPage() {
                 <th className="px-3 py-3">Valor Líquido</th>
                 <th className="px-3 py-3">Status</th>
                 <th className="px-3 py-3">Data Pagamento</th>
+                <th className="px-3 py-3">Origem</th>
                 <th className="px-3 py-3 text-right">Ações & Documentos</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={10} className="px-4 py-8 text-center text-slate-500">
                     Carregando cobranças...
                   </td>
                 </tr>
               ) : payments.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={10} className="px-4 py-8 text-center text-slate-500">
                     Nenhuma cobrança encontrada para os filtros selecionados.
                   </td>
                 </tr>
@@ -372,6 +373,18 @@ export default function PaymentsPage() {
                         {p.data_pagamento
                           ? new Date(p.data_pagamento).toLocaleDateString('pt-BR')
                           : '-'}
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        {p.asaas_payment_id ? (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200"
+                            title={p.observacao || 'Baixa automática Asaas'}
+                          >
+                            Asaas
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">Manual / Lote</span>
+                        )}
                       </td>
                       <td
                         className="px-3 py-3 text-right whitespace-nowrap"
