@@ -1348,19 +1348,32 @@ export default function PublicAdhesionPage() {
         )}
       </main>
 
-      {/* Footer simples público */}
+      {/* Footer simples público com links úteis */}
       <footer className="border-t border-slate-200 bg-white py-6 text-center text-xs text-slate-500 mt-12">
         <div className="flex items-center justify-center gap-2 mb-2">
           <img
             src="/logo-campec.png"
             alt="Logo CAMPEC"
             className="h-6 w-auto object-contain inline-block"
+            onError={(e) => {
+              e.currentTarget.style.display = 'none'
+            }}
           />
           <span className="font-semibold text-slate-700">
             CAMPEC - Associação dos Policiais Militares
           </span>
         </div>
-        <p>Sistema Integrado de Gestão &bull; Adesões e Recadastramento</p>
+        <p className="space-x-3 mb-1">
+          <span>Sistema Integrado de Gestão</span>
+          <span>&bull;</span>
+          <a
+            href="/pagamento"
+            className="text-teal-700 hover:text-teal-900 font-semibold underline underline-offset-2"
+          >
+            Pagamento de Mensalidades (Pix / Boleto)
+          </a>
+        </p>
+        <p className="text-slate-400 text-[11px]">Adesões, Recadastramento &bull; SACCAMPEC</p>
       </footer>
     </div>
   )

@@ -811,14 +811,29 @@ export default function MemberDetailPage() {
         {/* 4. Aba Mensalidades */}
         <TabsContent value="mensalidades" className="mt-4">
           <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-sm font-bold text-[#0F3A4D] uppercase tracking-wider">
-                Histórico de Cobranças do Associado
-              </h3>
-              {isIsento && (
-                <span className="text-xs font-semibold text-[#2E9E6B] bg-[#E6F7EF] px-2.5 py-1 rounded-full border border-[#2E9E6B]/30">
-                  Isento de mensalidades (Vínculo {member.vinculo})
-                </span>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+              <div>
+                <h3 className="text-sm font-bold text-[#0F3A4D] uppercase tracking-wider">
+                  Histórico de Cobranças do Associado
+                </h3>
+                {isIsento && (
+                  <span className="text-xs font-semibold text-[#2E9E6B] bg-[#E6F7EF] px-2.5 py-1 rounded-full border border-[#2E9E6B]/30 inline-block mt-1">
+                    Isento de mensalidades (Vínculo {member.vinculo})
+                  </span>
+                )}
+              </div>
+
+              {/* Botão de Atalho para o Checkout do Associado */}
+              {member.cpf && (
+                <a
+                  href={`/pagamento?cpf=${member.cpf}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-[#2E9E6B] hover:bg-emerald-600 px-3.5 py-2 rounded-lg shadow-sm transition-colors shrink-0"
+                >
+                  <CreditCard className="h-3.5 w-3.5" />
+                  Abrir Checkout / Gerar Pix ou Boleto &rarr;
+                </a>
               )}
             </div>
 
@@ -838,6 +853,7 @@ export default function MemberDetailPage() {
                       <th className="p-2.5">Status</th>
                       <th className="p-2.5">Data Pagamento</th>
                       <th className="p-2.5">Origem / Observação</th>
+                      <th className="p-2.5 text-right">Ação</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -882,6 +898,19 @@ export default function MemberDetailPage() {
                           ) : (
                             p.observacao || '-'
                           )}
+                        </td>
+                        <td className="p-2.5 text-right">
+                          {p.status !== 'pago' && member.cpf ? (
+                            <a
+                              href={`/pagamento?cpf=${member.cpf}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 hover:text-teal-900 bg-teal-50 hover:bg-teal-100 px-2 py-1 rounded border border-teal-200 transition-colors"
+                            >
+                              <CreditCard className="h-3 w-3" />
+                              Pagar
+                            </a>
+                          ) : null}
                         </td>
                       </tr>
                     ))}

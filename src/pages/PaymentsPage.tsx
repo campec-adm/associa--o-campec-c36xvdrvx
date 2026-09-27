@@ -198,6 +198,16 @@ export default function PaymentsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <a
+            href="/pagamento"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 h-10 px-4 rounded-md text-xs font-semibold bg-white text-[#0F3A4D] border border-slate-300 hover:bg-slate-50 shadow-xs transition-colors"
+          >
+            <CreditCard className="h-4 w-4 text-teal-600" />
+            Portal Checkout / Pagamento Online
+          </a>
+
           <Button
             onClick={() => setGenerateModalOpen(true)}
             className="bg-[#2E9E6B] text-white hover:bg-[#258257] gap-2 h-10 shadow-sm"

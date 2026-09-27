@@ -21,6 +21,7 @@ import ServicesPage from '@/pages/ServicesPage'
 import UsersPage from '@/pages/UsersPage'
 import AdhesionsPage from '@/pages/AdhesionsPage'
 import PublicAdhesionPage from '@/pages/PublicAdhesionPage'
+import PublicCheckoutPage from '@/pages/PublicCheckoutPage'
 import NotFound from '@/pages/NotFound'
 
 // Redireciona usuário autenticado para fora de /login
@@ -42,6 +43,9 @@ const App = () => (
         <Routes>
           {/* Rota pública de Adesão / Recadastramento (sem login) */}
           <Route path="/adesao" element={<PublicAdhesionPage />} />
+
+          {/* Rota pública de Checkout / Pagamento Online via Asaas (sem login) */}
+          <Route path="/pagamento" element={<PublicCheckoutPage />} />
 
           {/* Rota pública de Login */}
           <Route
