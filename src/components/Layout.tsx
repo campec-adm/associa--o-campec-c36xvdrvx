@@ -21,6 +21,8 @@ import {
   ShieldCheck,
   ChevronRight,
   ChevronDown,
+  ShieldAlert,
+  UserX,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { cn } from '@/lib/utils'
@@ -162,11 +164,24 @@ export default function Layout() {
       ],
     },
     {
-      type: 'single',
-      to: '/usuarios',
-      label: 'Usuários',
-      icon: UserCog,
-      roles: ['admin'],
+      type: 'group',
+      id: 'retaguarda',
+      label: 'Retaguarda',
+      icon: ShieldAlert,
+      items: [
+        {
+          to: '/usuarios',
+          label: 'Usuários',
+          icon: UserCog,
+          roles: ['admin'],
+        },
+        {
+          to: '/motivos-exclusao',
+          label: 'Motivos de Exclusão',
+          icon: UserX,
+          roles: ['admin'],
+        },
+      ],
     },
   ]
 
@@ -208,6 +223,7 @@ export default function Layout() {
     if (path.startsWith('/beneficios')) return 'Benefícios da Associação'
     if (path.startsWith('/servicos')) return 'Agenda de Serviços & Profissionais'
     if (path.startsWith('/usuarios')) return 'Administração de Usuários'
+    if (path.startsWith('/motivos-exclusao')) return 'Motivos de Exclusão'
     return 'Gestão de Associação'
   }
 
@@ -296,34 +312,63 @@ export default function Layout() {
               )
               // Se o usuário alternou o grupo, respeita seu clique; por padrão fica expandido ou ativo
               const isOpen = openGroups[entry.id] ?? true
+              const isRetaguarda = entry.id === 'retaguarda'
 
               return (
-                <div key={entry.id} className="space-y-1">
+                <div
+                  key={entry.id}
+                  className={cn(
+                    'space-y-1',
+                    isRetaguarda && 'pt-2 mt-2 border-t border-teal-900/50',
+                  )}
+                >
+                  {isRetaguarda && (
+                    <div className="px-3 pb-1 flex items-center justify-between">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400/90 flex items-center gap-1.5">
+                        <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-400" />
+                        Área Administrativa
+                      </span>
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => toggleGroup(entry.id, isOpen)}
                     className={cn(
                       'group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-150 text-left cursor-pointer',
-                      hasActiveChild
-                        ? 'text-white bg-teal-950/30'
-                        : 'text-slate-300 hover:bg-teal-950/40 hover:text-white',
+                      isRetaguarda
+                        ? hasActiveChild
+                          ? 'text-white bg-teal-950/50 border border-teal-700/40'
+                          : 'text-amber-200/90 hover:bg-teal-950/40 hover:text-white'
+                        : hasActiveChild
+                          ? 'text-white bg-teal-950/30'
+                          : 'text-slate-300 hover:bg-teal-950/40 hover:text-white',
                     )}
                     aria-expanded={isOpen}
                   >
                     <GroupIcon
                       className={cn(
                         'h-5 w-5 shrink-0 transition-transform group-hover:scale-105',
-                        hasActiveChild
-                          ? 'text-[#2E9E6B]'
-                          : 'text-slate-400 group-hover:text-slate-200',
+                        isRetaguarda
+                          ? hasActiveChild
+                            ? 'text-amber-400'
+                            : 'text-amber-400/80 group-hover:text-amber-300'
+                          : hasActiveChild
+                            ? 'text-[#2E9E6B]'
+                            : 'text-slate-400 group-hover:text-slate-200',
                       )}
                     />
-                    <span className="flex-1 font-semibold tracking-wide text-xs uppercase text-teal-200/90">
+                    <span
+                      className={cn(
+                        'flex-1 font-semibold tracking-wide text-xs uppercase',
+                        isRetaguarda ? 'text-amber-200 font-bold' : 'text-teal-200/90',
+                      )}
+                    >
                       {entry.label}
                     </span>
                     <ChevronDown
                       className={cn(
-                        'h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200',
+                        'h-4 w-4 shrink-0 transition-transform duration-200',
+                        isRetaguarda ? 'text-amber-300/70' : 'text-slate-400',
                         isOpen && 'rotate-180 text-teal-200',
                       )}
                     />

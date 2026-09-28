@@ -19,6 +19,7 @@ import PaymentsPage from '@/pages/PaymentsPage'
 import BenefitsPage from '@/pages/BenefitsPage'
 import ServicesPage from '@/pages/ServicesPage'
 import UsersPage from '@/pages/UsersPage'
+import ExclusionReasonsPage from '@/pages/ExclusionReasonsPage'
 import AdhesionsPage from '@/pages/AdhesionsPage'
 import PublicAdhesionPage from '@/pages/PublicAdhesionPage'
 import PublicCheckoutPage from '@/pages/PublicCheckoutPage'
@@ -117,12 +118,20 @@ const App = () => (
             {/* 5. Serviços & Agenda Semanal */}
             <Route path="/servicos" element={<ServicesPage />} />
 
-            {/* 6. Usuários (Somente Admin) */}
+            {/* 6. Retaguarda (Somente Admin): Usuários e Motivos de Exclusão */}
             <Route
               path="/usuarios"
               element={
                 <ProtectedRoute allowedPerfis={['admin']}>
                   <UsersPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/motivos-exclusao"
+              element={
+                <ProtectedRoute allowedPerfis={['admin']}>
+                  <ExclusionReasonsPage />
                 </ProtectedRoute>
               }
             />
