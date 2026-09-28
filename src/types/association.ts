@@ -1,7 +1,7 @@
 export type VinculoType = 'associado' | 'funcionario' | 'diretoria'
 export type PerfilType = 'atendente' | 'analista' | 'admin'
 export type PaymentStatus = 'pago' | 'pendente' | 'atrasado'
-export type PaymentMethod = 'holerite' | 'boleto' | 'debito'
+export type PaymentMethod = 'holerite' | 'boleto' | 'debito' | 'cartao'
 export type ServiceType = 'advogado' | 'pilates' | 'massagista' | 'outros'
 export type AppointmentStatus = 'agendado' | 'realizado' | 'cancelado'
 export type BenefitStatus = 'ativo' | 'inativo'
@@ -71,6 +71,10 @@ export interface Payment {
   observacao?: string
   asaas_payment_id?: string
   asaas_customer_id?: string
+  stripe_session_id?: string
+  stripe_payment_intent_id?: string
+  stripe_customer_id?: string
+  origem?: string
   created: string
   updated: string
   expand?: {

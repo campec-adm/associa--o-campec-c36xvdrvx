@@ -28,19 +28,67 @@ export interface CheckoutConsultarResponse {
     status: 'pendente' | 'atrasado' | 'pago'
     forma_cobranca: string
     asaas_payment_id?: string
+    stripe_session_id?: string
+    origem?: string
   }>
   defaultMonthlyValue?: number
 }
 
 export interface CheckoutCreateInput {
   cpf: string
-  forma: 'PIX' | 'BOLETO'
+  forma: 'PIX' | 'BOLETO' | 'CARD'
   nome?: string
   email?: string
   telefone?: string
   valor?: number
   mes_referencia?: string
   paymentId?: string
+}
+
+export interface StripeCheckoutCreateInput {
+  cpf: string
+  nome?: string
+  email?: string
+  telefone?: string
+  valor?: number
+  mes_referencia?: string
+  paymentId?: string
+  origin?: string
+}
+
+export interface StripeCheckoutCreateResponse {
+  success: boolean
+  error?: string
+  sessionId: string
+  url: string
+  localPaymentId: string
+  member: {
+    id: string
+    nome: string
+    cpf: string
+    email?: string
+  }
+  valor: number
+  description: string
+  mesReferencia?: string
+}
+
+export interface StripeSessionCheckResponse {
+  success: boolean
+  payment?: {
+    id: string
+    status: 'pago' | 'pendente' | 'atrasado'
+    valor: number
+    mes_referencia: string
+    data_pagamento?: string
+    origem?: string
+    forma_cobranca: string
+  } | null
+  stripeSession?: {
+    id: string
+    status: string
+    paymentStatus: string
+  }
 }
 
 export interface CheckoutCreateResponse {
@@ -98,6 +146,43 @@ export async function criarCheckoutAsaas(
       valor: data.valor,
       mes_referencia: data.mes_referencia,
       paymentId: data.paymentId,
+    },
+  })
+}
+
+/**
+ * Cria uma Checkout Session na API Stripe para pagamento via Cartão de Crédito
+ */
+export async function criarCheckoutStripe(
+  data: StripeCheckoutCreateInput,
+): Promise<StripeCheckoutCreateResponse> {
+  return await pb.send<StripeCheckoutCreateResponse>('/backend/v1/checkout/stripe', {
+    method: 'POST',
+    body: {
+      cpf: data.cpf.replace(/\D/g, '').trim(),
+      nome: data.nome,
+      email: data.email,
+      telefone: data.telefone,
+      valor: data.valor,
+      mes_referencia: data.mes_referencia,
+      paymentId: data.paymentId,
+      origin: data.origin || window.location.origin,
+    },
+  })
+}
+
+/**
+ * Consulta status de retorno de uma sessão Stripe
+ */
+export async function consultarSessaoStripe(
+  sessionId?: string,
+  paymentId?: string,
+): Promise<StripeSessionCheckResponse> {
+  return await pb.send<StripeSessionCheckResponse>('/backend/v1/checkout/stripe/session', {
+    method: 'GET',
+    query: {
+      session_id: sessionId || '',
+      payment_id: paymentId || '',
     },
   })
 }

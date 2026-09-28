@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -15,6 +15,7 @@ import {
   Search,
   Loader2,
   AlertTriangle,
+  AlertCircle,
   CheckCircle2,
   ShieldCheck,
   Calendar,
@@ -27,13 +28,18 @@ import {
   Sparkles,
   Phone,
   Mail,
+  Zap,
 } from 'lucide-react'
 import { formatCpf, normalizeCpf, isValidCpf } from '@/lib/cpf'
 import {
   consultarAssociadoCheckout,
   criarCheckoutAsaas,
+  criarCheckoutStripe,
+  consultarSessaoStripe,
   CheckoutConsultarResponse,
   CheckoutCreateResponse,
+  StripeCheckoutCreateResponse,
+  StripeSessionCheckResponse,
 } from '@/services/checkout'
 
 export default function PublicCheckoutPage() {
@@ -50,7 +56,7 @@ export default function PublicCheckoutPage() {
   const [selectedPaymentId, setSelectedPaymentId] = useState<string>('auto')
 
   // Step 2: Dados e Forma de Pagamento
-  const [billingType, setBillingType] = useState<'PIX' | 'BOLETO'>('PIX')
+  const [billingType, setBillingType] = useState<'PIX' | 'BOLETO' | 'CARD'>('PIX')
   const [payerNome, setPayerNome] = useState('')
   const [payerEmail, setPayerEmail] = useState('')
   const [payerTelefone, setPayerTelefone] = useState('')
@@ -62,10 +68,44 @@ export default function PublicCheckoutPage() {
   const [copiedCode, setCopiedCode] = useState(false)
   const [copiedLinha, setCopiedLinha] = useState(false)
 
-  // Preencher CPF se passado por URL (?cpf=...)
+  // Estado do retorno Stripe (?stripe_status=success|cancel)
+  const [stripeReturnState, setStripeReturnState] = useState<StripeSessionCheckResponse | null>(
+    null,
+  )
+  const [stripeReturnCpf, setStripeReturnCpf] = useState<string>('')
+  const [stripeCancel, setStripeCancel] = useState(false)
+
+  // Preencher CPF se passado por URL (?cpf=...) e tratar retorno do Stripe
   useEffect(() => {
     const urlCpf = searchParams.get('cpf')
-    if (urlCpf) {
+    const stripeStatusParam = searchParams.get('stripe_status')
+    const sessionIdParam = searchParams.get('session_id')
+    const paymentIdParam = searchParams.get('payment_id')
+
+    if (stripeStatusParam) {
+      const clean = urlCpf ? normalizeCpf(urlCpf) : ''
+
+      if (stripeStatusParam === 'cancel') {
+        setStripeCancel(true)
+        if (clean && clean.length === 11) {
+          setCpfInput(formatCpf(clean))
+          setStripeReturnCpf(clean)
+        }
+      } else {
+        setStripeCancel(false)
+        consultarSessaoStripe(sessionIdParam || '', paymentIdParam || '')
+          .then((res) => {
+            setStripeReturnState(res)
+            if (clean && clean.length === 11) {
+              setCpfInput(formatCpf(clean))
+              setStripeReturnCpf(clean)
+            }
+          })
+          .catch((err) => {
+            console.error('Erro ao consultar retorno Stripe:', err)
+          })
+      }
+    } else if (urlCpf) {
       const clean = normalizeCpf(urlCpf)
       if (clean && clean.length === 11) {
         setCpfInput(formatCpf(clean))
@@ -164,6 +204,30 @@ export default function PublicCheckoutPage() {
     setPaymentError(null)
 
     try {
+      if (billingType === 'CARD') {
+        // Fluxo Stripe: criar Checkout Session e redirecionar usuário para url de pagamento seguro
+        const stripePayload: any = {
+          cpf: consultData.member.cpf,
+          nome: payerNome || consultData.member.nome,
+          email: payerEmail || consultData.member.email,
+          telefone: payerTelefone || consultData.member.telefone,
+          valor: amountToPay,
+          origin: window.location.origin,
+        }
+
+        if (selectedPaymentId && selectedPaymentId !== 'auto') {
+          stripePayload.paymentId = selectedPaymentId
+        }
+
+        const res = await criarCheckoutStripe(stripePayload)
+        if (res.success && res.url) {
+          window.location.href = res.url
+          return
+        }
+        setPaymentError(res.error || 'Não foi possível iniciar o pagamento com o Stripe.')
+        return
+      }
+
       const payload: any = {
         cpf: consultData.member.cpf,
         forma: billingType,
@@ -181,7 +245,7 @@ export default function PublicCheckoutPage() {
       setCreatedPayment(res)
       setStep(3)
     } catch (err: any) {
-      console.error('Erro ao gerar cobrança Asaas:', err)
+      console.error('Erro ao gerar cobrança:', err)
       setPaymentError(
         err?.message ||
           'Falha ao gerar o código de pagamento com a operadora. Tente novamente em instantes.',
@@ -261,14 +325,14 @@ export default function PublicCheckoutPage() {
         <div className="mb-6 text-center">
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 mb-2">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-            Checkout Seguro &bull; Baixa Automática Instantânea via Asaas
+            Checkout Seguro &bull; Baixa Automática Instantânea
           </span>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0F3A4D] tracking-tight">
             Pagamento de Mensalidade
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto mt-1">
-            Consulte sua mensalidade pelo CPF e pague com rapidez e total segurança via Pix ou
-            Boleto Bancário.
+            Consulte sua mensalidade pelo CPF e pague com rapidez e total segurança via Pix, Boleto
+            Bancário ou Cartão de Crédito (Stripe).
           </p>
         </div>
 
@@ -345,6 +409,83 @@ export default function PublicCheckoutPage() {
               </CardHeader>
               <CardContent className="pt-4">
                 <form onSubmit={handleConsultSubmit} className="space-y-4">
+                  {/* Mensagem de retorno do Stripe: cancelamento */}
+                  {stripeCancel && (
+                    <div className="rounded-lg bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-800 flex items-start gap-2.5">
+                      <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+                      <div>
+                        <p className="font-semibold">Pagamento via Stripe cancelado</p>
+                        <p>
+                          O checkout do cartão de crédito foi interrompido antes da conclusão.
+                          Nenhuma cobrança foi processada. Você pode tentar novamente abaixo.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Mensagem de retorno do Stripe: sucesso / status da mensalidade */}
+                  {stripeReturnState && !stripeCancel && (
+                    <div
+                      className={`rounded-lg border p-3.5 text-xs flex items-start gap-2.5 ${
+                        stripeReturnState.payment?.status === 'pago'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                          : 'bg-amber-50 border-amber-200 text-amber-900'
+                      }`}
+                    >
+                      {stripeReturnState.payment?.status === 'pago' ? (
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
+                      ) : (
+                        <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+                      )}
+                      <div>
+                        {stripeReturnState.payment?.status === 'pago' ? (
+                          <>
+                            <p className="font-bold text-sm text-emerald-900">
+                              Pagamento confirmado com sucesso via Stripe!
+                            </p>
+                            <p className="mt-0.5">
+                              A mensalidade{' '}
+                              {stripeReturnState.payment?.mes_referencia
+                                ? new Date(
+                                    stripeReturnState.payment.mes_referencia,
+                                  ).toLocaleDateString('pt-BR', {
+                                    month: 'long',
+                                    year: 'numeric',
+                                    timeZone: 'UTC',
+                                  })
+                                : ''}{' '}
+                              no valor de{' '}
+                              <strong>
+                                R$ {(stripeReturnState.payment?.valor || 0).toFixed(2)}
+                              </strong>{' '}
+                              foi baixada automaticamente e consta como <strong>PAGA</strong> no
+                              sistema.
+                            </p>
+                            {stripeReturnState.payment?.data_pagamento && (
+                              <p className="mt-1 text-[11px] text-emerald-700">
+                                Data do pagamento:{' '}
+                                {new Date(stripeReturnState.payment.data_pagamento).toLocaleString(
+                                  'pt-BR',
+                                )}
+                              </p>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <p className="font-semibold text-amber-900">
+                              Retorno do Stripe recebido, aguardando confirmação
+                            </p>
+                            <p className="mt-0.5">
+                              Sua sessão de pagamento foi encontrada (status:{' '}
+                              {stripeReturnState.stripeSession?.paymentStatus || 'processando'}),
+                              mas a baixa ainda não foi confirmada. A confirmação ocorre
+                              automaticamente em instantes via webhook do Stripe.
+                            </p>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )}
                   <div className="space-y-2">
                     <Label htmlFor="cpfInput" className="text-xs font-semibold text-slate-700">
                       CPF do Associado Titular <span className="text-red-500">*</span>
@@ -560,8 +701,8 @@ export default function PublicCheckoutPage() {
                 </div>
               </CardHeader>
               <CardContent className="pt-5 space-y-6">
-                {/* Seleção do Método: Pix ou Boleto */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Seleção do Método: Pix, Boleto ou Cartão de Crédito Stripe */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   {/* Opção PIX */}
                   <div
                     onClick={() => setBillingType('PIX')}
@@ -642,6 +783,48 @@ export default function PublicCheckoutPage() {
                       Gera linha digitável para pagamento no app ou arquivo para impressão física.
                     </p>
                   </div>
+
+                  {/* Opção CARTÃO DE CRÉDITO (STRIPE) */}
+                  <div
+                    onClick={() => setBillingType('CARD')}
+                    className={`p-4 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between ${
+                      billingType === 'CARD'
+                        ? 'border-purple-600 bg-purple-50/40 shadow-sm'
+                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between">
+                      <div className="flex items-center gap-2.5">
+                        <div
+                          className={`p-2.5 rounded-lg ${
+                            billingType === 'CARD'
+                              ? 'bg-purple-600 text-white'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          <CreditCard className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <div className="font-bold text-sm text-slate-800">Cartão de Crédito</div>
+                          <span className="text-[11px] font-semibold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full inline-flex items-center gap-1 mt-0.5">
+                            <Zap className="h-3 w-3" />
+                            Via Stripe &bull; Confirmação imediata
+                          </span>
+                        </div>
+                      </div>
+                      <input
+                        type="radio"
+                        name="billingType"
+                        checked={billingType === 'CARD'}
+                        onChange={() => setBillingType('CARD')}
+                        className="h-4 w-4 text-purple-600 focus:ring-purple-600"
+                      />
+                    </div>
+                    <p className="text-xs text-slate-500 mt-3">
+                      Pagamento seguro com crédito em um clique, na página protegida do Stripe
+                      Checkout.
+                    </p>
+                  </div>
                 </div>
 
                 {/* Conferência dos dados de contato para notificação */}
@@ -718,17 +901,23 @@ export default function PublicCheckoutPage() {
                     {isCreatingPayment ? (
                       <>
                         <Loader2 className="h-4 w-4 animate-spin" />
-                        Gerando {billingType === 'PIX' ? 'Pix' : 'Boleto'}...
+                        {billingType === 'CARD' ? 'Conectando ao Stripe...' : 'Gerando cobrança...'}
                       </>
                     ) : (
                       <>
-                        {billingType === 'PIX' ? (
+                        {billingType === 'CARD' ? (
+                          <CreditCard className="h-4 w-4" />
+                        ) : billingType === 'PIX' ? (
                           <QrCode className="h-4 w-4" />
                         ) : (
                           <FileText className="h-4 w-4" />
                         )}
-                        GERAR {billingType === 'PIX' ? 'CÓDIGO PIX' : 'BOLETO BANCÁRIO'} (R${' '}
-                        {amountToPay.toFixed(2)})
+                        {billingType === 'CARD'
+                          ? 'PAGAR COM CARTÃO (STRIPE)'
+                          : billingType === 'PIX'
+                            ? 'GERAR CÓDIGO PIX'
+                            : 'GERAR BOLETO BANCÁRIO'}{' '}
+                        (R$ {amountToPay.toFixed(2)})
                       </>
                     )}
                   </Button>
@@ -977,7 +1166,9 @@ export default function PublicCheckoutPage() {
             SACCAMPEC - Associação Beneficente dos Policiais Militares
           </span>
         </div>
-        <p>Sistema Integrado de Gestão &bull; Portal de Pagamentos Online &bull; Asaas</p>
+        <p>
+          Sistema Integrado de Gestão &bull; Portal de Pagamentos Online &bull; Asaas &bull; Stripe
+        </p>
       </footer>
     </div>
   )

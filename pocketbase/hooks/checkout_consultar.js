@@ -61,6 +61,8 @@ routerAdd('GET', '/backend/v1/checkout/consultar', (e) => {
           status: item.getString('status'),
           forma_cobranca: item.getString('forma_cobranca'),
           asaas_payment_id: item.getString('asaas_payment_id'),
+          stripe_session_id: item.getString('stripe_session_id'),
+          origem: item.getString('origem'),
         })
       }
     }

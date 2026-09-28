@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-28T13:33:40.338Z",
+  "generatedAt": "2026-09-28T14:27:35.890Z",
   "collections": [
     {
       "name": "users",
@@ -537,7 +537,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["holerite", "boleto", "debito"]
+          "selectValues": ["holerite", "boleto", "debito", "cartao"]
         },
         {
           "name": "data_pagamento",
@@ -576,13 +576,39 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "stripe_session_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "stripe_payment_intent_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "stripe_customer_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "origem",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
         "CREATE INDEX idx_payments_member ON payments (member)",
         "CREATE INDEX idx_payments_status ON payments (status)",
         "CREATE INDEX idx_payments_mes_referencia ON payments (mes_referencia)",
-        "CREATE INDEX `idx_payments_asaas_payment_id` ON `payments` (asaas_payment_id)"
+        "CREATE INDEX `idx_payments_asaas_payment_id` ON `payments` (asaas_payment_id)",
+        "CREATE INDEX `idx_payments_stripe_session_id` ON `payments` (stripe_session_id)",
+        "CREATE INDEX `idx_payments_stripe_payment_intent_id` ON `payments` (stripe_payment_intent_id)"
       ]
     },
     {

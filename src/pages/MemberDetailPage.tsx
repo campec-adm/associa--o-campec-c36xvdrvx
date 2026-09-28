@@ -891,12 +891,26 @@ export default function MemberDetailPage() {
                             : '-'}
                         </td>
                         <td className="p-2.5 text-slate-500">
-                          {p.asaas_payment_id ? (
-                            <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-blue-50 text-blue-700 border border-blue-200">
-                              Asaas ({p.asaas_payment_id})
+                          {p.origem === 'stripe' ||
+                          p.stripe_session_id ||
+                          p.stripe_payment_intent_id ? (
+                            <span
+                              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-purple-50 text-purple-700 border border-purple-200"
+                              title={p.observacao || 'Stripe Checkout'}
+                            >
+                              Stripe
+                            </span>
+                          ) : p.origem === 'asaas' || p.asaas_payment_id ? (
+                            <span
+                              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-blue-50 text-blue-700 border border-blue-200"
+                              title={p.observacao || 'Asaas'}
+                            >
+                              Asaas ({p.asaas_payment_id || 'Online'})
                             </span>
                           ) : (
-                            p.observacao || '-'
+                            <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                              Manual-Lote
+                            </span>
                           )}
                         </td>
                         <td className="p-2.5 text-right">

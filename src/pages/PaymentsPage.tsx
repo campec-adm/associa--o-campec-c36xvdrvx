@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Printer,
   Sparkles,
+  Zap,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -67,7 +68,7 @@ export default function PaymentsPage() {
   const [generateModalOpen, setGenerateModalOpen] = useState(false)
   const [paymentModalOpen, setPaymentModalOpen] = useState(false)
   const [viewDocModalOpen, setViewDocModalOpen] = useState(false)
-  const [docType, setDocType] = useState<'holerite' | 'boleto' | 'debito'>('holerite')
+  const [docType, setDocType] = useState<'holerite' | 'boleto' | 'debito' | 'cartao'>('holerite')
   const [selectedPaymentForDoc, setSelectedPaymentForDoc] = useState<Payment | null>(null)
 
   // Estado Formulário Geração em Lote
@@ -155,10 +156,39 @@ export default function PaymentsPage() {
     }
   }
 
-  const handleOpenDoc = (payment: Payment, type: 'holerite' | 'boleto' | 'debito') => {
+  const handleOpenDoc = (payment: Payment, type: 'holerite' | 'boleto' | 'debito' | 'cartao') => {
     setSelectedPaymentForDoc(payment)
     setDocType(type)
     setViewDocModalOpen(true)
+  }
+
+  const getOrigemBadge = (p: Payment) => {
+    const orig = (p.origem || '').toLowerCase().trim()
+    if (orig === 'stripe' || p.stripe_session_id || p.stripe_payment_intent_id) {
+      return (
+        <span
+          className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold bg-purple-50 text-purple-700 border border-purple-200"
+          title={p.observacao || 'Stripe Checkout (Cartão de Crédito)'}
+        >
+          <Zap className="h-2.5 w-2.5 text-purple-600" /> Stripe
+        </span>
+      )
+    }
+    if (orig === 'asaas' || p.asaas_payment_id) {
+      return (
+        <span
+          className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200"
+          title={p.observacao || 'Baixa automática Asaas (Pix / Boleto)'}
+        >
+          Asaas
+        </span>
+      )
+    }
+    return (
+      <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
+        Manual-Lote
+      </span>
+    )
   }
 
   const getStatusBadge = (st: PaymentStatus) => {
@@ -367,7 +397,9 @@ export default function PaymentsPage() {
                           ? 'Holerite'
                           : p.forma_cobranca === 'boleto'
                             ? 'Boleto'
-                            : 'Débito em Conta'}
+                            : p.forma_cobranca === 'cartao'
+                              ? 'Cartão (Stripe)'
+                              : 'Débito em Conta'}
                       </td>
                       <td className="px-3 py-3 font-mono text-slate-700">
                         R$ {p.valor.toFixed(2)}
@@ -384,18 +416,7 @@ export default function PaymentsPage() {
                           ? new Date(p.data_pagamento).toLocaleDateString('pt-BR')
                           : '-'}
                       </td>
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        {p.asaas_payment_id ? (
-                          <span
-                            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200"
-                            title={p.observacao || 'Baixa automática Asaas'}
-                          >
-                            Asaas
-                          </span>
-                        ) : (
-                          <span className="text-[11px] text-slate-400">Manual / Lote</span>
-                        )}
-                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap">{getOrigemBadge(p)}</td>
                       <td
                         className="px-3 py-3 text-right whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
@@ -446,6 +467,18 @@ export default function PaymentsPage() {
                               title="Visualizar Débito em Conta"
                             >
                               <FileText className="h-3.5 w-3.5 mr-1 text-blue-600" /> Débito
+                            </Button>
+                          )}
+
+                          {p.forma_cobranca === 'cartao' && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleOpenDoc(p, 'cartao')}
+                              className="h-7 text-[11px] text-purple-800 hover:bg-purple-50"
+                              title="Visualizar Comprovante Stripe"
+                            >
+                              <CreditCard className="h-3.5 w-3.5 mr-1 text-purple-600" /> Cartão
                             </Button>
                           )}
                         </div>
@@ -585,6 +618,7 @@ export default function PaymentsPage() {
               {docType === 'holerite' && 'Layout de Desconto em Holerite'}
               {docType === 'boleto' && 'Visualização do Boleto de Mensalidade'}
               {docType === 'debito' && 'Layout de Arquivo de Remessa / Débito em Conta'}
+              {docType === 'cartao' && 'Comprovante / Dados da Cobrança em Cartão (Stripe)'}
             </DialogTitle>
           </DialogHeader>
 
@@ -665,6 +699,22 @@ export default function PaymentsPage() {
                     CONTA CORRENTE: {selectedPaymentForDoc.expand?.member?.conta || '12398'}
                   </div>
                   <div>REGISTRO DE REMESSA FEBRABAN: GERADO</div>
+                </div>
+              )}
+
+              {docType === 'cartao' && (
+                <div className="rounded border bg-purple-50/60 p-3 font-mono text-[11px] text-purple-950 space-y-1">
+                  <div>OPERADORA: STRIPE CHECKOUT (CARTÃO DE CRÉDITO)</div>
+                  <div>
+                    SESSÃO STRIPE: {selectedPaymentForDoc.stripe_session_id || 'Checkout Online'}
+                  </div>
+                  {selectedPaymentForDoc.stripe_payment_intent_id && (
+                    <div>PAYMENT INTENT: {selectedPaymentForDoc.stripe_payment_intent_id}</div>
+                  )}
+                  <div>
+                    OBSERVAÇÃO:{' '}
+                    {selectedPaymentForDoc.observacao || 'Baixa automática Stripe Checkout'}
+                  </div>
                 </div>
               )}
             </div>
