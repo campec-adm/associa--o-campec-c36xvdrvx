@@ -158,7 +158,7 @@
     display: none !important;
   }
 
-  /* ISOLAMENTO TOTAL QUANDO MODAL DE IMPRESSÃO ESTÁ ATIVO */
+  /* ISOLAMENTO TOTAL QUANDO MODAL DE IMPRESSÃO ESTÁ ATIVO (Compatibilidade de fallback) */
   body.print-modal-active #root {
     display: none !important;
   }
@@ -167,7 +167,6 @@
     display: none !important;
   }
 
-  /* O Dialog Content de impressão toma controle absoluto da página impressa */
   body.print-modal-active [data-radix-dialog-content].print-dialog-root {
     position: static !important;
     transform: none !important;
@@ -185,7 +184,6 @@
     display: block !important;
   }
 
-  /* Oculta botão 'X' fechar do modal Radix */
   body.print-modal-active [data-radix-dialog-content].print-dialog-root > button,
   body.print-modal-active [data-radix-dialog-content].print-dialog-root button {
     display: none !important;
