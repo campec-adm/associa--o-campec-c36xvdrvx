@@ -58,11 +58,14 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
   }
 
   // Tokens configurados no ambiente (tolerante a espaços em branco)
+  // Suporta ASAAS_SECRET_KEY (segredo principal atual), além de fallbacks ASAAS_WEBHOOK_TOKEN, ASAAS_API_KEY e ASAAS
+  const secretKey = String($os.getenv('ASAAS_SECRET_KEY') || '').trim()
   const webhookToken = String($os.getenv('ASAAS_WEBHOOK_TOKEN') || '').trim()
   const apiKey = String($os.getenv('ASAAS_API_KEY') || '').trim()
   const envAsaas = String($os.getenv('ASAAS') || '').trim()
 
   const isValidAuth =
+    (secretKey !== '' && receivedToken === secretKey) ||
     (webhookToken !== '' && receivedToken === webhookToken) ||
     (apiKey !== '' && receivedToken === apiKey) ||
     (envAsaas !== '' && receivedToken === envAsaas)
@@ -71,9 +74,9 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
     let refusalReason = ''
     if (!receivedToken) {
       refusalReason = 'header ausente ou vazio (headers recebidos: ' + headerKeys.join(', ') + ')'
-    } else if (!webhookToken && !apiKey && !envAsaas) {
+    } else if (!secretKey && !webhookToken && !apiKey && !envAsaas) {
       refusalReason =
-        'nenhum token configurado no ambiente (ASAAS_WEBHOOK_TOKEN, ASAAS_API_KEY e ASAAS ausentes)'
+        'nenhum token configurado no ambiente (ASAAS_SECRET_KEY, ASAAS_WEBHOOK_TOKEN, ASAAS_API_KEY e ASAAS ausentes)'
     } else {
       refusalReason =
         'token nao correspondente (via header "' +
@@ -99,14 +102,13 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
     return e.json(200, { received: true, ignored: true, reason: 'missing event or payment.id' })
   }
 
-  // 3. Determinar o ambiente e URL base da API Asaas para eventuais consultas de enriquecimento
+  // 3. Determinar o token de acesso à API e a URL base da API Asaas para eventuais consultas de enriquecimento
+  // Chave de acesso à API Asaas: prioriza ASAAS_SECRET_KEY com fallback em ASAAS_API_KEY
+  const apiAccessToken = secretKey || apiKey
   const rawBaseUrl = $os.getenv('ASAAS_BASE_URL') || ''
-  const asaasEnv = ($os.getenv('ASAAS_ENV') || 'production').toLowerCase()
   let asaasBaseUrl = 'https://api.asaas.com'
   if (rawBaseUrl) {
     asaasBaseUrl = rawBaseUrl.replace(/\/+$/, '')
-  } else if (asaasEnv === 'sandbox' || (apiKey && apiKey.startsWith('$aact_'))) {
-    asaasBaseUrl = 'https://api-sandbox.asaas.com'
   }
 
   try {
@@ -177,7 +179,7 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
 
     // 4.c: Busca por cliente (CPF) + mês de referência
     // Se ainda não achou e temos o customerId do Asaas e uma chave de API configurada
-    if (!matchedPayment && asaasCustomerId && apiKey) {
+    if (!matchedPayment && asaasCustomerId && apiAccessToken) {
       let customerCpf = ''
       try {
         const customerRes = $http.send({
@@ -185,7 +187,7 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
           method: 'GET',
           headers: {
             'Content-Type': 'application/json',
-            access_token: apiKey,
+            access_token: apiAccessToken,
             'User-Agent': 'SACCAMPEC-App/1.0',
           },
           timeout: 10,

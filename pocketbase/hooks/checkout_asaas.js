@@ -261,9 +261,15 @@ routerAdd('POST', '/backend/v1/checkout/asaas', (e) => {
   const paymentDescription = mesDesc ? 'Mensalidade SACCAMPEC ' + mesDesc : 'Mensalidade SACCAMPEC'
 
   // 5. Configurar chamadas para a API do Asaas
-  const apiKey = $os.getenv('ASAAS_API_KEY') || ''
-  if (!apiKey) {
-    console.error('[Checkout Asaas] ASAAS_API_KEY não configurada no servidor.')
+  // Prioriza ASAAS_SECRET_KEY com fallback em ASAAS_API_KEY
+  const secretKey = String($os.getenv('ASAAS_SECRET_KEY') || '').trim()
+  const apiKey = String($os.getenv('ASAAS_API_KEY') || '').trim()
+  const apiAccessToken = secretKey || apiKey
+
+  if (!apiAccessToken) {
+    console.error(
+      '[Checkout Asaas] Chave de API não configurada no servidor (ASAAS_SECRET_KEY / ASAAS_API_KEY ausente).',
+    )
     return e.json(500, {
       success: false,
       error:
@@ -271,18 +277,16 @@ routerAdd('POST', '/backend/v1/checkout/asaas', (e) => {
     })
   }
 
-  const rawBaseUrl = $os.getenv('ASAAS_BASE_URL') || ''
-  const asaasEnv = ($os.getenv('ASAAS_ENV') || 'production').toLowerCase()
+  // URL base configurável por variável ASAAS_BASE_URL com fallback para https://api.asaas.com
+  const rawBaseUrl = String($os.getenv('ASAAS_BASE_URL') || '').trim()
   let asaasBaseUrl = 'https://api.asaas.com'
   if (rawBaseUrl) {
     asaasBaseUrl = rawBaseUrl.replace(/\/+$/, '')
-  } else if (asaasEnv === 'sandbox' || apiKey.startsWith('$aact_')) {
-    asaasBaseUrl = 'https://api-sandbox.asaas.com'
   }
 
   const asaasHeaders = {
     'Content-Type': 'application/json',
-    access_token: apiKey,
+    access_token: apiAccessToken,
     'User-Agent': 'SACCAMPEC-Checkout/1.0',
   }
 
