@@ -376,7 +376,7 @@ export function downloadDocumentFailuresCsv(failures: DocumentImportItemFailure[
 
 export function downloadFailuresCsv(
   failures: ImportItemFailure[],
-  type: 'members' | 'dependents',
+  type: 'members' | 'dependents' | 'exclusion_reasons' | 'member_exclusions' | string,
   originalHeaders?: string[],
 ): void {
   if (failures.length === 0) return

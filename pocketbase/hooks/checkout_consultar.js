@@ -73,8 +73,15 @@ routerAdd('GET', '/backend/v1/checkout/consultar', (e) => {
   // Se não houver mensalidades abertas, calcular estimativa da mensalidade do mês atual
   const valorPadrao = memberRecord.getFloat('valormensal') || 105
 
+  const motivoExclusao = memberRecord.getString('motivo_exclusao') || ''
+  const dataExclusao = memberRecord.getString('data_exclusao') || ''
+  const isExcluido = motivoExclusao !== '' || dataExclusao !== ''
+
   return e.json(200, {
     success: true,
+    excluido: isExcluido,
+    motivo_exclusao: motivoExclusao,
+    data_exclusao: dataExclusao,
     member: {
       id: memberRecord.id,
       nome: memberRecord.getString('nome'),
@@ -90,6 +97,8 @@ routerAdd('GET', '/backend/v1/checkout/consultar', (e) => {
       cep: memberRecord.getString('cep'),
       valormensal: valorPadrao,
       vinculo: memberRecord.getString('vinculo') || 'associado',
+      motivo_exclusao: motivoExclusao,
+      data_exclusao: dataExclusao,
     },
     openPayments: openPayments,
     defaultMonthlyValue: valorPadrao,

@@ -3,6 +3,9 @@ import pb from '@/lib/pocketbase/client'
 export interface CheckoutConsultarResponse {
   success: boolean
   error?: string
+  excluido?: boolean
+  motivo_exclusao?: string
+  data_exclusao?: string
   member?: {
     id: string
     nome: string
@@ -18,6 +21,8 @@ export interface CheckoutConsultarResponse {
     cep?: string
     valormensal?: number
     vinculo?: string
+    motivo_exclusao?: string
+    data_exclusao?: string
   }
   openPayments?: Array<{
     id: string

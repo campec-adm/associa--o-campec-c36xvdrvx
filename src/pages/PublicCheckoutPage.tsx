@@ -181,6 +181,12 @@ export default function PublicCheckoutPage() {
 
   // Avançar para o passo 2
   const handleGoToStep2 = () => {
+    const isExcluido =
+      consultData?.excluido ||
+      Boolean(consultData?.motivo_exclusao || consultData?.data_exclusao) ||
+      Boolean(consultData?.member?.motivo_exclusao || consultData?.member?.data_exclusao)
+    if (isExcluido) return
+
     setPaymentError(null)
     setStep(2)
   }
@@ -198,6 +204,15 @@ export default function PublicCheckoutPage() {
 
   // Gerar cobrança (Passo 2 -> Passo 3)
   const handleCreatePayment = async () => {
+    const isExcluido =
+      consultData?.excluido ||
+      Boolean(consultData?.motivo_exclusao || consultData?.data_exclusao) ||
+      Boolean(consultData?.member?.motivo_exclusao || consultData?.member?.data_exclusao)
+    if (isExcluido) {
+      setPaymentError('Associado excluído. Emissão de cobrança bloqueada.')
+      return
+    }
+
     if (!consultData?.member?.cpf) return
 
     setIsCreatingPayment(true)
@@ -534,136 +549,226 @@ export default function PublicCheckoutPage() {
             </Card>
 
             {/* Resultado da Consulta: Dados do Associado e Mensalidades */}
-            {consultData?.member && (
-              <Card className="border-teal-200 shadow-md bg-white animate-in fade-in-50 duration-300">
-                <CardHeader className="bg-gradient-to-r from-teal-50/70 to-emerald-50/40 pb-3 border-b border-teal-100">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                      <div>
-                        <CardTitle className="text-base text-[#0F3A4D]">
-                          {consultData.member.nome}
-                        </CardTitle>
-                        <p className="text-xs text-slate-500 font-mono mt-0.5">
-                          CPF: {formatCpf(consultData.member.cpf)} &bull; Vínculo:{' '}
-                          <span className="capitalize">
-                            {consultData.member.vinculo || 'Associado'}
-                          </span>
-                        </p>
-                      </div>
-                    </div>
-                    <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-100 font-semibold">
-                      Cadastro Ativo
-                    </Badge>
-                  </div>
-                </CardHeader>
-                <CardContent className="pt-4 space-y-4">
-                  {/* Lista de Mensalidades em Aberto */}
-                  <div>
-                    <Label className="text-xs font-bold text-slate-700 uppercase tracking-wider block mb-2">
-                      Selecione a mensalidade que deseja quitar:
-                    </Label>
+            {consultData?.member &&
+              (() => {
+                const isExcluido =
+                  consultData.excluido ||
+                  Boolean(consultData.motivo_exclusao || consultData.data_exclusao) ||
+                  Boolean(consultData.member.motivo_exclusao || consultData.member.data_exclusao)
 
-                    {consultData.openPayments && consultData.openPayments.length > 0 ? (
-                      <div className="space-y-2.5">
-                        {consultData.openPayments.map((pay) => {
-                          const isSelected = selectedPaymentId === pay.id
-                          const dateObj = pay.mes_referencia ? new Date(pay.mes_referencia) : null
-                          const monthStr = dateObj
-                            ? dateObj.toLocaleDateString('pt-BR', {
-                                month: 'long',
-                                year: 'numeric',
-                              })
-                            : 'Mensalidade em aberto'
+                const motivoStr =
+                  consultData.motivo_exclusao ||
+                  consultData.member.motivo_exclusao ||
+                  'Motivo não informado'
 
-                          return (
-                            <div
-                              key={pay.id}
-                              onClick={() => setSelectedPaymentId(pay.id)}
-                              className={`p-3.5 rounded-lg border cursor-pointer transition-all flex items-center justify-between ${
-                                isSelected
-                                  ? 'border-[#2E9E6B] bg-[#E6F7EF]/40 ring-2 ring-[#2E9E6B]/30'
-                                  : 'border-slate-200 hover:border-teal-300 bg-slate-50/50'
-                              }`}
-                            >
-                              <div className="flex items-center gap-3">
-                                <input
-                                  type="radio"
-                                  name="paymentRadio"
-                                  checked={isSelected}
-                                  onChange={() => setSelectedPaymentId(pay.id)}
-                                  className="h-4 w-4 text-[#2E9E6B] focus:ring-[#2E9E6B] border-slate-300"
-                                />
-                                <div>
-                                  <div className="font-semibold text-sm text-slate-800 capitalize flex items-center gap-2">
-                                    <Calendar className="h-3.5 w-3.5 text-teal-600" />
-                                    {monthStr}
-                                  </div>
-                                  <div className="text-xs text-slate-500 mt-0.5">
-                                    Forma cadastrada: {pay.forma_cobranca || 'Boleto'}
-                                  </div>
-                                </div>
-                              </div>
+                const rawDate = consultData.data_exclusao || consultData.member.data_exclusao
+                let dataExclusaoFormatada = ''
+                if (rawDate) {
+                  const parsedDate = new Date(rawDate)
+                  if (!isNaN(parsedDate.getTime())) {
+                    dataExclusaoFormatada = parsedDate.toLocaleDateString('pt-BR')
+                  }
+                }
 
-                              <div className="text-right">
-                                <div className="text-base font-extrabold text-[#0F3A4D]">
-                                  R$ {pay.valorFinal.toFixed(2)}
-                                </div>
-                                <div>
-                                  {pay.status === 'atrasado' ? (
-                                    <Badge className="bg-red-100 text-red-800 text-[10px] px-1.5 py-0">
-                                      Atrasada
-                                    </Badge>
-                                  ) : (
-                                    <Badge className="bg-amber-100 text-amber-800 text-[10px] px-1.5 py-0">
-                                      Pendente
-                                    </Badge>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    ) : (
-                      <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
-                        <div className="flex items-start gap-2.5">
-                          <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
-                          <div>
-                            <p className="font-bold text-sm text-emerald-900 mb-0.5">
-                              Nenhuma mensalidade vencida ou pendente no momento!
-                            </p>
-                            <p className="text-slate-600">
-                              Seus pagamentos anteriores estão em dia. Deseja antecipar ou emitir a
-                              mensalidade do mês vigente?
-                            </p>
-                            <div className="mt-3 p-3 bg-white rounded border border-emerald-200 flex items-center justify-between">
-                              <span className="font-semibold text-slate-700">
-                                Mensalidade Corrente SACCAMPEC
-                              </span>
-                              <span className="text-base font-bold text-[#0F3A4D]">
-                                R$ {(consultData.defaultMonthlyValue || 105).toFixed(2)}
-                              </span>
-                            </div>
-                          </div>
+                return (
+                  <div className="space-y-4">
+                    {/* Banner de Associado Excluído (mesmo padrão da ficha de detalhes) */}
+                    {isExcluido && (
+                      <div className="rounded-xl border-2 border-rose-400 bg-rose-50/90 p-4 shadow-sm flex items-start gap-3.5 animate-in fade-in-50 duration-300">
+                        <div className="rounded-full bg-rose-200/80 p-2 text-rose-700 shrink-0 mt-0.5">
+                          <AlertCircle className="h-5 w-5" />
+                        </div>
+                        <div className="space-y-1">
+                          <h3 className="text-sm font-bold text-rose-900">
+                            Associado Excluído por &ldquo;{motivoStr}&rdquo;
+                            {dataExclusaoFormatada ? ` em ${dataExclusaoFormatada}` : ''}
+                          </h3>
+                          <p className="text-xs text-rose-700">
+                            Este associado encontra-se desvinculado do quadro associativo ativo. Não
+                            é permitida a emissão de cobranças ou quitação de mensalidades pelo
+                            portal público. Em caso de dúvidas ou para regularização do vínculo,
+                            entre em contato com a secretaria da SACCAMPEC.
+                          </p>
                         </div>
                       </div>
                     )}
-                  </div>
 
-                  {/* Botão de Prosseguir */}
-                  <div className="pt-2 flex justify-end">
-                    <Button
-                      onClick={handleGoToStep2}
-                      className="h-11 bg-[#2E9E6B] hover:bg-emerald-600 text-white font-bold px-8 shadow gap-2 text-sm w-full sm:w-auto"
+                    <Card
+                      className={`${isExcluido ? 'border-rose-200' : 'border-teal-200'} shadow-md bg-white animate-in fade-in-50 duration-300`}
                     >
-                      Avançar para Pagamento
-                      <ArrowRight className="h-4 w-4" />
-                    </Button>
+                      <CardHeader
+                        className={`${isExcluido ? 'bg-gradient-to-r from-rose-50/70 to-red-50/40 border-rose-100' : 'bg-gradient-to-r from-teal-50/70 to-emerald-50/40 border-teal-100'} pb-3 border-b`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            {isExcluido ? (
+                              <AlertCircle className="h-5 w-5 text-rose-600" />
+                            ) : (
+                              <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                            )}
+                            <div>
+                              <CardTitle className="text-base text-[#0F3A4D]">
+                                {consultData.member.nome}
+                              </CardTitle>
+                              <p className="text-xs text-slate-500 font-mono mt-0.5">
+                                CPF: {formatCpf(consultData.member.cpf)} &bull; Vínculo:{' '}
+                                <span className="capitalize">
+                                  {consultData.member.vinculo || 'Associado'}
+                                </span>
+                              </p>
+                            </div>
+                          </div>
+                          {isExcluido ? (
+                            <Badge className="bg-rose-100 text-rose-800 border-rose-300 hover:bg-rose-100 font-bold">
+                              ● Excluído
+                            </Badge>
+                          ) : (
+                            <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-100 font-semibold">
+                              ● Cadastro Ativo
+                            </Badge>
+                          )}
+                        </div>
+                      </CardHeader>
+                      <CardContent className="pt-4 space-y-4">
+                        {isExcluido ? (
+                          <div className="py-6 text-center space-y-3">
+                            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-rose-100 text-rose-600">
+                              <AlertTriangle className="h-6 w-6" />
+                            </div>
+                            <div className="max-w-md mx-auto space-y-1">
+                              <p className="font-bold text-sm text-slate-800">
+                                Emissão de Pagamento Bloqueada
+                              </p>
+                              <p className="text-xs text-slate-500">
+                                Como o associado está registrado como excluído no quadro
+                                associativo, as mensalidades em aberto estão ocultas e as opções de
+                                pagamento (Pix, Boleto Bancário e Cartão de Crédito) foram
+                                desabilitadas.
+                              </p>
+                            </div>
+                            <div className="pt-2">
+                              <Link
+                                to="/login"
+                                className="text-xs text-teal-800 hover:text-teal-950 font-semibold underline inline-block"
+                              >
+                                Acessar área administrativa ou contatar a secretaria &rarr;
+                              </Link>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            {/* Lista de Mensalidades em Aberto */}
+                            <div>
+                              <Label className="text-xs font-bold text-slate-700 uppercase tracking-wider block mb-2">
+                                Selecione a mensalidade que deseja quitar:
+                              </Label>
+
+                              {consultData.openPayments && consultData.openPayments.length > 0 ? (
+                                <div className="space-y-2.5">
+                                  {consultData.openPayments.map((pay) => {
+                                    const isSelected = selectedPaymentId === pay.id
+                                    const dateObj = pay.mes_referencia
+                                      ? new Date(pay.mes_referencia)
+                                      : null
+                                    const monthStr = dateObj
+                                      ? dateObj.toLocaleDateString('pt-BR', {
+                                          month: 'long',
+                                          year: 'numeric',
+                                        })
+                                      : 'Mensalidade em aberto'
+
+                                    return (
+                                      <div
+                                        key={pay.id}
+                                        onClick={() => setSelectedPaymentId(pay.id)}
+                                        className={`p-3.5 rounded-lg border cursor-pointer transition-all flex items-center justify-between ${
+                                          isSelected
+                                            ? 'border-[#2E9E6B] bg-[#E6F7EF]/40 ring-2 ring-[#2E9E6B]/30'
+                                            : 'border-slate-200 hover:border-teal-300 bg-slate-50/50'
+                                        }`}
+                                      >
+                                        <div className="flex items-center gap-3">
+                                          <input
+                                            type="radio"
+                                            name="paymentRadio"
+                                            checked={isSelected}
+                                            onChange={() => setSelectedPaymentId(pay.id)}
+                                            className="h-4 w-4 text-[#2E9E6B] focus:ring-[#2E9E6B] border-slate-300"
+                                          />
+                                          <div>
+                                            <div className="font-semibold text-sm text-slate-800 capitalize flex items-center gap-2">
+                                              <Calendar className="h-3.5 w-3.5 text-teal-600" />
+                                              {monthStr}
+                                            </div>
+                                            <div className="text-xs text-slate-500 mt-0.5">
+                                              Forma cadastrada: {pay.forma_cobranca || 'Boleto'}
+                                            </div>
+                                          </div>
+                                        </div>
+
+                                        <div className="text-right">
+                                          <div className="text-base font-extrabold text-[#0F3A4D]">
+                                            R$ {pay.valorFinal.toFixed(2)}
+                                          </div>
+                                          <div>
+                                            {pay.status === 'atrasado' ? (
+                                              <Badge className="bg-red-100 text-red-800 text-[10px] px-1.5 py-0">
+                                                Atrasada
+                                              </Badge>
+                                            ) : (
+                                              <Badge className="bg-amber-100 text-amber-800 text-[10px] px-1.5 py-0">
+                                                Pendente
+                                              </Badge>
+                                            )}
+                                          </div>
+                                        </div>
+                                      </div>
+                                    )
+                                  })}
+                                </div>
+                              ) : (
+                                <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+                                  <div className="flex items-start gap-2.5">
+                                    <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
+                                    <div>
+                                      <p className="font-bold text-sm text-emerald-900 mb-0.5">
+                                        Nenhuma mensalidade vencida ou pendente no momento!
+                                      </p>
+                                      <p className="text-slate-600">
+                                        Seus pagamentos anteriores estão em dia. Deseja antecipar ou
+                                        emitir a mensalidade do mês vigente?
+                                      </p>
+                                      <div className="mt-3 p-3 bg-white rounded border border-emerald-200 flex items-center justify-between">
+                                        <span className="font-semibold text-slate-700">
+                                          Mensalidade Corrente SACCAMPEC
+                                        </span>
+                                        <span className="text-base font-bold text-[#0F3A4D]">
+                                          R$ {(consultData.defaultMonthlyValue || 105).toFixed(2)}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Botão de Prosseguir */}
+                            <div className="pt-2 flex justify-end">
+                              <Button
+                                onClick={handleGoToStep2}
+                                className="h-11 bg-[#2E9E6B] hover:bg-emerald-600 text-white font-bold px-8 shadow gap-2 text-sm w-full sm:w-auto"
+                              >
+                                Avançar para Pagamento
+                                <ArrowRight className="h-4 w-4" />
+                              </Button>
+                            </div>
+                          </>
+                        )}
+                      </CardContent>
+                    </Card>
                   </div>
-                </CardContent>
-              </Card>
-            )}
+                )
+              })()}
           </div>
         )}
 

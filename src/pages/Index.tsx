@@ -12,6 +12,7 @@ import {
   Sparkles,
   Wallet,
   ShieldCheck,
+  UserX,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -19,7 +20,18 @@ import pb from '@/lib/pocketbase/client'
 import { Member, Payment } from '@/types/association'
 import { useAuth } from '@/contexts/AuthContext'
 import { getCategoriaLabel } from '@/lib/constants/categories'
-import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip } from 'recharts'
+import {
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+  Tooltip,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+} from 'recharts'
 
 interface MeiosPagamentoStats {
   totalElegiveis: number
@@ -51,6 +63,16 @@ export default function IndexPage() {
     categoriaCounts: {} as Record<string, number>,
     aniversariantes: [] as Member[],
     atrasados: [] as Payment[],
+    exclusoes: {
+      mesAtual: 0,
+      anoAtual: 0,
+      totalGeral: 0,
+      historico12Meses: [] as Array<{
+        mesAno: string
+        label: string
+        total: number
+      }>,
+    },
   })
 
   useEffect(() => {
@@ -143,6 +165,79 @@ export default function IndexPage() {
         const emDiaCount = payments.filter((p) => p.status === 'pago').length
         const atrasados = payments.filter((p) => p.status === 'atrasado').slice(0, 5)
 
+        // 3. Métricas de Exclusão de Associados
+        const now = new Date()
+        const currentYear = now.getFullYear()
+        const currentMonthIdx = now.getMonth() // 0..11
+
+        // Construir buckets dos últimos 12 meses (do mais antigo para o mês atual)
+        const mesesShort = [
+          'Jan',
+          'Fev',
+          'Mar',
+          'Abr',
+          'Mai',
+          'Jun',
+          'Jul',
+          'Ago',
+          'Set',
+          'Out',
+          'Nov',
+          'Dez',
+        ]
+        const last12Months: Array<{
+          key: string
+          label: string
+          total: number
+          year: number
+          month: number
+        }> = []
+
+        for (let i = 11; i >= 0; i--) {
+          const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
+          const y = d.getFullYear()
+          const m = d.getMonth() // 0..11
+          const key = `${y}-${String(m + 1).padStart(2, '0')}`
+          const label = `${mesesShort[m]}/${String(y).slice(2)}`
+          last12Months.push({ key, label, total: 0, year: y, month: m })
+        }
+
+        const bucketMap = new Map<string, number>()
+        last12Months.forEach((item) => bucketMap.set(item.key, 0))
+
+        let exclusoesMesAtual = 0
+        let exclusoesAnoAtual = 0
+        let exclusoesTotalGeral = 0
+
+        // Analisa os membros com data_exclusao preenchida
+        members.forEach((m) => {
+          if (m.data_exclusao) {
+            exclusoesTotalGeral++
+            const d = new Date(m.data_exclusao)
+            if (!isNaN(d.getTime())) {
+              const y = d.getUTCFullYear()
+              const mIdx = d.getUTCMonth() // 0..11
+              if (y === currentYear) {
+                exclusoesAnoAtual++
+                if (mIdx === currentMonthIdx) {
+                  exclusoesMesAtual++
+                }
+              }
+
+              const key = `${y}-${String(mIdx + 1).padStart(2, '0')}`
+              if (bucketMap.has(key)) {
+                bucketMap.set(key, (bucketMap.get(key) || 0) + 1)
+              }
+            }
+          }
+        })
+
+        const historico12Meses = last12Months.map((item) => ({
+          mesAno: item.key,
+          label: item.label,
+          total: bucketMap.get(item.key) || 0,
+        }))
+
         setStats({
           totalAssociados,
           emDia: emDiaCount,
@@ -150,6 +245,12 @@ export default function IndexPage() {
           categoriaCounts: catMap,
           aniversariantes,
           atrasados,
+          exclusoes: {
+            mesAtual: exclusoesMesAtual,
+            anoAtual: exclusoesAnoAtual,
+            totalGeral: exclusoesTotalGeral,
+            historico12Meses,
+          },
         })
       } catch (err) {
         console.error('Falha ao carregar métricas do dashboard', err)
@@ -208,7 +309,7 @@ export default function IndexPage() {
       </div>
 
       {/* Cards de Resumo no Topo */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total Associados */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm flex items-center justify-between">
           <div>
@@ -222,6 +323,50 @@ export default function IndexPage() {
           </div>
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-teal-50 text-[#0F3A4D]">
             <Users className="h-6 w-6 text-[#0F3A4D]" />
+          </div>
+        </div>
+
+        {/* Card Métrico de Exclusões */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm flex flex-col justify-between">
+          <div className="flex items-start justify-between">
+            <div>
+              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                Exclusões
+              </span>
+              <div className="flex items-baseline gap-3 mt-1">
+                <div>
+                  <div className="text-2xl font-bold text-rose-700">{stats.exclusoes.mesAtual}</div>
+                  <span className="text-[10px] text-slate-500 uppercase font-semibold">
+                    No Mês ({currentMonthName.slice(0, 3)})
+                  </span>
+                </div>
+                <div className="h-8 w-px bg-slate-200" />
+                <div>
+                  <div className="text-2xl font-bold text-slate-800">
+                    {stats.exclusoes.anoAtual}
+                  </div>
+                  <span className="text-[10px] text-slate-500 uppercase font-semibold">
+                    No Ano ({new Date().getFullYear()})
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-rose-50 text-rose-700 shrink-0">
+              <UserX className="h-6 w-6 text-rose-600" />
+            </div>
+          </div>
+
+          <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between">
+            <span className="text-[11px] text-slate-400">
+              Total histórico: {stats.exclusoes.totalGeral}
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate('/associados?situacao=excluidos')}
+              className="text-xs text-rose-700 hover:text-rose-900 font-semibold inline-flex items-center gap-1 hover:underline cursor-pointer"
+            >
+              Ver excluídos &rarr;
+            </button>
           </div>
         </div>
 
@@ -612,6 +757,77 @@ export default function IndexPage() {
               ))
             )}
           </div>
+        </div>
+      </div>
+
+      {/* Gráfico de Evolução das Exclusões por Mês (Últimos 12 meses) */}
+      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+          <div>
+            <h3 className="text-sm font-bold text-[#0F3A4D] flex items-center gap-2">
+              <TrendingUp className="h-4 w-4 text-rose-600" />
+              Evolução das Exclusões de Associados (Últimos 12 meses)
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Volume mensal de associados desvinculados do quadro associativo com data de exclusão
+              registrada.
+            </p>
+          </div>
+          <div className="flex items-center gap-3 self-start sm:self-auto">
+            <Badge variant="outline" className="text-xs bg-rose-50 text-rose-800 border-rose-200">
+              Total no Ano: {stats.exclusoes.anoAtual}
+            </Badge>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => navigate('/associados?situacao=excluidos')}
+              className="text-xs text-rose-700 hover:text-rose-900 border-rose-200 hover:bg-rose-50 h-8 gap-1"
+            >
+              <UserX className="h-3.5 w-3.5" />
+              Ver lista de excluídos &rarr;
+            </Button>
+          </div>
+        </div>
+
+        <div className="h-64 w-full pt-2">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart
+              data={stats.exclusoes.historico12Meses}
+              margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+            >
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+              <XAxis
+                dataKey="label"
+                tick={{ fontSize: 11, fill: '#64748B' }}
+                axisLine={{ stroke: '#CBD5E1' }}
+                tickLine={false}
+              />
+              <YAxis
+                allowDecimals={false}
+                tick={{ fontSize: 11, fill: '#64748B' }}
+                axisLine={{ stroke: '#CBD5E1' }}
+                tickLine={false}
+              />
+              <Tooltip
+                formatter={(val: unknown) => [`${Number(val) || 0} exclusão(ões)`, 'Exclusões']}
+                labelFormatter={(label) => `Período: ${label}`}
+                contentStyle={{
+                  backgroundColor: '#ffffff',
+                  borderRadius: '8px',
+                  border: '1px solid #E2E8F0',
+                  fontSize: '11px',
+                  boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)',
+                }}
+              />
+              <Bar
+                dataKey="total"
+                name="Exclusões"
+                fill="#E11D48"
+                radius={[4, 4, 0, 0]}
+                maxBarSize={38}
+              />
+            </BarChart>
+          </ResponsiveContainer>
         </div>
       </div>
     </div>

@@ -69,6 +69,21 @@ export default function MembersPage() {
   )
   const [sortField, setSortField] = useState('nome')
 
+  // Sincroniza se o parâmetro `situacao` ou `q` mudar na URL (ex: clique no link do Dashboard)
+  useEffect(() => {
+    const urlSituacao = searchParams.get('situacao') as 'ativos' | 'excluidos' | 'todos' | null
+    if (
+      urlSituacao &&
+      (urlSituacao === 'ativos' || urlSituacao === 'excluidos' || urlSituacao === 'todos')
+    ) {
+      setSituacao((prev) => (prev !== urlSituacao ? urlSituacao : prev))
+    }
+    const urlQ = searchParams.get('q')
+    if (urlQ !== null) {
+      setSearch(urlQ)
+    }
+  }, [searchParams])
+
   // Modais
   const [csvModalOpen, setCsvModalOpen] = useState(false)
   const [memberModalOpen, setMemberModalOpen] = useState(false)
