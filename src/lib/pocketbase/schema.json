@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-28T17:18:16.790Z",
+  "generatedAt": "2026-09-28T21:58:55.483Z",
   "collections": [
     {
       "name": "users",
@@ -1274,6 +1274,56 @@
         "CREATE INDEX idx_adhesion_status ON adhesion_requests (status)",
         "CREATE INDEX idx_adhesion_modo ON adhesion_requests (modo)",
         "CREATE INDEX idx_adhesion_created ON adhesion_requests (created)"
+      ]
+    },
+    {
+      "name": "exclusion_reasons",
+      "type": "base",
+      "apiRules": {
+        "list": "",
+        "view": "",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "controle",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "codigo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_exclusion_reasons_codigo ON exclusion_reasons (codigo)",
+        "CREATE INDEX idx_exclusion_reasons_controle ON exclusion_reasons (controle)",
+        "CREATE INDEX idx_exclusion_reasons_descricao ON exclusion_reasons (descricao)"
       ]
     }
   ]

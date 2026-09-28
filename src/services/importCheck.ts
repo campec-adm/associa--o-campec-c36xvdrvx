@@ -4,6 +4,28 @@ import { normalizeCpf, isValidCpf, normalizeName, normalizeControle } from '@/li
 
 export type DuplicateStatus = 'new' | 'file_duplicate' | 'db_duplicate'
 
+export interface RowPrecheckExclusionReason {
+  rowIndex: number
+  status: DuplicateStatus
+  conflictReason?: string
+  conflictingRowIndex?: number
+  codigo: string
+  descricao: string
+  controle?: number
+}
+
+export interface RowPrecheckExcludedMember {
+  rowIndex: number
+  status: DuplicateStatus // 'new' significa associado encontrado e elegível para atualização de exclusão
+  conflictReason?: string
+  conflictingRowIndex?: number
+  matchedMember?: Member
+  matchedReasonText?: string
+  normalizedCpf: string
+  normalizedControle?: number
+  dataExclusaoFormatted?: string
+}
+
 export interface RowPrecheckMember {
   rowIndex: number // 1-based (conforme visualização do usuário na planilha, linha 2 em diante ou 1..N)
   status: DuplicateStatus
@@ -210,6 +232,206 @@ export async function precheckMembersCsv(
       name: item.name,
     })
   }
+
+  return results
+}
+
+/**
+ * Consulta motivos de exclusão existentes no PocketBase
+ */
+export async function lookupExistingExclusionReasons(): Promise<
+  Map<string, { id: string; codigo: string; descricao: string }>
+> {
+  const map = new Map<string, { id: string; codigo: string; descricao: string }>()
+  try {
+    const list = await pb
+      .collection('exclusion_reasons')
+      .getFullList<{ id: string; codigo: string; descricao: string }>({
+        sort: 'codigo',
+      })
+    list.forEach((r) => {
+      if (r.codigo) map.set(r.codigo.trim().toUpperCase(), r)
+    })
+  } catch (err) {
+    console.warn('Erro ao consultar motivos de exclusão:', err)
+  }
+  return map
+}
+
+/**
+ * Pré-checagem de motivos de exclusão no CSV
+ */
+export async function precheckExclusionReasonsCsv(
+  rows: Record<string, string>[],
+  mappings: Record<string, string>,
+): Promise<RowPrecheckExclusionReason[]> {
+  const codigoCol = mappings['codigo']
+  const descCol = mappings['descricao']
+  const controleCol = mappings['controle']
+
+  const existingMap = await lookupExistingExclusionReasons()
+  const seenInFile = new Map<string, number>()
+  const results: RowPrecheckExclusionReason[] = []
+
+  rows.forEach((row, idx) => {
+    const rowIndex = idx + 1
+    const rawCodigo = (codigoCol ? row[codigoCol] : '') || ''
+    const rawDesc = (descCol ? row[descCol] : '') || ''
+    const rawControle = controleCol ? row[controleCol] : ''
+
+    const cleanCodigo = rawCodigo.trim().toUpperCase()
+    const cleanDesc = rawDesc.trim().toUpperCase()
+    const cleanControle = normalizeControle(rawControle)
+
+    let status: DuplicateStatus = 'new'
+    let conflictReason: string | undefined
+    let conflictingRowIndex: number | undefined
+
+    if (!cleanCodigo) {
+      status = 'file_duplicate'
+      conflictReason = 'Código ausente ou vazio'
+    } else if (seenInFile.has(cleanCodigo)) {
+      status = 'file_duplicate'
+      conflictingRowIndex = seenInFile.get(cleanCodigo)
+      conflictReason = `Código repetido na linha ${conflictingRowIndex}`
+    } else if (existingMap.has(cleanCodigo)) {
+      status = 'db_duplicate'
+      const existing = existingMap.get(cleanCodigo)
+      conflictReason = `Código já cadastrado no banco: "${existing?.descricao}"`
+    }
+
+    if (cleanCodigo && !seenInFile.has(cleanCodigo)) {
+      seenInFile.set(cleanCodigo, rowIndex)
+    }
+
+    results.push({
+      rowIndex,
+      status,
+      conflictReason,
+      conflictingRowIndex,
+      codigo: cleanCodigo,
+      descricao: cleanDesc,
+      controle: cleanControle,
+    })
+  })
+
+  return results
+}
+
+/**
+ * Pré-checagem de importação da base de excluídos no CSV
+ */
+export async function precheckExclusionsImportCsv(
+  rows: Record<string, string>[],
+  mappings: Record<string, string>,
+): Promise<RowPrecheckExcludedMember[]> {
+  const cpfCol = mappings['cpf']
+  const controleCol = mappings['controle']
+  const motivoCol = mappings['motivo_exclusao']
+  const dataCol = mappings['data_exclusao']
+
+  const allCpfs: string[] = []
+  const allControles: number[] = []
+
+  rows.forEach((row) => {
+    const rawCpf = cpfCol ? row[cpfCol] : ''
+    const rawCtrl = controleCol ? row[controleCol] : ''
+    const cleanCpf = normalizeCpf(rawCpf)
+    const cleanCtrl = normalizeControle(rawCtrl)
+    if (cleanCpf) allCpfs.push(cleanCpf)
+    if (cleanCtrl) allControles.push(cleanCtrl)
+  })
+
+  const [membersLookup, reasonsMap] = await Promise.all([
+    lookupExistingMembers(allCpfs, allControles),
+    lookupExistingExclusionReasons(),
+  ])
+
+  const seenInFile = new Map<string, number>()
+  const results: RowPrecheckExcludedMember[] = []
+
+  rows.forEach((row, idx) => {
+    const rowIndex = idx + 1
+    const rawCpf = cpfCol ? row[cpfCol] : ''
+    const rawCtrl = controleCol ? row[controleCol] : ''
+    const rawMotivo = (motivoCol ? row[motivoCol] : '') || ''
+    const rawData = (dataCol ? row[dataCol] : '') || ''
+
+    const cleanCpf = normalizeCpf(rawCpf)
+    const cleanCtrl = normalizeControle(rawCtrl)
+
+    // Formatar data se vier no formato YYYYMMDD ou DD/MM/AAAA ou ISO
+    let formattedDate = rawData.trim()
+    if (/^\d{8}$/.test(formattedDate)) {
+      const y = formattedDate.substring(0, 4)
+      const m = formattedDate.substring(4, 6)
+      const d = formattedDate.substring(6, 8)
+      formattedDate = `${y}-${m}-${d}`
+    } else if (/^\d{2}\/\d{2}\/\d{4}$/.test(formattedDate)) {
+      const parts = formattedDate.split('/')
+      formattedDate = `${parts[2]}-${parts[1]}-${parts[0]}`
+    }
+
+    // Localizar motivo correspondente na tabela exclusion_reasons por código ou descrição
+    let resolvedReason = rawMotivo.trim()
+    const trimmedUpper = rawMotivo.trim().toUpperCase()
+    if (reasonsMap.has(trimmedUpper)) {
+      resolvedReason = reasonsMap.get(trimmedUpper)!.descricao
+    } else {
+      // Tentar match por controle do motivo ou descrição parcial
+      for (const item of reasonsMap.values()) {
+        if (
+          item.codigo.toUpperCase() === trimmedUpper ||
+          item.descricao.toUpperCase() === trimmedUpper
+        ) {
+          resolvedReason = item.descricao
+          break
+        }
+      }
+    }
+
+    // Localizar membro no banco
+    let matchedMember: Member | undefined
+    if (cleanCpf && membersLookup.byCpf.has(cleanCpf)) {
+      matchedMember = membersLookup.byCpf.get(cleanCpf)
+    } else if (cleanCtrl && membersLookup.byControle.has(cleanCtrl)) {
+      matchedMember = membersLookup.byControle.get(cleanCtrl)
+    }
+
+    let status: DuplicateStatus = 'new'
+    let conflictReason: string | undefined
+    let conflictingRowIndex: number | undefined
+
+    const fileKey = cleanCpf ? `cpf::${cleanCpf}` : cleanCtrl ? `ctrl::${cleanCtrl}` : null
+
+    if (fileKey && seenInFile.has(fileKey)) {
+      status = 'file_duplicate'
+      conflictingRowIndex = seenInFile.get(fileKey)
+      conflictReason = `Associado repetido no arquivo na linha ${conflictingRowIndex}`
+    } else if (!matchedMember) {
+      status = 'db_duplicate' // Usamos db_duplicate para destacar que requer atenção
+      conflictReason = 'Associado não encontrado no sistema por CPF nem Controle'
+    } else if (matchedMember.data_exclusao || matchedMember.motivo_exclusao) {
+      status = 'db_duplicate'
+      conflictReason = `Associado já consta como excluído: "${matchedMember.motivo_exclusao || 'Motivo registrado'}"`
+    }
+
+    if (fileKey && !seenInFile.has(fileKey)) {
+      seenInFile.set(fileKey, rowIndex)
+    }
+
+    results.push({
+      rowIndex,
+      status,
+      conflictReason,
+      conflictingRowIndex,
+      matchedMember,
+      matchedReasonText: resolvedReason,
+      normalizedCpf: cleanCpf,
+      normalizedControle: cleanCtrl,
+      dataExclusaoFormatted: formattedDate,
+    })
+  })
 
   return results
 }

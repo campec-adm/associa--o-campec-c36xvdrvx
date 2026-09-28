@@ -151,6 +151,10 @@ export default function MemberDetailPage() {
   }
 
   const isIsento = member.vinculo === 'funcionario' || member.vinculo === 'diretoria'
+  const isExcluido = Boolean(member.data_exclusao || member.motivo_exclusao)
+  const dataExclusaoFormatada = member.data_exclusao
+    ? new Date(member.data_exclusao).toLocaleDateString('pt-BR')
+    : ''
 
   const memberInitials = member.nome
     .split(' ')
@@ -223,6 +227,26 @@ export default function MemberDetailPage() {
           <ArrowLeft className="h-4 w-4" /> Voltar para lista de associados
         </Button>
       </div>
+
+      {/* Alerta de Associado Excluído */}
+      {isExcluido && (
+        <div className="rounded-xl border-2 border-rose-400 bg-rose-50/90 p-4 shadow-sm flex items-start gap-3.5">
+          <div className="rounded-full bg-rose-200/80 p-2 text-rose-700 shrink-0 mt-0.5">
+            <AlertCircle className="h-5 w-5" />
+          </div>
+          <div className="space-y-1">
+            <h3 className="text-sm font-bold text-rose-900">
+              Associado Excluído por &ldquo;{member.motivo_exclusao || 'Motivo não informado'}
+              &rdquo;
+              {dataExclusaoFormatada ? ` em ${dataExclusaoFormatada}` : ''}
+            </h3>
+            <p className="text-xs text-rose-700">
+              Este associado encontra-se desvinculado do quadro associativo ativo. Não devem ser
+              geradas novas cobranças ou concedidos benefícios ativos.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Header Profile Card */}
       <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -388,6 +412,22 @@ export default function MemberDetailPage() {
                     `em ${new Date(member.data_alteracao).toLocaleDateString('pt-BR')}`}
                 </span>
               </div>
+              {isExcluido && (
+                <>
+                  <div className="rounded-lg bg-rose-50 p-2.5 border border-rose-200">
+                    <span className="text-rose-700 font-bold block mb-1">Motivo da Exclusão</span>
+                    <span className="font-medium text-rose-900">
+                      {member.motivo_exclusao || '-'}
+                    </span>
+                  </div>
+                  <div className="rounded-lg bg-rose-50 p-2.5 border border-rose-200">
+                    <span className="text-rose-700 font-bold block mb-1">Data da Exclusão</span>
+                    <span className="font-medium text-rose-900">
+                      {dataExclusaoFormatada || '-'}
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </TabsContent>

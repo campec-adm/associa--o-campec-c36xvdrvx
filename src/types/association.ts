@@ -6,6 +6,15 @@ export type ServiceType = 'advogado' | 'pilates' | 'massagista' | 'outros'
 export type AppointmentStatus = 'agendado' | 'realizado' | 'cancelado'
 export type BenefitStatus = 'ativo' | 'inativo'
 
+export interface ExclusionReason {
+  id: string
+  controle?: number
+  codigo: string
+  descricao: string
+  created: string
+  updated: string
+}
+
 export interface User {
   id: string
   email: string

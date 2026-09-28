@@ -49,7 +49,14 @@ import {
   RowPrecheckDependent,
   precheckMembersCsv,
   precheckDependentsCsv,
+  precheckExclusionReasonsCsv,
+  precheckExclusionsImportCsv,
+  RowPrecheckExclusionReason,
+  RowPrecheckExcludedMember,
 } from '@/services/importCheck'
+import { lookupExistingExclusionReasons } from '@/services/importCheck'
+import { createExclusionReason, updateExclusionReason } from '@/services/exclusionReasons'
+import pb from '@/lib/pocketbase/client'
 import {
   processInBatches,
   downloadFailuresCsv,
@@ -57,7 +64,7 @@ import {
   BatchProcessingProgress,
 } from '@/services/batchImport'
 
-export type ImportTargetType = 'members' | 'dependents'
+export type ImportTargetType = 'members' | 'dependents' | 'exclusion_reasons' | 'member_exclusions'
 export type DuplicateStrategy = 'ignore' | 'update'
 
 interface CsvImportModalProps {
@@ -122,6 +129,25 @@ const DEPENDENT_FIELDS: { key: keyof Dependent; label: string; required?: boolea
   { key: 'email', label: 'E-mail (email)' },
 ]
 
+// Campos da coleção `exclusion_reasons` (tabela de motivos)
+const EXCLUSION_REASON_FIELDS: { key: string; label: string; required?: boolean }[] = [
+  { key: 'codigo', label: 'Código do Motivo (codigo)', required: true },
+  { key: 'descricao', label: 'Descrição do Motivo (descricao)', required: true },
+  { key: 'controle', label: 'Controle Numérico (controle)' },
+]
+
+// Campos para importação da base de excluídos (atualização cadastral de exclusão)
+const MEMBER_EXCLUSION_FIELDS: { key: string; label: string; required?: boolean }[] = [
+  { key: 'cpf', label: 'CPF do Associado (cpf)', required: true },
+  { key: 'controle', label: 'Código de Controle (controle - alternativo/fallback)' },
+  {
+    key: 'motivo_exclusao',
+    label: 'Código ou Descrição do Motivo (motivo_exclusao)',
+    required: true,
+  },
+  { key: 'data_exclusao', label: 'Data da Exclusão (data_exclusao)', required: true },
+]
+
 export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   open,
   onOpenChange,
@@ -140,6 +166,12 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   const [isPrechecking, setIsPrechecking] = useState(false)
   const [membersCheck, setMembersCheck] = useState<RowPrecheckMember[]>([])
   const [dependentsCheck, setDependentsCheck] = useState<RowPrecheckDependent[]>([])
+  const [exclusionReasonsCheck, setExclusionReasonsCheck] = useState<RowPrecheckExclusionReason[]>(
+    [],
+  )
+  const [memberExclusionsCheck, setMemberExclusionsCheck] = useState<RowPrecheckExcludedMember[]>(
+    [],
+  )
 
   // Homônimos liberados manualmente pelo usuário (índice da linha)
   const [allowedHomonyms, setAllowedHomonyms] = useState<Set<number>>(new Set())
@@ -181,7 +213,14 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   // AbortController para cancelamento
   const abortControllerRef = useRef<AbortController | null>(null)
 
-  const activeFields = targetType === 'dependents' ? DEPENDENT_FIELDS : MEMBER_FIELDS
+  const activeFields =
+    targetType === 'dependents'
+      ? DEPENDENT_FIELDS
+      : targetType === 'exclusion_reasons'
+        ? EXCLUSION_REASON_FIELDS
+        : targetType === 'member_exclusions'
+          ? MEMBER_EXCLUSION_FIELDS
+          : MEMBER_FIELDS
 
   const resetState = () => {
     if (abortControllerRef.current) {
@@ -195,6 +234,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     setMappings({})
     setMembersCheck([])
     setDependentsCheck([])
+    setExclusionReasonsCheck([])
+    setMemberExclusionsCheck([])
     setAllowedHomonyms(new Set())
     setIsPrechecking(false)
     setIsImporting(false)
@@ -230,9 +271,15 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
       if (target === 'members') {
         const res = await precheckMembersCsv(rows, maps)
         setMembersCheck(res)
-      } else {
+      } else if (target === 'dependents') {
         const res = await precheckDependentsCsv(rows, maps)
         setDependentsCheck(res)
+      } else if (target === 'exclusion_reasons') {
+        const res = await precheckExclusionReasonsCsv(rows, maps)
+        setExclusionReasonsCheck(res)
+      } else if (target === 'member_exclusions') {
+        const res = await precheckExclusionsImportCsv(rows, maps)
+        setMemberExclusionsCheck(res)
       }
     } catch (err) {
       console.error('Erro na pré-checagem de duplicidade:', err)
@@ -273,10 +320,27 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
 
     setParsedRows(rows)
 
-    // Detecção automática de Associados vs Dependentes
+    // Detecção automática do tipo de dados (Associados, Dependentes, Motivos de Exclusão, Base de Excluídos)
     let detectedTarget = targetType
     const lowerHeaders = headers.map((h) => h.toLowerCase())
     if (
+      lowerHeaders.includes('codigo') &&
+      lowerHeaders.includes('descricao') &&
+      !lowerHeaders.includes('cpf')
+    ) {
+      detectedTarget = 'exclusion_reasons'
+      setTargetType('exclusion_reasons')
+    } else if (
+      (lowerHeaders.includes('motivo_exclusao') ||
+        lowerHeaders.includes('motivo') ||
+        lowerHeaders.includes('motivo exclusao')) &&
+      (lowerHeaders.includes('data_exclusao') ||
+        lowerHeaders.includes('data exclusao') ||
+        lowerHeaders.includes('dtexclusao'))
+    ) {
+      detectedTarget = 'member_exclusions'
+      setTargetType('member_exclusions')
+    } else if (
       lowerHeaders.includes('cpf_titular') ||
       lowerHeaders.includes('cpf_dep') ||
       lowerHeaders.includes('grau_parentesco') ||
@@ -286,7 +350,14 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
       setTargetType('dependents')
     }
 
-    const currentTargetFields = detectedTarget === 'dependents' ? DEPENDENT_FIELDS : MEMBER_FIELDS
+    const currentTargetFields =
+      detectedTarget === 'dependents'
+        ? DEPENDENT_FIELDS
+        : detectedTarget === 'exclusion_reasons'
+          ? EXCLUSION_REASON_FIELDS
+          : detectedTarget === 'member_exclusions'
+            ? MEMBER_EXCLUSION_FIELDS
+            : MEMBER_FIELDS
 
     // Mapeamento automático inteligente
     const autoMap: Record<string, string> = {}
@@ -339,7 +410,14 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
 
   const handleSwitchTargetType = async (newTarget: ImportTargetType) => {
     setTargetType(newTarget)
-    const newFields = newTarget === 'dependents' ? DEPENDENT_FIELDS : MEMBER_FIELDS
+    const newFields =
+      newTarget === 'dependents'
+        ? DEPENDENT_FIELDS
+        : newTarget === 'exclusion_reasons'
+          ? EXCLUSION_REASON_FIELDS
+          : newTarget === 'member_exclusions'
+            ? MEMBER_EXCLUSION_FIELDS
+            : MEMBER_FIELDS
     const autoMap: Record<string, string> = {}
     newFields.forEach((sf) => {
       const keyLower = String(sf.key).toLowerCase()
@@ -383,7 +461,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         else if (m.status === 'db_duplicate') dbDups++
       })
       return { news, fileDups, dbDups, total: membersCheck.length }
-    } else {
+    } else if (targetType === 'dependents') {
       let news = 0
       let fileDups = 0
       let dbDups = 0
@@ -394,8 +472,35 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         else if (d.status === 'db_duplicate') dbDups++
       })
       return { news, fileDups, dbDups, total: dependentsCheck.length }
+    } else if (targetType === 'exclusion_reasons') {
+      let news = 0
+      let fileDups = 0
+      let dbDups = 0
+      exclusionReasonsCheck.forEach((r) => {
+        if (r.status === 'new') news++
+        else if (r.status === 'file_duplicate') fileDups++
+        else if (r.status === 'db_duplicate') dbDups++
+      })
+      return { news, fileDups, dbDups, total: exclusionReasonsCheck.length }
+    } else {
+      let news = 0
+      let fileDups = 0
+      let dbDups = 0
+      memberExclusionsCheck.forEach((e) => {
+        if (e.status === 'new') news++
+        else if (e.status === 'file_duplicate') fileDups++
+        else if (e.status === 'db_duplicate') dbDups++
+      })
+      return { news, fileDups, dbDups, total: memberExclusionsCheck.length }
     }
-  }, [targetType, membersCheck, dependentsCheck, allowedHomonyms])
+  }, [
+    targetType,
+    membersCheck,
+    dependentsCheck,
+    exclusionReasonsCheck,
+    memberExclusionsCheck,
+    allowedHomonyms,
+  ])
 
   // Linhas filtradas para a tabela de prévia
   const displayedRows = useMemo(() => {
@@ -404,14 +509,32 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         if (previewFilter === 'all') return true
         return item.status === previewFilter
       })
-    } else {
+    } else if (targetType === 'dependents') {
       return dependentsCheck.filter((item) => {
         const effectiveStatus = allowedHomonyms.has(item.rowIndex) ? 'new' : item.status
         if (previewFilter === 'all') return true
         return effectiveStatus === previewFilter
       })
+    } else if (targetType === 'exclusion_reasons') {
+      return exclusionReasonsCheck.filter((item) => {
+        if (previewFilter === 'all') return true
+        return item.status === previewFilter
+      })
+    } else {
+      return memberExclusionsCheck.filter((item) => {
+        if (previewFilter === 'all') return true
+        return item.status === previewFilter
+      })
     }
-  }, [targetType, membersCheck, dependentsCheck, previewFilter, allowedHomonyms])
+  }, [
+    targetType,
+    membersCheck,
+    dependentsCheck,
+    exclusionReasonsCheck,
+    memberExclusionsCheck,
+    previewFilter,
+    allowedHomonyms,
+  ])
 
   // Alterna permissão de homônimo para dependente
   const toggleHomonym = (rowIndex: number) => {
@@ -699,6 +822,148 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     return 'inserted'
   }
 
+  /**
+   * Constrói e processa um único item de motivo de exclusão
+   */
+  const processSingleExclusionReasonItem = async (
+    item: ImportItemWorkData,
+  ): Promise<'inserted' | 'updated' | 'ignored'> => {
+    const { rowIndex, rawRow } = item
+    const check = exclusionReasonsCheck.find((c) => c.rowIndex === rowIndex)
+    const currentStatus = check?.status || 'new'
+
+    if (currentStatus === 'file_duplicate') {
+      return 'ignored'
+    }
+
+    const rawCodigo = mappings['codigo'] ? rawRow[mappings['codigo']] : ''
+    const rawDesc = mappings['descricao'] ? rawRow[mappings['descricao']] : ''
+    const rawControle = mappings['controle'] ? rawRow[mappings['controle']] : ''
+
+    const cleanCodigo = (rawCodigo || '').trim().toUpperCase()
+    const cleanDesc = (rawDesc || '').trim().toUpperCase()
+    const cleanControle = normalizeControle(rawControle)
+
+    if (!cleanCodigo) {
+      throw new Error('Código do motivo é obrigatório')
+    }
+    if (!cleanDesc) {
+      throw new Error('Descrição do motivo é obrigatória')
+    }
+
+    if (currentStatus === 'db_duplicate') {
+      if (strategy === 'ignore') {
+        return 'ignored'
+      }
+      if (strategy === 'update') {
+        const existingReasons = await lookupExistingExclusionReasons()
+        const existing = existingReasons.get(cleanCodigo)
+        if (existing?.id) {
+          await updateExclusionReason(existing.id, {
+            codigo: cleanCodigo,
+            descricao: cleanDesc,
+            controle: cleanControle,
+          })
+          return 'updated'
+        }
+      }
+    }
+
+    await createExclusionReason({
+      codigo: cleanCodigo,
+      descricao: cleanDesc,
+      controle: cleanControle,
+    })
+    return 'inserted'
+  }
+
+  /**
+   * Constrói e processa um único item da base de associados excluídos (atualização cadastral)
+   */
+  const processSingleMemberExclusionItem = async (
+    item: ImportItemWorkData,
+  ): Promise<'inserted' | 'updated' | 'ignored'> => {
+    const { rowIndex, rawRow } = item
+    const check = memberExclusionsCheck.find((c) => c.rowIndex === rowIndex)
+
+    if (check?.status === 'file_duplicate') {
+      return 'ignored'
+    }
+
+    const rawCpf = mappings['cpf'] ? rawRow[mappings['cpf']] : ''
+    const rawCtrl = mappings['controle'] ? rawRow[mappings['controle']] : ''
+    const rawMotivo = mappings['motivo_exclusao'] ? rawRow[mappings['motivo_exclusao']] : ''
+    const rawData = mappings['data_exclusao'] ? rawRow[mappings['data_exclusao']] : ''
+
+    const cleanCpf = normalizeCpf(rawCpf)
+    const cleanCtrl = normalizeControle(rawCtrl)
+
+    if (!cleanCpf && !cleanCtrl) {
+      throw new Error('Identificador ausente: informe CPF ou Código de Controle')
+    }
+
+    // Localizar membro no banco PocketBase
+    let memberToUpdate: Member | null = check?.matchedMember || null
+    if (!memberToUpdate) {
+      if (cleanCpf) {
+        try {
+          memberToUpdate = await pb
+            .collection('members')
+            .getFirstListItem<Member>(`cpf = '${cleanCpf}'`)
+        } catch {
+          /* intentionally ignored */
+        }
+      }
+      if (!memberToUpdate && cleanCtrl) {
+        try {
+          memberToUpdate = await pb
+            .collection('members')
+            .getFirstListItem<Member>(`controle = ${cleanCtrl}`)
+        } catch {
+          /* intentionally ignored */
+        }
+      }
+    }
+
+    if (!memberToUpdate) {
+      throw new Error(
+        `Associado não localizado no sistema (CPF: ${cleanCpf || 'n/d'}, Controle: ${cleanCtrl || 'n/d'})`,
+      )
+    }
+
+    // Resolver motivo na tabela exclusion_reasons
+    const reasonText = check?.matchedReasonText || rawMotivo.trim()
+    if (!reasonText) {
+      throw new Error('Motivo de exclusão é obrigatório')
+    }
+
+    // Formatar data
+    let formattedDate = rawData.trim()
+    if (/^\d{8}$/.test(formattedDate)) {
+      const y = formattedDate.substring(0, 4)
+      const m = formattedDate.substring(4, 6)
+      const d = formattedDate.substring(6, 8)
+      formattedDate = `${y}-${m}-${d} 00:00:00.000Z`
+    } else if (/^\d{2}\/\d{2}\/\d{4}$/.test(formattedDate)) {
+      const parts = formattedDate.split('/')
+      formattedDate = `${parts[2]}-${parts[1]}-${parts[0]} 00:00:00.000Z`
+    } else if (formattedDate && !formattedDate.includes('T') && !formattedDate.includes(' ')) {
+      formattedDate = `${formattedDate} 00:00:00.000Z`
+    }
+
+    if (!formattedDate) {
+      throw new Error('Data de exclusão é obrigatória')
+    }
+
+    // Atualização aditiva: apenas motivo_exclusao e data_exclusao, sem sobrescrever outros campos
+    await updateMember(memberToUpdate.id, {
+      motivo_exclusao: reasonText,
+      data_exclusao: formattedDate,
+    })
+
+    return 'updated'
+  }
+
   // Executa a importação respeitando a estratégia escolhida com controle de ritmo em lotes
   const handleImport = async () => {
     if (targetType === 'members') {
@@ -710,11 +975,34 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         })
         return
       }
-    } else {
+    } else if (targetType === 'dependents') {
       if (!mappings['nome'] || !mappings['cpf_titular']) {
         toast({
           title: 'Mapeamento obrigatório',
           description: 'Você precisa mapear as colunas de "Nome" e "CPF do Titular".',
+          variant: 'destructive',
+        })
+        return
+      }
+    } else if (targetType === 'exclusion_reasons') {
+      if (!mappings['codigo'] || !mappings['descricao']) {
+        toast({
+          title: 'Mapeamento obrigatório',
+          description: 'Você precisa mapear as colunas de "Código" e "Descrição" do motivo.',
+          variant: 'destructive',
+        })
+        return
+      }
+    } else if (targetType === 'member_exclusions') {
+      if (
+        (!mappings['cpf'] && !mappings['controle']) ||
+        !mappings['motivo_exclusao'] ||
+        !mappings['data_exclusao']
+      ) {
+        toast({
+          title: 'Mapeamento obrigatório',
+          description:
+            'Mapeie o identificador (CPF ou Controle), o "Motivo de Exclusão" e a "Data de Exclusão".',
           variant: 'destructive',
         })
         return
@@ -747,7 +1035,13 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
           onProgress: (p) => setProgressData(p),
           getItemInfo: (item) => {
             const raw = item.rawRow
-            const name = mappings['nome'] ? raw[mappings['nome']] || '' : ''
+            let name = mappings['nome'] ? raw[mappings['nome']] || '' : ''
+            if (targetType === 'exclusion_reasons') {
+              name = mappings['descricao'] ? raw[mappings['descricao']] || '' : ''
+            } else if (targetType === 'member_exclusions') {
+              const check = memberExclusionsCheck.find((c) => c.rowIndex === item.rowIndex)
+              name = check?.matchedMember?.nome || raw[mappings['motivo_exclusao']] || ''
+            }
             const cpfKey = targetType === 'dependents' ? 'cpf_dep' : 'cpf'
             const cpf = mappings[cpfKey] ? raw[mappings[cpfKey]] || '' : ''
             const controle = mappings['controle'] ? raw[mappings['controle']] : ''
@@ -762,8 +1056,12 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
           processItem: async (item) => {
             if (targetType === 'members') {
               return await processSingleMemberItem(item)
-            } else {
+            } else if (targetType === 'dependents') {
               return await processSingleDependentItem(item)
+            } else if (targetType === 'exclusion_reasons') {
+              return await processSingleExclusionReasonItem(item)
+            } else {
+              return await processSingleMemberExclusionItem(item)
             }
           },
         },
@@ -780,7 +1078,14 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         errors: result.failures.length,
       })
 
-      const entidadeLabel = targetType === 'dependents' ? 'dependentes' : 'associados'
+      const entidadeLabel =
+        targetType === 'dependents'
+          ? 'dependentes'
+          : targetType === 'exclusion_reasons'
+            ? 'motivos de exclusão'
+            : targetType === 'member_exclusions'
+              ? 'exclusões de associados'
+              : 'associados'
       if (result.isCancelled) {
         toast({
           title: 'Importação interrompida',
@@ -852,8 +1157,12 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
           processItem: async (item) => {
             if (targetType === 'members') {
               return await processSingleMemberItem(item)
-            } else {
+            } else if (targetType === 'dependents') {
               return await processSingleDependentItem(item)
+            } else if (targetType === 'exclusion_reasons') {
+              return await processSingleExclusionReasonItem(item)
+            } else {
+              return await processSingleMemberExclusionItem(item)
             }
           },
         },
@@ -905,6 +1214,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   }
 
   const isDependents = targetType === 'dependents'
+  const isExclusionReasons = targetType === 'exclusion_reasons'
+  const isMemberExclusions = targetType === 'member_exclusions'
 
   // Renderiza badge de status de duplicidade na prévia
   const renderStatusBadge = (status: DuplicateStatus, conflictReason?: string) => {
@@ -967,7 +1278,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setTargetType('members')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-all ${
                     targetType === 'members'
                       ? 'bg-white text-[#0F3A4D] shadow-xs font-semibold'
                       : 'text-slate-600 hover:text-slate-900'
@@ -978,13 +1289,35 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setTargetType('dependents')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-all ${
                     targetType === 'dependents'
                       ? 'bg-white text-[#0F3A4D] shadow-xs font-semibold'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <Users2 className="h-3.5 w-3.5" /> Dependentes / Beneficiários
+                  <Users2 className="h-3.5 w-3.5" /> Dependentes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTargetType('exclusion_reasons')}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-all ${
+                    targetType === 'exclusion_reasons'
+                      ? 'bg-white text-[#0F3A4D] shadow-xs font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5 text-amber-600" /> Tabela de Motivos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTargetType('member_exclusions')}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-all ${
+                    targetType === 'member_exclusions'
+                      ? 'bg-white text-rose-700 shadow-xs font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <AlertCircle className="h-3.5 w-3.5 text-rose-600" /> Base de Excluídos
                 </button>
               </div>
             </div>
@@ -997,7 +1330,11 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
               <span className="mt-1 text-xs text-slate-500">
                 {isDependents
                   ? 'Planilha de dependentes (controle, cpf_titular, cpf_dep, nome, grau_parentesco, situacao...)'
-                  : 'Planilha de associados cadastrais'}
+                  : isExclusionReasons
+                    ? 'Planilha de motivos de exclusão (ex.: controle, codigo, descricao)'
+                    : isMemberExclusions
+                      ? 'Planilha de associados excluídos (cpf, controle, motivo_exclusao, data_exclusao)'
+                      : 'Planilha de associados cadastrais'}
               </span>
               <input type="file" accept=".csv" onChange={handleFileUpload} className="hidden" />
             </label>
@@ -1028,6 +1365,12 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                     <SelectContent>
                       <SelectItem value="members">Associados (members)</SelectItem>
                       <SelectItem value="dependents">Dependentes (dependents)</SelectItem>
+                      <SelectItem value="exclusion_reasons">
+                        Motivos de Exclusão (tabela)
+                      </SelectItem>
+                      <SelectItem value="member_exclusions">
+                        Base de Excluídos (atualizar)
+                      </SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -1054,7 +1397,17 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
               </summary>
               <div className="max-h-48 overflow-y-auto mt-2 space-y-1.5 pr-1 border-t pt-2">
                 <div className="grid grid-cols-2 gap-3 px-2 py-1 text-xs font-bold text-slate-500 border-b border-slate-200">
-                  <span>Campo do Sistema ({isDependents ? 'Dependentes' : 'Associados'})</span>
+                  <span>
+                    Campo do Sistema (
+                    {isDependents
+                      ? 'Dependentes'
+                      : isExclusionReasons
+                        ? 'Motivos de Exclusão'
+                        : isMemberExclusions
+                          ? 'Base de Excluídos'
+                          : 'Associados'}
+                    )
+                  </span>
                   <span>Coluna Correspondente no CSV</span>
                 </div>
                 {activeFields.map((sf) => (
@@ -1233,12 +1586,33 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                     <tr>
                       <th className="px-2.5 py-1.5 w-14">Linha</th>
                       <th className="px-2.5 py-1.5 w-32">Status</th>
-                      <th className="px-2.5 py-1.5">Nome</th>
-                      <th className="px-2.5 py-1.5 w-32 font-mono">
-                        {isDependents ? 'CPF Titular' : 'CPF'}
-                      </th>
-                      {isDependents && <th className="px-2.5 py-1.5 w-28 font-mono">CPF Dep.</th>}
-                      {!isDependents && <th className="px-2.5 py-1.5 w-24 font-mono">Controle</th>}
+                      {isExclusionReasons ? (
+                        <>
+                          <th className="px-2.5 py-1.5 w-28 font-mono">Código</th>
+                          <th className="px-2.5 py-1.5">Descrição</th>
+                          <th className="px-2.5 py-1.5 w-24 font-mono">Controle</th>
+                        </>
+                      ) : isMemberExclusions ? (
+                        <>
+                          <th className="px-2.5 py-1.5">Associado Encontrado</th>
+                          <th className="px-2.5 py-1.5 w-32 font-mono">CPF</th>
+                          <th className="px-2.5 py-1.5 w-24 font-mono">Controle</th>
+                          <th className="px-2.5 py-1.5">Motivo &bull; Data</th>
+                        </>
+                      ) : (
+                        <>
+                          <th className="px-2.5 py-1.5">Nome</th>
+                          <th className="px-2.5 py-1.5 w-32 font-mono">
+                            {isDependents ? 'CPF Titular' : 'CPF'}
+                          </th>
+                          {isDependents && (
+                            <th className="px-2.5 py-1.5 w-28 font-mono">CPF Dep.</th>
+                          )}
+                          {!isDependents && (
+                            <th className="px-2.5 py-1.5 w-24 font-mono">Controle</th>
+                          )}
+                        </>
+                      )}
                       <th className="px-2.5 py-1.5">Conflito / Observação</th>
                       {isDependents && (
                         <th className="px-2.5 py-1.5 text-center w-28">Homônimo?</th>
@@ -1248,15 +1622,122 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                   <tbody className="divide-y divide-slate-100 bg-white">
                     {displayedRows.length === 0 ? (
                       <tr>
-                        <td
-                          colSpan={isDependents ? 7 : 6}
-                          className="px-3 py-6 text-center text-slate-400"
-                        >
+                        <td colSpan={7} className="px-3 py-6 text-center text-slate-400">
                           Nenhuma linha encontrada para o filtro selecionado.
                         </td>
                       </tr>
                     ) : (
                       displayedRows.map((item) => {
+                        if (isExclusionReasons) {
+                          const rItem = item as RowPrecheckExclusionReason
+                          return (
+                            <tr
+                              key={rItem.rowIndex}
+                              className={`hover:bg-slate-50 transition-colors ${
+                                rItem.status === 'file_duplicate'
+                                  ? 'bg-amber-50/40'
+                                  : rItem.status === 'db_duplicate'
+                                    ? 'bg-rose-50/40'
+                                    : ''
+                              }`}
+                            >
+                              <td className="px-2.5 py-2 font-mono text-slate-500 font-medium">
+                                #{rItem.rowIndex}
+                              </td>
+                              <td className="px-2.5 py-2 whitespace-nowrap">
+                                {renderStatusBadge(rItem.status, rItem.conflictReason)}
+                              </td>
+                              <td className="px-2.5 py-2 font-mono font-bold text-slate-800">
+                                {rItem.codigo || '-'}
+                              </td>
+                              <td className="px-2.5 py-2 font-medium text-slate-800">
+                                {rItem.descricao || '(Sem descrição)'}
+                              </td>
+                              <td className="px-2.5 py-2 font-mono text-slate-600">
+                                {rItem.controle || '-'}
+                              </td>
+                              <td className="px-2.5 py-2 text-slate-600 text-[11px]">
+                                {rItem.conflictReason ? (
+                                  <span
+                                    className={
+                                      rItem.status === 'file_duplicate'
+                                        ? 'text-amber-700 font-medium'
+                                        : 'text-rose-700 font-medium'
+                                    }
+                                  >
+                                    {rItem.conflictReason}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400">Pronto para importar</span>
+                                )}
+                              </td>
+                            </tr>
+                          )
+                        }
+
+                        if (isMemberExclusions) {
+                          const eItem = item as RowPrecheckExcludedMember
+                          return (
+                            <tr
+                              key={eItem.rowIndex}
+                              className={`hover:bg-slate-50 transition-colors ${
+                                eItem.status === 'file_duplicate'
+                                  ? 'bg-amber-50/40'
+                                  : eItem.status === 'db_duplicate'
+                                    ? 'bg-rose-50/40'
+                                    : ''
+                              }`}
+                            >
+                              <td className="px-2.5 py-2 font-mono text-slate-500 font-medium">
+                                #{eItem.rowIndex}
+                              </td>
+                              <td className="px-2.5 py-2 whitespace-nowrap">
+                                {renderStatusBadge(eItem.status, eItem.conflictReason)}
+                              </td>
+                              <td className="px-2.5 py-2 font-medium text-slate-800">
+                                {eItem.matchedMember?.nome || (
+                                  <span className="text-rose-600 italic">
+                                    Associado não localizado
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-2.5 py-2 font-mono text-slate-600 whitespace-nowrap">
+                                {formatCpf(eItem.normalizedCpf) || '-'}
+                              </td>
+                              <td className="px-2.5 py-2 font-mono text-slate-600">
+                                {eItem.normalizedControle || '-'}
+                              </td>
+                              <td className="px-2.5 py-2 text-xs">
+                                <span className="font-semibold text-rose-700">
+                                  {eItem.matchedReasonText || 'Motivo n/d'}
+                                </span>
+                                {eItem.dataExclusaoFormatted && (
+                                  <span className="text-slate-500 text-[11px] block">
+                                    {eItem.dataExclusaoFormatted}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-2.5 py-2 text-slate-600 text-[11px]">
+                                {eItem.conflictReason ? (
+                                  <span
+                                    className={
+                                      eItem.status === 'file_duplicate'
+                                        ? 'text-amber-700 font-medium'
+                                        : 'text-rose-700 font-medium'
+                                    }
+                                  >
+                                    {eItem.conflictReason}
+                                  </span>
+                                ) : (
+                                  <span className="text-emerald-700 font-medium">
+                                    Localizado para exclusão
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          )
+                        }
+
                         const isDep = isDependents
                         const depItem = isDep ? (item as RowPrecheckDependent) : null
                         const memItem = !isDep ? (item as RowPrecheckMember) : null

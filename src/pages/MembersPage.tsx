@@ -64,6 +64,9 @@ export default function MembersPage() {
   const [search, setSearch] = useState(searchParams.get('q') || '')
   const [categoria, setCategoria] = useState('todas')
   const [vinculo, setVinculo] = useState('todos')
+  const [situacao, setSituacao] = useState<'ativos' | 'excluidos' | 'todos'>(
+    (searchParams.get('situacao') as 'ativos' | 'excluidos' | 'todos') || 'todos',
+  )
   const [sortField, setSortField] = useState('nome')
 
   // Modais
@@ -76,7 +79,7 @@ export default function MembersPage() {
   const fetchMembers = useCallback(async () => {
     try {
       setLoading(true)
-      const res = await getMembers(page, perPage, search, categoria, vinculo, sortField)
+      const res = await getMembers(page, perPage, search, categoria, vinculo, sortField, situacao)
       setMembers(res.items)
       setTotalItems(res.totalItems)
       setTotalPages(res.totalPages)
@@ -90,7 +93,7 @@ export default function MembersPage() {
     } finally {
       setLoading(false)
     }
-  }, [page, perPage, search, categoria, vinculo, sortField, toast])
+  }, [page, perPage, search, categoria, vinculo, sortField, situacao, toast])
 
   useEffect(() => {
     fetchMembers()
@@ -129,6 +132,31 @@ export default function MembersPage() {
     } else {
       setSortField(field)
     }
+  }
+
+  const getStatusBadge = (m: Member) => {
+    if (m.data_exclusao || m.motivo_exclusao) {
+      let dataFormatada = ''
+      if (m.data_exclusao) {
+        const d = new Date(m.data_exclusao)
+        if (!isNaN(d.getTime())) {
+          dataFormatada = d.toLocaleDateString('pt-BR')
+        }
+      }
+      return (
+        <span
+          title={`Excluído por: ${m.motivo_exclusao || 'Motivo não informado'}${dataFormatada ? ` em ${dataFormatada}` : ''}`}
+          className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-300"
+        >
+          ● Excluído
+        </span>
+      )
+    }
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+        ● Ativo
+      </span>
+    )
   }
 
   const getVinculoBadge = (v?: string) => {
@@ -203,7 +231,7 @@ export default function MembersPage() {
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
           {/* Instant Search */}
-          <div className="sm:col-span-5">
+          <div className="sm:col-span-4">
             <form onSubmit={handleSearchSubmit} className="relative">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <Input
@@ -215,8 +243,28 @@ export default function MembersPage() {
             </form>
           </div>
 
+          {/* Filter Situacao (Ativo / Excluído / Todos) */}
+          <div className="sm:col-span-2">
+            <Select
+              value={situacao}
+              onValueChange={(val) => {
+                setSituacao(val as 'ativos' | 'excluidos' | 'todos')
+                setPage(1)
+              }}
+            >
+              <SelectTrigger className="h-10 text-xs bg-slate-50/70 font-medium">
+                <SelectValue placeholder="Situação" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todos">Todas Situações</SelectItem>
+                <SelectItem value="ativos">Apenas Ativos</SelectItem>
+                <SelectItem value="excluidos">Apenas Excluídos</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
           {/* Filter Vinculo */}
-          <div className="sm:col-span-3">
+          <div className="sm:col-span-2">
             <Select
               value={vinculo}
               onValueChange={(val) => {
@@ -225,13 +273,13 @@ export default function MembersPage() {
               }}
             >
               <SelectTrigger className="h-10 text-xs bg-slate-50/70">
-                <SelectValue placeholder="Filtrar por Vínculo" />
+                <SelectValue placeholder="Vínculo" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="todos">Todos os Vínculos</SelectItem>
-                <SelectItem value="associado">Apenas Associados</SelectItem>
-                <SelectItem value="funcionario">Apenas Funcionários (Isentos)</SelectItem>
-                <SelectItem value="diretoria">Apenas Diretoria (Isentos)</SelectItem>
+                <SelectItem value="todos">Todos Vínculos</SelectItem>
+                <SelectItem value="associado">Associados</SelectItem>
+                <SelectItem value="funcionario">Funcionários</SelectItem>
+                <SelectItem value="diretoria">Diretoria</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -308,7 +356,10 @@ export default function MembersPage() {
               >
                 <div className="flex items-start justify-between">
                   <div>
-                    <h4 className="font-bold text-[#1A2B3C] text-sm">{m.nome}</h4>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <h4 className="font-bold text-[#1A2B3C] text-sm">{m.nome}</h4>
+                      {getStatusBadge(m)}
+                    </div>
                     <p className="text-xs text-slate-500">CPF: {m.cpf || 'Não informado'}</p>
                   </div>
                   {getVinculoBadge(m.vinculo)}
@@ -369,6 +420,7 @@ export default function MembersPage() {
                     Nome Completo <ArrowUpDown className="h-3 w-3" />
                   </div>
                 </th>
+                <th className="px-3 py-3 whitespace-nowrap">Situação</th>
                 <th className="px-3 py-3 whitespace-nowrap">CPF</th>
                 <th className="px-3 py-3 whitespace-nowrap">CEP</th>
                 <th className="px-3 py-3 whitespace-nowrap">Vínculo</th>
@@ -383,13 +435,13 @@ export default function MembersPage() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={10} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={11} className="px-4 py-8 text-center text-slate-500">
                     Carregando associados...
                   </td>
                 </tr>
               ) : members.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={11} className="px-4 py-8 text-center text-slate-500">
                     Nenhum associado encontrado.
                   </td>
                 </tr>
@@ -404,6 +456,7 @@ export default function MembersPage() {
                       <div className="font-semibold text-[#1A2B3C]">{m.nome}</div>
                       {m.email && <div className="text-[11px] text-slate-400">{m.email}</div>}
                     </td>
+                    <td className="px-3 py-3 whitespace-nowrap">{getStatusBadge(m)}</td>
                     <td className="px-3 py-3 font-mono text-slate-600">{m.cpf || '-'}</td>
                     <td className="px-3 py-3 font-mono text-slate-600">{m.cep || '-'}</td>
                     <td className="px-3 py-3 whitespace-nowrap">{getVinculoBadge(m.vinculo)}</td>
