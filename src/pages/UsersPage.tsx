@@ -1,16 +1,20 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import {
   UserCog,
   Plus,
   Shield,
   ShieldCheck,
   ShieldAlert,
-  UserCheck,
-  UserX,
-  Mail,
   Edit2,
   Trash2,
+  Search,
+  ExternalLink,
+  User as UserIcon,
+  Users,
+  CheckCircle2,
+  XCircle,
 } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
@@ -30,18 +34,45 @@ import {
 } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/hooks/use-toast'
-import { getUsers, updateUser, createUser, deleteUser } from '@/services/users'
-import { User, PerfilType } from '@/types/association'
+import {
+  getUsers,
+  getSystemMembers,
+  updateUser,
+  createUser,
+  deleteUser,
+  updateMemberSystemAccess,
+} from '@/services/users'
+import { User, Member, PerfilType } from '@/types/association'
 import { useAuth } from '@/contexts/AuthContext'
+import { formatCpf, normalizeCpf } from '@/lib/cpf'
+
+export type UnifiedUserRow = {
+  id: string
+  source: 'user' | 'member'
+  nome: string
+  cpf: string
+  email: string
+  perfil?: PerfilType
+  usuario_sistema: boolean
+  created?: string
+  memberId?: string
+  originalUser?: User
+  originalMember?: Member
+}
 
 export default function UsersPage() {
   const { toast } = useToast()
-  const { user: currentUser } = useAuth()
+  const { user: currentUser, perfil: currentPerfil } = useAuth()
+  const isAdmin = currentPerfil === 'admin' || currentUser?.perfil === 'admin'
 
   const [users, setUsers] = useState<User[]>([])
+  const [systemMembers, setSystemMembers] = useState<Member[]>([])
   const [loading, setLoading] = useState(true)
+  const [searchTerm, setSearchTerm] = useState('')
+  const [profileFilter, setProfileFilter] = useState<string>('todos')
+  const [originFilter, setOriginFilter] = useState<string>('todos')
 
-  // Modais
+  // Modais para Usuário do Sistema
   const [userModalOpen, setUserModalOpen] = useState(false)
   const [editingUser, setEditingUser] = useState<User | null>(null)
   const [formData, setFormData] = useState<{
@@ -58,16 +89,28 @@ export default function UsersPage() {
     password: '',
   })
 
+  // Modal para editar perfil/acesso de associado
+  const [editMemberModalOpen, setEditMemberModalOpen] = useState(false)
+  const [editingMember, setEditingMember] = useState<Member | null>(null)
+  const [memberFormData, setMemberFormData] = useState<{
+    perfil: PerfilType
+    usuario_sistema: boolean
+  }>({
+    perfil: 'atendente',
+    usuario_sistema: true,
+  })
+
   const fetchUsersList = useCallback(async () => {
     try {
       setLoading(true)
-      const res = await getUsers()
-      setUsers(res)
+      const [usersRes, membersRes] = await Promise.all([getUsers(), getSystemMembers()])
+      setUsers(usersRes)
+      setSystemMembers(membersRes)
     } catch (err) {
       console.error(err)
       toast({
         title: 'Erro ao carregar usuários',
-        description: 'Não foi possível carregar os usuários.',
+        description: 'Não foi possível carregar os usuários e associados.',
         variant: 'destructive',
       })
     } finally {
@@ -78,6 +121,118 @@ export default function UsersPage() {
   useEffect(() => {
     fetchUsersList()
   }, [fetchUsersList])
+
+  // Lista unificada sem duplicatas
+  const unifiedRows = useMemo<UnifiedUserRow[]>(() => {
+    const list: UnifiedUserRow[] = []
+
+    // Mapeamentos para detecção de duplicatas
+    const seenEmails = new Set<string>()
+    const seenCpfs = new Set<string>()
+
+    // 1. Adicionar usuários manuais (coleção users)
+    for (const u of users) {
+      const emailNorm = (u.email || '').trim().toLowerCase()
+      if (emailNorm) seenEmails.add(emailNorm)
+
+      // Se o usuário tiver associado vinculado ou campo de cpf (se existir)
+      const cpfRaw = (u as { cpf?: string }).cpf || ''
+      const cpfNorm = normalizeCpf(cpfRaw)
+      if (cpfNorm) seenCpfs.add(cpfNorm)
+
+      // Verificar se coincide com algum associado da lista do sistema para vincular o memberId
+      const matchingMember = systemMembers.find((m) => {
+        const mEmail = (m.email || '').trim().toLowerCase()
+        const mCpf = normalizeCpf(m.cpf || '')
+        return (
+          (emailNorm && mEmail && emailNorm === mEmail) || (cpfNorm && mCpf && cpfNorm === mCpf)
+        )
+      })
+
+      if (matchingMember) {
+        const mCpf = normalizeCpf(matchingMember.cpf || '')
+        if (mCpf) seenCpfs.add(mCpf)
+      }
+
+      list.push({
+        id: `user-${u.id}`,
+        source: 'user',
+        nome: u.nome_completo || u.name || 'Sem nome',
+        cpf: matchingMember?.cpf
+          ? formatCpf(matchingMember.cpf)
+          : cpfNorm
+            ? formatCpf(cpfNorm)
+            : '-',
+        email: u.email || '-',
+        perfil: u.perfil || 'atendente',
+        usuario_sistema: u.usuario_sistema !== false,
+        created: u.created,
+        memberId: matchingMember?.id,
+        originalUser: u,
+        originalMember: matchingMember,
+      })
+    }
+
+    // 2. Adicionar associados com usuario_sistema = true que ainda não foram cobertos por um usuário manual
+    for (const m of systemMembers) {
+      const mEmailNorm = (m.email || '').trim().toLowerCase()
+      const mCpfNorm = normalizeCpf(m.cpf || '')
+
+      const alreadyInUsers =
+        (mEmailNorm && seenEmails.has(mEmailNorm)) || (mCpfNorm && seenCpfs.has(mCpfNorm))
+
+      if (!alreadyInUsers) {
+        if (mEmailNorm) seenEmails.add(mEmailNorm)
+        if (mCpfNorm) seenCpfs.add(mCpfNorm)
+
+        list.push({
+          id: `member-${m.id}`,
+          source: 'member',
+          nome: m.nome || 'Associado Sem Nome',
+          cpf: m.cpf ? formatCpf(m.cpf) : '-',
+          email: m.email || '-',
+          perfil: m.perfil || 'atendente',
+          usuario_sistema: Boolean(m.usuario_sistema),
+          created: m.created,
+          memberId: m.id,
+          originalMember: m,
+        })
+      }
+    }
+
+    return list
+  }, [users, systemMembers])
+
+  // Filtragem e busca instantânea
+  const filteredRows = useMemo(() => {
+    return unifiedRows.filter((row) => {
+      // Filtro de perfil
+      if (profileFilter !== 'todos' && row.perfil !== profileFilter) {
+        return false
+      }
+
+      // Filtro de origem
+      if (originFilter === 'usuarios' && row.source !== 'user') return false
+      if (originFilter === 'associados' && row.source !== 'member') return false
+
+      // Busca por nome, email ou CPF
+      if (searchTerm.trim()) {
+        const term = searchTerm.toLowerCase().trim()
+        const termCpf = normalizeCpf(term)
+        const rowCpfNorm = normalizeCpf(row.cpf)
+
+        const matchNome = row.nome.toLowerCase().includes(term)
+        const matchEmail = row.email.toLowerCase().includes(term)
+        const matchCpf = rowCpfNorm.includes(termCpf || term)
+
+        if (!matchNome && !matchEmail && !matchCpf) {
+          return false
+        }
+      }
+
+      return true
+    })
+  }, [unifiedRows, profileFilter, originFilter, searchTerm])
 
   const handleOpenCreate = () => {
     setEditingUser(null)
@@ -91,7 +246,7 @@ export default function UsersPage() {
     setUserModalOpen(true)
   }
 
-  const handleOpenEdit = (u: User) => {
+  const handleOpenEditUser = (u: User) => {
     setEditingUser(u)
     setFormData({
       email: u.email,
@@ -103,12 +258,41 @@ export default function UsersPage() {
     setUserModalOpen(true)
   }
 
-  const handleToggleAccess = async (u: User, currentVal: boolean) => {
+  const handleOpenEditMember = (m: Member) => {
+    setEditingMember(m)
+    setMemberFormData({
+      perfil: m.perfil || 'atendente',
+      usuario_sistema: m.usuario_sistema ?? true,
+    })
+    setEditMemberModalOpen(true)
+  }
+
+  const handleToggleAccess = async (row: UnifiedUserRow) => {
+    if (!isAdmin) {
+      toast({
+        title: 'Ação não permitida',
+        description: 'Apenas administradores podem alterar o acesso ao sistema.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    const nextVal = !row.usuario_sistema
+
     try {
-      await updateUser(u.id, { usuario_sistema: !currentVal })
+      if (row.source === 'user' && row.originalUser) {
+        await updateUser(row.originalUser.id, { usuario_sistema: nextVal })
+        // Se também tiver vínculo com associado, atualiza em sincronia
+        if (row.originalMember) {
+          await updateMemberSystemAccess(row.originalMember.id, { usuario_sistema: nextVal })
+        }
+      } else if (row.source === 'member' && row.originalMember) {
+        await updateMemberSystemAccess(row.originalMember.id, { usuario_sistema: nextVal })
+      }
+
       toast({
         title: 'Acesso atualizado',
-        description: `Usuário ${!currentVal ? 'habilitado' : 'desabilitado'} com sucesso.`,
+        description: `Acesso do usuário ${nextVal ? 'habilitado' : 'desabilitado'} com sucesso.`,
       })
       fetchUsersList()
     } catch (err: unknown) {
@@ -120,7 +304,7 @@ export default function UsersPage() {
     }
   }
 
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!formData.email.trim()) {
       toast({ title: 'Atenção', description: 'O e-mail é obrigatório.', variant: 'destructive' })
@@ -158,48 +342,85 @@ export default function UsersPage() {
     }
   }
 
-  const handleDelete = async (u: User) => {
-    if (u.id === currentUser?.id) {
-      toast({
-        title: 'Atenção',
-        description: 'Você não pode excluir seu próprio usuário logado.',
-        variant: 'destructive',
-      })
-      return
-    }
-    if (!confirm(`Deseja realmente remover o usuário ${u.email}?`)) return
+  const handleSaveMemberAccess = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editingMember) return
 
     try {
-      await deleteUser(u.id)
-      toast({ title: 'Usuário removido' })
+      await updateMemberSystemAccess(editingMember.id, {
+        perfil: memberFormData.perfil,
+        usuario_sistema: memberFormData.usuario_sistema,
+      })
+      toast({ title: 'Sucesso', description: 'Acesso do associado atualizado com sucesso!' })
+      setEditMemberModalOpen(false)
       fetchUsersList()
     } catch (err: unknown) {
       toast({
-        title: 'Erro',
-        description: err instanceof Error ? err.message : 'Falha ao remover.',
+        title: 'Erro ao salvar',
+        description: err instanceof Error ? err.message : 'Falha na operação.',
         variant: 'destructive',
       })
+    }
+  }
+
+  const handleDelete = async (row: UnifiedUserRow) => {
+    if (row.source === 'user' && row.originalUser) {
+      const u = row.originalUser
+      if (u.id === currentUser?.id) {
+        toast({
+          title: 'Atenção',
+          description: 'Você não pode excluir seu próprio usuário logado.',
+          variant: 'destructive',
+        })
+        return
+      }
+      if (!confirm(`Deseja realmente remover o usuário ${u.email}?`)) return
+
+      try {
+        await deleteUser(u.id)
+        toast({ title: 'Usuário removido' })
+        fetchUsersList()
+      } catch (err: unknown) {
+        toast({
+          title: 'Erro',
+          description: err instanceof Error ? err.message : 'Falha ao remover.',
+          variant: 'destructive',
+        })
+      }
+    } else if (row.source === 'member' && row.originalMember) {
+      if (!confirm(`Deseja desativar o acesso ao sistema do associado ${row.nome}?`)) return
+      try {
+        await updateMemberSystemAccess(row.originalMember.id, { usuario_sistema: false })
+        toast({ title: 'Acesso ao sistema removido para o associado' })
+        fetchUsersList()
+      } catch (err: unknown) {
+        toast({
+          title: 'Erro',
+          description: err instanceof Error ? err.message : 'Falha ao remover acesso.',
+          variant: 'destructive',
+        })
+      }
     }
   }
 
   const getPerfilBadge = (p?: PerfilType) => {
     if (p === 'admin') {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold bg-purple-100 text-purple-800">
-          <ShieldAlert className="h-3 w-3" /> Administrador (Acesso Total)
+        <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold bg-purple-100 text-purple-800 border border-purple-200">
+          <ShieldAlert className="h-3 w-3" /> Administrador
         </span>
       )
     }
     if (p === 'analista') {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold bg-blue-100 text-blue-800">
-          <ShieldCheck className="h-3 w-3" /> Analista (Financeiro & Serviços)
+        <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold bg-blue-100 text-blue-800 border border-blue-200">
+          <ShieldCheck className="h-3 w-3" /> Analista
         </span>
       )
     }
     return (
-      <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold bg-teal-100 text-teal-800">
-        <Shield className="h-3 w-3" /> Atendente (Associados & Agenda)
+      <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold bg-teal-100 text-teal-800 border border-teal-200">
+        <Shield className="h-3 w-3" /> Atendente
       </span>
     )
   }
@@ -214,17 +435,19 @@ export default function UsersPage() {
             Gerenciamento de Usuários do Sistema
           </h2>
           <p className="text-sm text-slate-500">
-            Controle de acessos, flag "Usuário do Sistema" e atribuição de perfis de permissão.
+            Usuários manuais e associados com acesso habilitado ao sistema web, perfis e permissões.
           </p>
         </div>
 
-        <Button
-          onClick={handleOpenCreate}
-          className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-2 h-10 shadow-sm"
-        >
-          <Plus className="h-4 w-4" />
-          Novo Usuário
-        </Button>
+        {isAdmin && (
+          <Button
+            onClick={handleOpenCreate}
+            className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-2 h-10 shadow-sm"
+          >
+            <Plus className="h-4 w-4" />
+            Novo Usuário Manual
+          </Button>
+        )}
       </div>
 
       {/* Permissions Guide Info Box */}
@@ -252,16 +475,56 @@ export default function UsersPage() {
         </div>
       </div>
 
-      {/* Users Table */}
+      {/* Filtros e Barra de Pesquisa Instantânea */}
+      <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <Input
+            placeholder="Pesquisar por nome, CPF ou e-mail..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-9 h-9 text-xs"
+          />
+        </div>
+
+        <div className="flex gap-2 items-center">
+          <Select value={profileFilter} onValueChange={setProfileFilter}>
+            <SelectTrigger className="w-[140px] h-9 text-xs">
+              <SelectValue placeholder="Perfil" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todos">Todos Perfis</SelectItem>
+              <SelectItem value="admin">Administrador</SelectItem>
+              <SelectItem value="analista">Analista</SelectItem>
+              <SelectItem value="atendente">Atendente</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select value={originFilter} onValueChange={setOriginFilter}>
+            <SelectTrigger className="w-[150px] h-9 text-xs">
+              <SelectValue placeholder="Origem" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todos">Todas Origens</SelectItem>
+              <SelectItem value="usuarios">Usuários Manuais</SelectItem>
+              <SelectItem value="associados">Associados</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      {/* Users & System Members Table */}
       <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="bg-[#F1F5F9] text-slate-700 font-semibold border-b">
                 <th className="px-4 py-3">Nome / Usuário</th>
+                <th className="px-3 py-3">CPF</th>
                 <th className="px-3 py-3">E-mail</th>
                 <th className="px-3 py-3">Perfil de Acesso</th>
-                <th className="px-3 py-3">Usuário do Sistema</th>
+                <th className="px-3 py-3">Origem / Vínculo</th>
+                <th className="px-3 py-3">Acesso ao Sistema</th>
                 <th className="px-3 py-3">Data Cadastro</th>
                 <th className="px-3 py-3 text-right">Ações</th>
               </tr>
@@ -269,66 +532,144 @@ export default function UsersPage() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                    Carregando usuários...
+                  <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                    Carregando usuários do sistema e associados...
                   </td>
                 </tr>
-              ) : users.length === 0 ? (
+              ) : filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                    Nenhum usuário encontrado.
+                  <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                    Nenhum usuário ou associado encontrado para os filtros selecionados.
                   </td>
                 </tr>
               ) : (
-                users.map((u) => {
-                  const isActive = u.usuario_sistema !== false
+                filteredRows.map((row) => {
+                  const isActive = row.usuario_sistema
+
                   return (
-                    <tr key={u.id} className="hover:bg-slate-50 transition-colors">
+                    <tr key={row.id} className="hover:bg-slate-50 transition-colors">
                       <td className="px-4 py-3 font-semibold text-[#1A2B3C]">
-                        {u.nome_completo || u.name || 'Sem nome'}
+                        <div className="flex items-center gap-2">
+                          {row.source === 'user' ? (
+                            <UserIcon className="h-4 w-4 text-slate-500 shrink-0" />
+                          ) : (
+                            <Users className="h-4 w-4 text-[#2E9E6B] shrink-0" />
+                          )}
+                          <span>{row.nome}</span>
+                        </div>
                       </td>
-                      <td className="px-3 py-3 text-slate-600 font-mono">{u.email}</td>
-                      <td className="px-3 py-3">{getPerfilBadge(u.perfil)}</td>
+
+                      <td className="px-3 py-3 text-slate-600 font-mono">{row.cpf}</td>
+
+                      <td className="px-3 py-3 text-slate-600 font-mono">{row.email}</td>
+
+                      <td className="px-3 py-3">{getPerfilBadge(row.perfil)}</td>
+
+                      <td className="px-3 py-3">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {row.source === 'user' && (
+                            <Badge
+                              variant="outline"
+                              className="bg-slate-50 text-slate-700 border-slate-300 font-normal"
+                            >
+                              Usuário Manual
+                            </Badge>
+                          )}
+                          {(row.source === 'member' || row.memberId) && (
+                            <Link
+                              to={`/associados/${row.memberId}`}
+                              className="inline-flex items-center gap-1 text-xs text-[#0F3A4D] hover:text-[#2E9E6B] hover:underline font-medium"
+                              title="Abrir ficha do associado"
+                            >
+                              <Badge className="bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100 flex items-center gap-1">
+                                Associado
+                                <ExternalLink className="h-3 w-3" />
+                              </Badge>
+                            </Link>
+                          )}
+                        </div>
+                      </td>
+
                       <td className="px-3 py-3">
                         <div className="flex items-center gap-2">
                           <Switch
+                            disabled={!isAdmin}
                             checked={isActive}
-                            onCheckedChange={() => handleToggleAccess(u, isActive)}
+                            onCheckedChange={() => handleToggleAccess(row)}
                           />
                           <span
                             className={
                               isActive
-                                ? 'text-emerald-700 font-medium'
-                                : 'text-slate-400 font-medium'
+                                ? 'text-emerald-700 font-medium inline-flex items-center gap-1'
+                                : 'text-slate-400 font-medium inline-flex items-center gap-1'
                             }
                           >
-                            {isActive ? 'Sim (Habilitado)' : 'Não (Bloqueado)'}
+                            {isActive ? (
+                              <>
+                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                                Sim (Ativo)
+                              </>
+                            ) : (
+                              <>
+                                <XCircle className="h-3.5 w-3.5 text-slate-400" />
+                                Não (Inativo)
+                              </>
+                            )}
                           </span>
                         </div>
                       </td>
+
                       <td className="px-3 py-3 text-slate-500">
-                        {u.created ? new Date(u.created).toLocaleDateString('pt-BR') : '-'}
+                        {row.created ? new Date(row.created).toLocaleDateString('pt-BR') : '-'}
                       </td>
+
                       <td className="px-3 py-3 text-right">
                         <div className="flex items-center justify-end gap-1">
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            onClick={() => handleOpenEdit(u)}
-                            className="h-8 w-8 text-slate-600 hover:bg-slate-100"
-                            title="Editar Perfil"
-                          >
-                            <Edit2 className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            onClick={() => handleDelete(u)}
-                            className="h-8 w-8 text-red-500 hover:bg-red-50"
-                            title="Excluir Usuário"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                          {row.source === 'user' && row.originalUser && (
+                            <>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                onClick={() => handleOpenEditUser(row.originalUser!)}
+                                className="h-8 w-8 text-slate-600 hover:bg-slate-100"
+                                title="Editar Perfil"
+                              >
+                                <Edit2 className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                onClick={() => handleDelete(row)}
+                                className="h-8 w-8 text-red-500 hover:bg-red-50"
+                                title="Excluir Usuário"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </>
+                          )}
+
+                          {row.source === 'member' && row.originalMember && (
+                            <>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                onClick={() => handleOpenEditMember(row.originalMember!)}
+                                className="h-8 w-8 text-slate-600 hover:bg-slate-100"
+                                title="Editar Permissões do Associado"
+                              >
+                                <Edit2 className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                onClick={() => handleDelete(row)}
+                                className="h-8 w-8 text-amber-600 hover:bg-amber-50"
+                                title="Desativar Acesso ao Sistema"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -340,7 +681,7 @@ export default function UsersPage() {
         </div>
       </div>
 
-      {/* Modal Criar / Editar Usuário */}
+      {/* Modal Criar / Editar Usuário Manual */}
       <Dialog open={userModalOpen} onOpenChange={setUserModalOpen}>
         <DialogContent className="max-w-[500px] rounded-xl border-t-4 border-t-[#0F3A4D] p-6 shadow-2xl">
           <DialogHeader>
@@ -349,7 +690,7 @@ export default function UsersPage() {
             </DialogTitle>
           </DialogHeader>
 
-          <form onSubmit={handleSave} className="space-y-4 py-2 text-xs">
+          <form onSubmit={handleSaveUser} className="space-y-4 py-2 text-xs">
             <div>
               <label className="font-semibold text-slate-700 block mb-1">Nome Completo</label>
               <Input
@@ -430,6 +771,82 @@ export default function UsersPage() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal Editar Acesso/Perfil de Associado */}
+      <Dialog open={editMemberModalOpen} onOpenChange={setEditMemberModalOpen}>
+        <DialogContent className="max-w-[480px] rounded-xl border-t-4 border-t-[#2E9E6B] p-6 shadow-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-[#0F3A4D]">
+              Acesso ao Sistema do Associado
+            </DialogTitle>
+          </DialogHeader>
+
+          {editingMember && (
+            <form onSubmit={handleSaveMemberAccess} className="space-y-4 py-2 text-xs">
+              <div className="rounded-lg bg-slate-50 p-3 border border-slate-200 space-y-1">
+                <p className="text-slate-800 font-semibold text-sm">{editingMember.nome}</p>
+                <p className="text-slate-500 text-xs font-mono">
+                  CPF: {editingMember.cpf ? formatCpf(editingMember.cpf) : 'Não informado'} |
+                  E-mail: {editingMember.email || 'Não informado'}
+                </p>
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">
+                  Perfil de Acesso *
+                </label>
+                <Select
+                  value={memberFormData.perfil}
+                  onValueChange={(val: PerfilType) =>
+                    setMemberFormData({ ...memberFormData, perfil: val })
+                  }
+                >
+                  <SelectTrigger className="h-9">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="atendente">Atendente (Associados & Serviços)</SelectItem>
+                    <SelectItem value="analista">
+                      Analista (Mensalidades, Benefícios & Agenda)
+                    </SelectItem>
+                    <SelectItem value="admin">Administrador (Acesso Irrestrito)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex items-center justify-between rounded-lg bg-slate-50 p-3 border border-slate-200">
+                <div>
+                  <span className="font-semibold text-slate-800 block">
+                    Acesso ao Sistema (Sim/Não)
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    Habilitar login e permissões no sistema web
+                  </span>
+                </div>
+                <Switch
+                  checked={memberFormData.usuario_sistema}
+                  onCheckedChange={(checked) =>
+                    setMemberFormData({ ...memberFormData, usuario_sistema: checked })
+                  }
+                />
+              </div>
+
+              <DialogFooter className="pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setEditMemberModalOpen(false)}
+                >
+                  Cancelar
+                </Button>
+                <Button type="submit" className="bg-[#2E9E6B] text-white hover:bg-[#258257]">
+                  Atualizar Acesso
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
         </DialogContent>
       </Dialog>
     </div>

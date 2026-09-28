@@ -1,10 +1,24 @@
 import pb from '@/lib/pocketbase/client'
-import { User, PerfilType } from '@/types/association'
+import { User, Member, PerfilType } from '@/types/association'
 
 export async function getUsers() {
   return await pb.collection('users').getFullList<User>({
     sort: '-created',
   })
+}
+
+export async function getSystemMembers() {
+  return await pb.collection('members').getFullList<Member>({
+    filter: 'usuario_sistema = true',
+    sort: 'nome',
+  })
+}
+
+export async function updateMemberSystemAccess(
+  id: string,
+  data: { usuario_sistema?: boolean; perfil?: PerfilType },
+) {
+  return await pb.collection('members').update<Member>(id, data)
 }
 
 export async function updateUser(id: string, data: Partial<User>) {

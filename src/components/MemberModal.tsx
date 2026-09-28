@@ -44,7 +44,8 @@ export const MemberModal: React.FC<MemberModalProps> = ({
   onSuccess,
 }) => {
   const { toast } = useToast()
-  const { user } = useAuth()
+  const { user, perfil: currentPerfil } = useAuth()
+  const isAdmin = currentPerfil === 'admin' || user?.perfil === 'admin'
   const [loading, setLoading] = useState(false)
   const [loadingCep, setLoadingCep] = useState(false)
   const [cepError, setCepError] = useState<string | null>(null)
@@ -265,7 +266,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
       return
     }
 
-    if (formData.usuario_sistema && !formData.perfil) {
+    if (isAdmin && formData.usuario_sistema && !formData.perfil) {
       toast({
         title: 'Perfil obrigatório',
         description: 'Quando "Usuário do Sistema" for Sim, o campo Perfil deve ser selecionado.',
@@ -373,7 +374,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
 
       const currentUserName = user?.nome_completo || user?.name || user?.email || 'Sistema'
 
-      const payload = {
+      const payload: Partial<Member> = {
         ...formData,
         cpf: cleanCpf,
         controle: cleanControle,
@@ -384,6 +385,17 @@ export const MemberModal: React.FC<MemberModalProps> = ({
         adesao: formData.adesao ? `${formData.adesao} 00:00:00.000Z` : undefined,
         motivo_exclusao: formData.motivo_exclusao?.trim() || '',
         data_exclusao: formData.data_exclusao ? `${formData.data_exclusao} 00:00:00.000Z` : '',
+      }
+
+      // Se o usuário logado NÃO for admin, preserva os valores originais ou desativa por segurança
+      if (!isAdmin) {
+        if (memberToEdit) {
+          payload.usuario_sistema = memberToEdit.usuario_sistema ?? false
+          payload.perfil = memberToEdit.perfil
+        } else {
+          payload.usuario_sistema = false
+          payload.perfil = undefined
+        }
       }
 
       if (memberToEdit) {
@@ -569,42 +581,46 @@ export const MemberModal: React.FC<MemberModalProps> = ({
                 </Select>
               </div>
 
-              <div className="flex flex-col justify-end">
-                <div className="flex items-center gap-2">
-                  <Switch
-                    id="user-sys"
-                    checked={formData.usuario_sistema || false}
-                    onCheckedChange={(checked) => handleChange('usuario_sistema', checked)}
-                  />
-                  <Label htmlFor="user-sys" className="text-xs font-medium cursor-pointer">
-                    Acesso ao Sistema?
-                  </Label>
-                </div>
-              </div>
+              {isAdmin && (
+                <>
+                  <div className="flex flex-col justify-end">
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        id="user-sys"
+                        checked={formData.usuario_sistema || false}
+                        onCheckedChange={(checked) => handleChange('usuario_sistema', checked)}
+                      />
+                      <Label htmlFor="user-sys" className="text-xs font-medium cursor-pointer">
+                        Acesso ao Sistema?
+                      </Label>
+                    </div>
+                  </div>
 
-              <div>
-                <Label className="text-xs font-medium">
-                  Perfil no Sistema
-                  {formData.usuario_sistema && <span className="text-red-500">*</span>}
-                </Label>
-                <Select
-                  disabled={!formData.usuario_sistema}
-                  value={formData.perfil || 'none'}
-                  onValueChange={(val) =>
-                    handleChange('perfil', val === 'none' ? undefined : (val as PerfilType))
-                  }
-                >
-                  <SelectTrigger className="h-9 text-xs bg-white disabled:bg-slate-100">
-                    <SelectValue placeholder="Selecione o perfil" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Nenhum</SelectItem>
-                    <SelectItem value="atendente">Atendente</SelectItem>
-                    <SelectItem value="analista">Analista</SelectItem>
-                    <SelectItem value="admin">Administrador</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+                  <div>
+                    <Label className="text-xs font-medium">
+                      Perfil no Sistema
+                      {formData.usuario_sistema && <span className="text-red-500">*</span>}
+                    </Label>
+                    <Select
+                      disabled={!formData.usuario_sistema}
+                      value={formData.perfil || 'none'}
+                      onValueChange={(val) =>
+                        handleChange('perfil', val === 'none' ? undefined : (val as PerfilType))
+                      }
+                    >
+                      <SelectTrigger className="h-9 text-xs bg-white disabled:bg-slate-100">
+                        <SelectValue placeholder="Selecione o perfil" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Nenhum</SelectItem>
+                        <SelectItem value="atendente">Atendente</SelectItem>
+                        <SelectItem value="analista">Analista</SelectItem>
+                        <SelectItem value="admin">Administrador</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 

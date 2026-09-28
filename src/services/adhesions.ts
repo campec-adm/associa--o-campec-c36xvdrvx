@@ -226,6 +226,12 @@ export async function approveAdhesionRequest(
     vinculo: 'associado',
   }
 
+  // Ficha pública de adesão nunca concede acesso de sistema por padrão
+  if (request.modo === 'adesao') {
+    memberData.usuario_sistema = false
+    memberData.perfil = undefined
+  }
+
   // Em nova adesão, definimos o direito_seguro calculado; em recadastramento, preserva-se o existente a menos que novo
   if (request.modo === 'adesao') {
     memberData.direito_seguro = direitoSeguro
