@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   FileText,
@@ -9,7 +9,9 @@ import {
   Calendar,
   User,
   Clock,
-  X,
+  Loader2,
+  AlertCircle,
+  RefreshCw,
 } from 'lucide-react'
 import {
   Dialog,
@@ -21,7 +23,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { AssociationDocument } from '@/types/association'
-import { getDocumentFileUrl } from '@/services/documents'
+import { getDocumentFileUrl, fetchDocumentBlob } from '@/services/documents'
 import { formatCpf } from '@/services/dependents'
 
 interface DocumentPreviewModalProps {
@@ -39,13 +41,67 @@ export function DocumentPreviewModal({
 }: DocumentPreviewModalProps) {
   const navigate = useNavigate()
 
-  if (!doc) return null
+  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null)
+  const [pdfLoading, setPdfLoading] = useState(false)
+  const [pdfError, setPdfError] = useState<string | null>(null)
+  const [retryKey, setRetryKey] = useState(0)
 
-  const isPdf = doc.arquivo.toLowerCase().endsWith('.pdf')
-  const isImage = /\.(jpe?g|png|webp|gif|bmp)$/i.test(doc.arquivo)
-  const viewUrl = getDocumentFileUrl(doc, false)
-  const downloadUrl = getDocumentFileUrl(doc, true)
-  const member = doc.expand?.member
+  const isPdf = !!doc?.arquivo && doc.arquivo.toLowerCase().endsWith('.pdf')
+  const isImage = !!doc?.arquivo && /\.(jpe?g|png|webp|gif|bmp)$/i.test(doc.arquivo)
+  const viewUrl = doc ? getDocumentFileUrl(doc, false) : ''
+  const downloadUrl = doc ? getDocumentFileUrl(doc, true) : ''
+  const member = doc?.expand?.member
+
+  useEffect(() => {
+    if (!open || !doc || !isPdf) {
+      setPdfBlobUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev)
+        return null
+      })
+      setPdfLoading(false)
+      setPdfError(null)
+      return
+    }
+
+    const abortController = new AbortController()
+    let activeUrl: string | null = null
+
+    setPdfLoading(true)
+    setPdfError(null)
+
+    fetchDocumentBlob(doc, abortController.signal)
+      .then((blob) => {
+        if (!abortController.signal.aborted) {
+          const url = URL.createObjectURL(blob)
+          activeUrl = url
+          setPdfBlobUrl(url)
+          setPdfLoading(false)
+        }
+      })
+      .catch((err) => {
+        if (abortController.signal.aborted) return
+        console.error('Erro ao carregar PDF do documento:', err)
+        setPdfError(
+          'Não foi possível renderizar a pré-visualização do PDF diretamente na tela. Você pode tentar recarregar ou abrir/baixar usando os botões abaixo.',
+        )
+        setPdfLoading(false)
+      })
+
+    return () => {
+      abortController.abort()
+      if (activeUrl) {
+        URL.revokeObjectURL(activeUrl)
+      }
+      setPdfBlobUrl((prev) => {
+        if (prev && prev !== activeUrl) {
+          URL.revokeObjectURL(prev)
+        }
+        return null
+      })
+    }
+  }, [open, doc?.id, doc?.arquivo, isPdf, retryKey])
+
+  if (!doc) return null
 
   const badgeClass =
     doc.tipo === 'Ficha de Adesão'
@@ -131,11 +187,63 @@ export function DocumentPreviewModal({
         {/* Área de Visualização do Arquivo */}
         <div className="flex-1 min-h-[350px] max-h-[58vh] overflow-auto my-2 rounded-lg border border-slate-200 bg-slate-50/60 p-1 flex items-center justify-center">
           {isPdf ? (
-            <iframe
-              src={viewUrl}
-              title={doc.arquivo}
-              className="w-full h-full min-h-[460px] rounded border-0 bg-white"
-            />
+            pdfLoading ? (
+              <div className="flex flex-col items-center justify-center p-8 text-center space-y-3 text-slate-500">
+                <Loader2 className="h-8 w-8 animate-spin text-[#0F3A4D]" />
+                <p className="text-xs font-medium text-slate-700">
+                  Carregando visualizador seguro de PDF...
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  Preparando documento para visualização local
+                </p>
+              </div>
+            ) : pdfError ? (
+              <div className="p-6 text-center text-xs text-slate-600 space-y-3 max-w-md">
+                <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-amber-100 text-amber-700 mx-auto">
+                  <AlertCircle className="h-6 w-6" />
+                </div>
+                <p className="text-sm font-semibold text-slate-800">
+                  Falha ao exibir pré-visualização embutida
+                </p>
+                <p className="text-slate-500">{pdfError}</p>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setRetryKey((k) => k + 1)}
+                    className="text-xs gap-1.5"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" /> Tentar novamente
+                  </Button>
+                  <Button
+                    asChild
+                    variant="default"
+                    size="sm"
+                    className="text-xs gap-1.5 bg-[#0F3A4D] hover:bg-[#0C2F3D] text-white"
+                  >
+                    <a href={viewUrl} target="_blank" rel="noopener noreferrer">
+                      <ExternalLink className="h-3.5 w-3.5" /> Abrir em Nova Aba
+                    </a>
+                  </Button>
+                  <Button asChild variant="outline" size="sm" className="text-xs gap-1.5">
+                    <a href={downloadUrl} download>
+                      <Download className="h-3.5 w-3.5" /> Baixar Arquivo
+                    </a>
+                  </Button>
+                </div>
+              </div>
+            ) : pdfBlobUrl ? (
+              <iframe
+                src={pdfBlobUrl}
+                title={doc.arquivo}
+                className="w-full h-full min-h-[460px] rounded border-0 bg-white"
+              />
+            ) : (
+              <div className="p-8 text-center text-xs text-slate-500">
+                Nenhum arquivo disponível para pré-visualização.
+              </div>
+            )
           ) : isImage ? (
             <div className="p-2 flex items-center justify-center w-full h-full">
               <img

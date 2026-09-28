@@ -26,6 +26,36 @@ export function getDocumentFileUrl(
 }
 
 /**
+ * Busca o arquivo de um documento como Blob usando fetch autenticado com as credenciais do PocketBase.
+ * Isso permite contornar restrições de cross-origin/X-Frame-Options no iframe de pré-visualização.
+ */
+export async function fetchDocumentBlob(
+  doc: AssociationDocument | { id: string; arquivo: string },
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const url = getDocumentFileUrl(doc, false)
+  if (!url) {
+    throw new Error('URL do documento inválida')
+  }
+
+  const headers: Record<string, string> = {}
+  if (pb.authStore.token) {
+    headers['Authorization'] = pb.authStore.token
+  }
+
+  const response = await fetch(url, {
+    headers,
+    signal,
+  })
+
+  if (!response.ok) {
+    throw new Error(`Falha ao carregar o arquivo (${response.status}: ${response.statusText})`)
+  }
+
+  return await response.blob()
+}
+
+/**
  * Inferência de tipo documental por palavras-chave presentes no nome do arquivo.
  */
 export function inferDocumentType(fileName: string): DocumentTipo {
