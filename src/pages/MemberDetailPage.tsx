@@ -267,11 +267,6 @@ export default function MemberDetailPage() {
                     Associado Contribuinte
                   </span>
                 )}
-                {member.usuario_sistema && (
-                  <Badge variant="outline" className="text-blue-700 bg-blue-50 border-blue-200">
-                    Acesso Sistema: {member.perfil || 'Usuário'}
-                  </Badge>
-                )}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-4 text-xs text-slate-500">
                 <span>

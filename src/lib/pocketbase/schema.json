@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-28T23:27:36.545Z",
+  "generatedAt": "2026-09-28T23:40:50.681Z",
   "collections": [
     {
       "name": "users",
@@ -53,6 +53,24 @@
         },
         {
           "name": "nome_completo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "member_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "member_cpf",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "member_nome",
           "type": "text",
           "required": false,
           "system": false
@@ -1325,6 +1343,52 @@
         "CREATE INDEX idx_exclusion_reasons_controle ON exclusion_reasons (controle)",
         "CREATE INDEX idx_exclusion_reasons_descricao ON exclusion_reasons (descricao)"
       ]
+    },
+    {
+      "name": "profiles",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
+        "update": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
+        "delete": "@request.auth.id != '' && @request.auth.perfil = 'admin'"
+      },
+      "fields": [
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "codigo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": ["CREATE UNIQUE INDEX idx_profiles_nome ON profiles (nome)"]
     }
   ]
 }

@@ -20,6 +20,7 @@ import BenefitsPage from '@/pages/BenefitsPage'
 import ServicesPage from '@/pages/ServicesPage'
 import UsersPage from '@/pages/UsersPage'
 import ExclusionReasonsPage from '@/pages/ExclusionReasonsPage'
+import ProfilesPage from '@/pages/ProfilesPage'
 import AdhesionsPage from '@/pages/AdhesionsPage'
 import PublicAdhesionPage from '@/pages/PublicAdhesionPage'
 import PublicCheckoutPage from '@/pages/PublicCheckoutPage'
@@ -132,6 +133,14 @@ const App = () => (
               element={
                 <ProtectedRoute allowedPerfis={['admin']}>
                   <ExclusionReasonsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/perfis"
+              element={
+                <ProtectedRoute allowedPerfis={['admin']}>
+                  <ProfilesPage />
                 </ProtectedRoute>
               }
             />

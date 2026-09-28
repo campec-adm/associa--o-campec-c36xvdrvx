@@ -1,5 +1,5 @@
 export type VinculoType = 'associado' | 'funcionario' | 'diretoria'
-export type PerfilType = 'atendente' | 'analista' | 'admin'
+export type PerfilType = 'atendente' | 'analista' | 'admin' | (string & {})
 export type PaymentStatus = 'pago' | 'pendente' | 'atrasado'
 export type PaymentMethod = 'holerite' | 'boleto' | 'debito' | 'cartao'
 export type ServiceType = 'advogado' | 'pilates' | 'massagista' | 'outros'
@@ -15,6 +15,15 @@ export interface ExclusionReason {
   updated: string
 }
 
+export interface ProfileRecord {
+  id: string
+  nome: string
+  codigo?: string
+  descricao?: string
+  created: string
+  updated: string
+}
+
 export interface User {
   id: string
   email: string
@@ -23,6 +32,9 @@ export interface User {
   perfil?: PerfilType
   usuario_sistema?: boolean
   avatar?: string
+  member_id?: string
+  member_cpf?: string
+  member_nome?: string
   created: string
   updated: string
 }

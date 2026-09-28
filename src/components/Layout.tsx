@@ -181,6 +181,12 @@ export default function Layout() {
           icon: UserX,
           roles: ['admin'],
         },
+        {
+          to: '/perfis',
+          label: 'Perfis de Usuário',
+          icon: ShieldCheck,
+          roles: ['admin'],
+        },
       ],
     },
   ]
@@ -224,6 +230,7 @@ export default function Layout() {
     if (path.startsWith('/servicos')) return 'Agenda de Serviços & Profissionais'
     if (path.startsWith('/usuarios')) return 'Administração de Usuários'
     if (path.startsWith('/motivos-exclusao')) return 'Motivos de Exclusão'
+    if (path.startsWith('/perfis')) return 'Perfis de Usuário'
     return 'Gestão de Associação'
   }
 
