@@ -209,12 +209,30 @@ export default function IndexPage() {
         let exclusoesAnoAtual = 0
         let exclusoesTotalGeral = 0
 
-        // Analisa os membros com data_exclusao preenchida
+        // Analisa os membros com data_exclusao preenchida (ou motivo de exclusão registrado)
         members.forEach((m) => {
           if (m.data_exclusao) {
             exclusoesTotalGeral++
-            const d = new Date(m.data_exclusao)
-            if (!isNaN(d.getTime())) {
+            // Suporta formatos ISO ("2002-12-20", "2002-12-20 00:00:00.000Z") e fallback de 8 dígitos compactos se houver
+            let d: Date | null = null
+            const raw = String(m.data_exclusao).trim()
+            if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
+              d = new Date(
+                raw.includes('T') || raw.includes(' ')
+                  ? raw.replace(' ', 'T')
+                  : `${raw}T00:00:00.000Z`,
+              )
+            } else if (/^\d{8}$/.test(raw)) {
+              const y = raw.substring(0, 4)
+              const mo = raw.substring(4, 6)
+              const dy = raw.substring(6, 8)
+              d = new Date(`${y}-${mo}-${dy}T00:00:00.000Z`)
+            } else {
+              const parsed = new Date(raw)
+              if (!isNaN(parsed.getTime())) d = parsed
+            }
+
+            if (d && !isNaN(d.getTime())) {
               const y = d.getUTCFullYear()
               const mIdx = d.getUTCMonth() // 0..11
               if (y === currentYear) {
@@ -229,6 +247,9 @@ export default function IndexPage() {
                 bucketMap.set(key, (bucketMap.get(key) || 0) + 1)
               }
             }
+          } else if (m.motivo_exclusao) {
+            // Se tiver motivo_exclusao mas não tiver data_exclusao, ainda conta no total geral de excluídos
+            exclusoesTotalGeral++
           }
         })
 

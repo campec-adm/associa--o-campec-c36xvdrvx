@@ -47,6 +47,7 @@ import { MemberModal } from '@/components/MemberModal'
 import { DocumentBatchImportModal } from '@/components/DocumentBatchImportModal'
 import { useRealtime } from '@/hooks/use-realtime'
 import { CATEGORIAS_OFICIAIS, getCategoriaLabel } from '@/lib/constants/categories'
+import { formatMotivoExclusao } from '@/lib/constants/exclusions'
 
 export default function MembersPage() {
   const navigate = useNavigate()
@@ -158,9 +159,10 @@ export default function MembersPage() {
           dataFormatada = d.toLocaleDateString('pt-BR')
         }
       }
+      const motivoLabel = formatMotivoExclusao(m.motivo_exclusao)
       return (
         <span
-          title={`Excluído por: ${m.motivo_exclusao || 'Motivo não informado'}${dataFormatada ? ` em ${dataFormatada}` : ''}`}
+          title={`Excluído por ${motivoLabel}${dataFormatada ? ` em ${dataFormatada}` : ''}`}
           className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-300"
         >
           ● Excluído

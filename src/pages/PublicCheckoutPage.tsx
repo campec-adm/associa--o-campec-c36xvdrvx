@@ -41,6 +41,7 @@ import {
   StripeCheckoutCreateResponse,
   StripeSessionCheckResponse,
 } from '@/services/checkout'
+import { formatMotivoExclusao } from '@/lib/constants/exclusions'
 
 export default function PublicCheckoutPage() {
   const [searchParams] = useSearchParams()
@@ -556,10 +557,8 @@ export default function PublicCheckoutPage() {
                   Boolean(consultData.motivo_exclusao || consultData.data_exclusao) ||
                   Boolean(consultData.member.motivo_exclusao || consultData.member.data_exclusao)
 
-                const motivoStr =
-                  consultData.motivo_exclusao ||
-                  consultData.member.motivo_exclusao ||
-                  'Motivo não informado'
+                const rawMotivo = consultData.motivo_exclusao || consultData.member.motivo_exclusao
+                const motivoStr = formatMotivoExclusao(rawMotivo)
 
                 const rawDate = consultData.data_exclusao || consultData.member.data_exclusao
                 let dataExclusaoFormatada = ''
@@ -580,7 +579,7 @@ export default function PublicCheckoutPage() {
                         </div>
                         <div className="space-y-1">
                           <h3 className="text-sm font-bold text-rose-900">
-                            Associado Excluído por &ldquo;{motivoStr}&rdquo;
+                            Associado Excluído por {motivoStr}
                             {dataExclusaoFormatada ? ` em ${dataExclusaoFormatada}` : ''}
                           </h3>
                           <p className="text-xs text-rose-700">

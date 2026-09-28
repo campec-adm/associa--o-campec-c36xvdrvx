@@ -413,7 +413,11 @@ export async function precheckExclusionsImportCsv(
       conflictReason = 'Associado não encontrado no sistema por CPF nem Controle'
     } else if (matchedMember.data_exclusao || matchedMember.motivo_exclusao) {
       status = 'db_duplicate'
-      conflictReason = `Associado já consta como excluído: "${matchedMember.motivo_exclusao || 'Motivo registrado'}"`
+      const displayMotivo =
+        matchedMember.motivo_exclusao && !/^\d{8}$/.test(matchedMember.motivo_exclusao.trim())
+          ? matchedMember.motivo_exclusao
+          : 'Motivo não informado'
+      conflictReason = `Associado já consta como excluído: "${displayMotivo}"`
     }
 
     if (fileKey && !seenInFile.has(fileKey)) {

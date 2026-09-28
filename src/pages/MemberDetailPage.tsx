@@ -60,6 +60,7 @@ import { DocumentBatchImportModal } from '@/components/DocumentBatchImportModal'
 import { DocumentPreviewModal } from '@/components/DocumentPreviewModal'
 import { getCategoriaLabel } from '@/lib/constants/categories'
 import { getFormaDescontoLabel } from '@/lib/constants/paymentMethods'
+import { formatMotivoExclusao } from '@/lib/constants/exclusions'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -236,8 +237,7 @@ export default function MemberDetailPage() {
           </div>
           <div className="space-y-1">
             <h3 className="text-sm font-bold text-rose-900">
-              Associado Excluído por &ldquo;{member.motivo_exclusao || 'Motivo não informado'}
-              &rdquo;
+              Associado Excluído por {formatMotivoExclusao(member.motivo_exclusao)}
               {dataExclusaoFormatada ? ` em ${dataExclusaoFormatada}` : ''}
             </h3>
             <p className="text-xs text-rose-700">
@@ -417,7 +417,7 @@ export default function MemberDetailPage() {
                   <div className="rounded-lg bg-rose-50 p-2.5 border border-rose-200">
                     <span className="text-rose-700 font-bold block mb-1">Motivo da Exclusão</span>
                     <span className="font-medium text-rose-900">
-                      {member.motivo_exclusao || '-'}
+                      {formatMotivoExclusao(member.motivo_exclusao, { capitalize: true })}
                     </span>
                   </div>
                   <div className="rounded-lg bg-rose-50 p-2.5 border border-rose-200">
