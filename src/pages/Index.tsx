@@ -385,10 +385,10 @@ export default function IndexPage() {
             </span>
             <button
               type="button"
-              onClick={() => navigate('/associados')}
+              onClick={() => navigate('/excluidos')}
               className="text-xs text-rose-700 hover:text-rose-900 font-semibold inline-flex items-center gap-1 hover:underline cursor-pointer"
             >
-              Ver associados &rarr;
+              Ver associados excluídos &rarr;
             </button>
           </div>
         </div>
@@ -803,11 +803,11 @@ export default function IndexPage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => navigate('/associados')}
+              onClick={() => navigate('/excluidos')}
               className="text-xs text-rose-700 hover:text-rose-900 border-rose-200 hover:bg-rose-50 h-8 gap-1"
             >
               <UserX className="h-3.5 w-3.5" />
-              Ver quadro de associados &rarr;
+              Ver associados excluídos &rarr;
             </Button>
           </div>
         </div>

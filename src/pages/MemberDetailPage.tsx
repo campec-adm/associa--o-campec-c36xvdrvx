@@ -16,6 +16,7 @@ import {
   CheckCircle,
   Clock,
   AlertCircle,
+  AlertTriangle,
   Users2,
   Plus,
   Trash2,
@@ -33,7 +34,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { getMemberById, getMemberAuditLogs } from '@/services/members'
-import { getExcluidoById, transferMemberToExcluidos } from '@/services/excluidos'
+import { getExcluidoById, transferMemberToExcluidos, revertExclusao } from '@/services/excluidos'
+import { RotateCcw } from 'lucide-react'
 import { getAllExclusionReasons } from '@/services/exclusionReasons'
 import { Label } from '@/components/ui/label'
 import {
@@ -105,6 +107,10 @@ export default function MemberDetailPage() {
   const [deleteData, setDeleteData] = useState(() => new Date().toISOString().substring(0, 10))
   const [deleting, setDeleting] = useState(false)
   const [exclusionReasonsList, setExclusionReasonsList] = useState<ExclusionReason[]>([])
+
+  // Diálogo de reversão de exclusão (readmissão)
+  const [revertDialogOpen, setRevertDialogOpen] = useState(false)
+  const [reverting, setReverting] = useState(false)
 
   // Sub-dados
   const [payments, setPayments] = useState<Payment[]>([])
@@ -345,6 +351,34 @@ export default function MemberDetailPage() {
 
   const canDelete = perfil === 'admin' || perfil === 'analista'
 
+  const handleConfirmReversao = async () => {
+    if (!excluidoRecord) return
+    setReverting(true)
+    try {
+      const operadorNome = user?.nome_completo || user?.name || user?.email || 'Usuário Autenticado'
+      const res = await revertExclusao({
+        excluidoId: excluidoRecord.id,
+        operadorNome,
+      })
+
+      toast({
+        title: 'Exclusão revertida com sucesso!',
+        description: 'O associado foi readmitido e retornou ao quadro ativo.',
+      })
+      setRevertDialogOpen(false)
+      // Redireciona para a ficha do associado agora ativo (sem ?excluido=true)
+      navigate(`/associados/${res.memberId}`, { replace: true })
+    } catch (err: unknown) {
+      toast({
+        title: 'Erro ao reverter exclusão',
+        description: err instanceof Error ? err.message : 'Falha ao reverter exclusão.',
+        variant: 'destructive',
+      })
+    } finally {
+      setReverting(false)
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Back button */}
@@ -443,9 +477,17 @@ export default function MemberDetailPage() {
                 )}
               </>
             ) : (
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-800 bg-rose-100 border border-rose-300 px-3 py-1.5 rounded-lg">
-                Ficha Somente Leitura
-              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  onClick={() => setRevertDialogOpen(true)}
+                  className="bg-[#2E9E6B] text-white hover:bg-[#258257] gap-1.5 h-9 text-xs shadow-sm font-semibold"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" /> Reverter Exclusão
+                </Button>
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-800 bg-rose-100 border border-rose-300 px-3 py-1.5 rounded-lg">
+                  Ficha Somente Leitura
+                </span>
+              </div>
             )}
           </div>
         </div>
@@ -1397,6 +1439,72 @@ export default function MemberDetailPage() {
               className="bg-red-600 text-white hover:bg-red-700"
             >
               Sim, Excluir
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {/* Diálogo de Reversão de Exclusão */}
+      <AlertDialog open={revertDialogOpen} onOpenChange={setRevertDialogOpen}>
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-[#0F3A4D] flex items-center gap-2">
+              <RotateCcw className="h-5 w-5 text-[#2E9E6B]" />
+              Confirmar Reversão de Exclusão
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-slate-600 text-xs">
+              Você está prestes a restabelecer o cadastro de <strong>{member.nome}</strong> no
+              quadro de associados ativos da SACCAMPEC.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          {excluidoRecord && (
+            <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-2 text-xs">
+              <div className="grid grid-cols-2 gap-2 text-slate-600">
+                <div>
+                  <span className="text-slate-400 block text-[11px]">CPF:</span>
+                  <span className="font-mono font-medium">{excluidoRecord.cpf || '-'}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[11px]">Controle:</span>
+                  <span className="font-mono font-medium">{excluidoRecord.controle || '-'}</span>
+                </div>
+                <div className="col-span-2 border-t border-slate-200 pt-1.5">
+                  <span className="text-rose-700 block text-[11px] font-semibold">
+                    Motivo da Exclusão Original:
+                  </span>
+                  <span className="font-medium text-slate-800">{motivoExclusaoFormatado}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[11px]">Data da Exclusão:</span>
+                  <span className="font-medium text-slate-800">{dataExclusaoFormatada || '-'}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[11px]">Operador Original:</span>
+                  <span className="font-medium text-slate-800">{operadorExclusao}</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="text-xs text-slate-500 bg-amber-50 border border-amber-200 p-2.5 rounded-lg flex items-start gap-2">
+            <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>
+              Ao confirmar, o associado voltará imediatamente a figurar no Quadro Geral de
+              Associados ativos, preservando todo o histórico de mensalidades e documentos.
+            </span>
+          </div>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={reverting}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault()
+                handleConfirmReversao()
+              }}
+              disabled={reverting}
+              className="bg-[#2E9E6B] text-white hover:bg-[#258257]"
+            >
+              {reverting ? 'Revertendo...' : 'Confirmar Reversão'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

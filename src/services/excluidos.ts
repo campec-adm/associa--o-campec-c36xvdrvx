@@ -6,18 +6,51 @@ export interface GetExcluidosParams {
   page?: number
   perPage?: number
   search?: string
+  motivo?: string
+  dataInicio?: string
+  dataFim?: string
   sort?: string
 }
 
+export interface ExcluidosSummary {
+  total: number
+  mesAtual: number
+  anoAtual: number
+  motivoCounts: { motivo: string; count: number; pct: number }[]
+}
+
 /**
- * Lista registros da coleção `excluidos` com suporte a paginação e busca.
+ * Lista registros da coleção `excluidos` com suporte a paginação, busca e filtros avançados.
  */
-export async function getExcluidos(page = 1, perPage = 25, search = '', sort = '-data_exclusao') {
+export async function getExcluidos(
+  page = 1,
+  perPage = 25,
+  search = '',
+  sort = '-data_exclusao',
+  motivo = '',
+  dataInicio = '',
+  dataFim = '',
+) {
   const filters: string[] = []
 
-  if (search.trim()) {
+  if (search && search.trim()) {
     const s = search.trim().replace(/'/g, "\\'")
-    filters.push(`(nome ~ '${s}' || cpf ~ '${s}' || email ~ '${s}' || motivo ~ '${s}')`)
+    filters.push(
+      `(nome ~ '${s}' || cpf ~ '${s}' || email ~ '${s}' || operador ~ '${s}' || motivo ~ '${s}')`,
+    )
+  }
+
+  if (motivo && motivo.trim() && motivo !== 'todos') {
+    const m = motivo.trim().replace(/'/g, "\\'")
+    filters.push(`motivo ~ '${m}'`)
+  }
+
+  if (dataInicio && dataInicio.trim()) {
+    filters.push(`data_exclusao >= '${dataInicio.trim()} 00:00:00.000Z'`)
+  }
+
+  if (dataFim && dataFim.trim()) {
+    filters.push(`data_exclusao <= '${dataFim.trim()} 23:59:59.999Z'`)
   }
 
   const filter = filters.length > 0 ? filters.join(' && ') : ''
@@ -26,6 +59,76 @@ export async function getExcluidos(page = 1, perPage = 25, search = '', sort = '
     filter,
     sort,
   })
+}
+
+/**
+ * Computa resumo estatístico da base de excluídos:
+ * total geral, exclusões no mês atual, exclusões no ano atual e distribuição por motivo oficial.
+ */
+export async function getExcluidosSummary(): Promise<ExcluidosSummary> {
+  const allExcluidos = await pb.collection('excluidos').getFullList<Excluido>({
+    sort: '-data_exclusao',
+    fields: 'id,motivo,data_exclusao',
+  })
+
+  const now = new Date()
+  const currentYear = now.getUTCFullYear()
+  const currentMonth = now.getUTCMonth()
+
+  let mesAtual = 0
+  let anoAtual = 0
+  const motivoRawMap = new Map<string, number>()
+
+  allExcluidos.forEach((exc) => {
+    // Cálculo por data
+    if (exc.data_exclusao) {
+      let d: Date | null = null
+      const raw = String(exc.data_exclusao).trim()
+      if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
+        d = new Date(
+          raw.includes('T') || raw.includes(' ') ? raw.replace(' ', 'T') : `${raw}T00:00:00.000Z`,
+        )
+      } else if (/^\d{8}$/.test(raw)) {
+        const y = raw.substring(0, 4)
+        const mo = raw.substring(4, 6)
+        const dy = raw.substring(6, 8)
+        d = new Date(`${y}-${mo}-${dy}T00:00:00.000Z`)
+      } else {
+        const parsed = new Date(raw)
+        if (!isNaN(parsed.getTime())) d = parsed
+      }
+
+      if (d && !isNaN(d.getTime())) {
+        if (d.getUTCFullYear() === currentYear) {
+          anoAtual++
+          if (d.getUTCMonth() === currentMonth) {
+            mesAtual++
+          }
+        }
+      }
+    }
+
+    // Contagem de motivo
+    const rawMotivo = (exc.motivo || '').trim()
+    const chave = rawMotivo || 'NÃO INFORMADO'
+    motivoRawMap.set(chave, (motivoRawMap.get(chave) || 0) + 1)
+  })
+
+  const total = allExcluidos.length
+  const motivoCounts = Array.from(motivoRawMap.entries())
+    .map(([motivo, count]) => ({
+      motivo,
+      count,
+      pct: total > 0 ? Math.round((count / total) * 100) : 0,
+    }))
+    .sort((a, b) => b.count - a.count)
+
+  return {
+    total,
+    mesAtual,
+    anoAtual,
+    motivoCounts,
+  }
 }
 
 /**
@@ -241,4 +344,130 @@ export async function transferMemberToExcluidos(params: {
   }
 
   return { excluidoId: createdRecord.id }
+}
+
+/**
+ * Reversão atômica de exclusão (readmissão do associado):
+ * 1. Tenta chamar o endpoint de backend transacional `/backend/v1/excluidos/reverter`.
+ * 2. Se o endpoint retornar erro de rede/rota, executa fallback transacional create-then-delete:
+ *    copia de volta para `members` e, SOMENTE APÓS sucesso, remove de `excluidos`.
+ */
+export async function revertExclusao(params: {
+  excluidoId: string
+  operadorNome?: string
+}): Promise<{ memberId: string }> {
+  const { excluidoId, operadorNome } = params
+
+  if (!excluidoId) {
+    throw new Error('ID do registro de excluído é obrigatório.')
+  }
+
+  // 1. Tentar endpoint dedicado atômico no backend
+  try {
+    const res = await pb.send<{ success: boolean; memberId: string; error?: string }>(
+      '/backend/v1/excluidos/reverter',
+      {
+        method: 'POST',
+        body: {
+          excluidoId,
+        },
+      },
+    )
+    if (res && res.success) {
+      return { memberId: res.memberId }
+    }
+    if (res && res.error) {
+      throw new Error(res.error)
+    }
+  } catch (backendErr: unknown) {
+    const errMsg = backendErr instanceof Error ? backendErr.message : String(backendErr)
+    // Se o backend retornou mensagem de conflito ou regra de negócio, propaga imediatamente
+    if (
+      errMsg.includes('Já existe um associado') ||
+      errMsg.includes('não autorizado') ||
+      errMsg.includes('não encontrado')
+    ) {
+      throw backendErr
+    }
+    console.warn(
+      '[revertExclusao] Endpoint dedicado falhou ou não respondeu, usando fallback create-then-delete:',
+      backendErr,
+    )
+  }
+
+  // 2. Fallback create-then-delete no cliente
+  const exc = await pb.collection('excluidos').getOne<Excluido>(excluidoId)
+  if (!exc) {
+    throw new Error('Registro de excluído não localizado.')
+  }
+
+  // Verificar se já existe associado ativo com o mesmo CPF
+  if (exc.cpf) {
+    const cleanCpf = normalizeCpf(exc.cpf)
+    try {
+      const existing = await pb.collection('members').getFirstListItem(`cpf = '${cleanCpf}'`)
+      if (existing) {
+        throw new Error(`Já existe associado ativo com este CPF (${cleanCpf}).`)
+      }
+    } catch (checkErr: unknown) {
+      const msg = checkErr instanceof Error ? checkErr.message : String(checkErr)
+      if (msg.includes('Já existe')) throw checkErr
+    }
+  }
+
+  const nowIso = new Date().toISOString()
+  const operador = operadorNome || 'Sistema'
+
+  const memberPayload: Partial<Member> = {
+    controle: exc.controle,
+    categoria: exc.categoria,
+    cpf: exc.cpf,
+    nome: exc.nome,
+    dtanasc: exc.dtanasc,
+    endereco: exc.endereco,
+    numero: exc.numero,
+    bairro: exc.bairro,
+    compl: exc.compl,
+    cidade: exc.cidade,
+    estado: exc.estado,
+    cep: exc.cep,
+    telefone: exc.telefone,
+    email: exc.email,
+    formadesconto: exc.formadesconto,
+    banco: exc.banco,
+    agencia: exc.agencia,
+    dgagen: exc.dgagen,
+    conta: exc.conta,
+    dgconta: exc.dgconta,
+    valormensal: exc.valormensal,
+    adesao: exc.adesao,
+    motivo_exclusao: '',
+    data_exclusao: '',
+    data_inclusao: exc.data_inclusao || nowIso,
+    usuario_inclusao: exc.usuario_inclusao || operador,
+    usuario_alteracao: `${operador} (Reversão de Exclusão)`,
+    data_alteracao: nowIso,
+    direito_seguro: exc.direito_seguro,
+    NUAvebcSCC: exc.NUAvebcSCC,
+    NumCtrlConsigrio: exc.NumCtrlConsigrio,
+    captacao: exc.captacao,
+    vinculo: exc.vinculo || 'associado',
+    usuario_sistema: exc.usuario_sistema,
+    perfil: exc.perfil,
+  }
+
+  // ETAPA 1: Recriar em members
+  const restoredMember = await pb.collection('members').create<Member>(memberPayload)
+
+  // ETAPA 2: SOMENTE APÓS SUCESSO, remover de excluidos
+  try {
+    await pb.collection('excluidos').delete(exc.id)
+  } catch (delErr) {
+    console.error('Falha ao remover de excluidos após restauração em members:', delErr)
+    throw new Error(
+      'Associado foi reintegrado ao quadro ativo, mas ocorreu falha ao remover o registro histórico da base de excluídos.',
+    )
+  }
+
+  return { memberId: restoredMember.id }
 }

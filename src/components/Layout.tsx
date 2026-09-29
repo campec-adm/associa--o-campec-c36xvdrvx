@@ -113,6 +113,12 @@ export default function Layout() {
           icon: FileText,
           roles: ['admin', 'analista', 'atendente'],
         },
+        {
+          to: '/excluidos',
+          label: 'Excluídos',
+          icon: UserX,
+          roles: ['admin', 'analista', 'atendente'],
+        },
       ],
     },
     {
@@ -220,6 +226,7 @@ export default function Layout() {
     if (path === '/') return 'Visão Geral & Indicadores'
     if (path.startsWith('/associados/')) return 'Detalhes do Associado'
     if (path.startsWith('/associados')) return 'Gestão de Associados'
+    if (path.startsWith('/excluidos')) return 'Associados Excluídos'
     if (path.startsWith('/diretoria')) return 'Diretoria Executiva'
     if (path.startsWith('/funcionarios')) return 'Quadro de Funcionários'
     if (path.startsWith('/dependentes')) return 'Dependentes & Beneficiários'
