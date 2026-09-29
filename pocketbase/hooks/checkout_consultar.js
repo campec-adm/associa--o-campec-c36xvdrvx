@@ -1,4 +1,4 @@
-// Endpoint auxiliar público para consultar associado e suas mensalidades em aberto antes do checkout
+// Endpoint público para consulta de associado e mensalidades em aberto antes do checkout (/pagamento)
 // GET /backend/v1/checkout/consultar?cpf=...
 routerAdd('GET', '/backend/v1/checkout/consultar', (e) => {
   const reqInfo = e.requestInfo()
@@ -12,7 +12,62 @@ routerAdd('GET', '/backend/v1/checkout/consultar', (e) => {
     })
   }
 
-  // Localizar associado na coleção members
+  // 1. Verificar primeiro se o CPF está na nova coleção `excluidos`
+  let excluidoRecord = null
+  try {
+    excluidoRecord = $app.findFirstRecordByData('excluidos', 'cpf', cleanCpf)
+  } catch (_) {
+    try {
+      const foundExcluidos = $app.findRecordsByFilter(
+        'excluidos',
+        "cpf ~ '" + cleanCpf + "'",
+        '-created',
+        1,
+        0,
+      )
+      if (foundExcluidos && foundExcluidos.length > 0) {
+        excluidoRecord = foundExcluidos[0]
+      }
+    } catch (_) {}
+  }
+
+  if (excluidoRecord) {
+    const rawMotivo = excluidoRecord.getString('motivo') || ''
+    const dataExclusao = excluidoRecord.getString('data_exclusao') || ''
+    let motivoExclusao = rawMotivo
+    if (/^\d{8}$/.test(rawMotivo.trim())) {
+      motivoExclusao = ''
+    }
+
+    return e.json(200, {
+      success: true,
+      excluido: true,
+      motivo_exclusao: motivoExclusao,
+      data_exclusao: dataExclusao,
+      member: {
+        id: excluidoRecord.id,
+        nome: excluidoRecord.getString('nome'),
+        cpf: cleanCpf,
+        email: excluidoRecord.getString('email'),
+        telefone: excluidoRecord.getString('telefone'),
+        endereco: excluidoRecord.getString('endereco'),
+        numero: excluidoRecord.getString('numero'),
+        compl: excluidoRecord.getString('compl'),
+        bairro: excluidoRecord.getString('bairro'),
+        cidade: excluidoRecord.getString('cidade'),
+        estado: excluidoRecord.getString('estado'),
+        cep: excluidoRecord.getString('cep'),
+        valormensal: excluidoRecord.getFloat('valormensal') || 105,
+        vinculo: excluidoRecord.getString('vinculo') || 'associado',
+        motivo_exclusao: motivoExclusao,
+        data_exclusao: dataExclusao,
+      },
+      openPayments: [],
+      defaultMonthlyValue: excluidoRecord.getFloat('valormensal') || 105,
+    })
+  }
+
+  // 2. Localizar associado na coleção members (base ativa)
   let memberRecord = null
   try {
     memberRecord = $app.findFirstRecordByData('members', 'cpf', cleanCpf)
@@ -39,7 +94,7 @@ routerAdd('GET', '/backend/v1/checkout/consultar', (e) => {
     })
   }
 
-  // Buscar mensalidades pendentes ou atrasadas do associado
+  // Buscar mensalidades pendentes ou atrasadas do associado ativo
   let openPayments = []
   try {
     const list = $app.findRecordsByFilter(
@@ -70,24 +125,13 @@ routerAdd('GET', '/backend/v1/checkout/consultar', (e) => {
     console.error('[Checkout Consultar] Erro ao buscar mensalidades:', err)
   }
 
-  // Se não houver mensalidades abertas, calcular estimativa da mensalidade do mês atual
   const valorPadrao = memberRecord.getFloat('valormensal') || 105
-
-  const rawMotivo = memberRecord.getString('motivo_exclusao') || ''
-  const dataExclusao = memberRecord.getString('data_exclusao') || ''
-  const isExcluido = rawMotivo !== '' || dataExclusao !== ''
-
-  // Se motivoExclusao for data de 8 dígitos ou vazio, expõe motivo formatado amigável
-  let motivoExclusao = rawMotivo
-  if (/^\d{8}$/.test(rawMotivo.trim())) {
-    motivoExclusao = ''
-  }
 
   return e.json(200, {
     success: true,
-    excluido: isExcluido,
-    motivo_exclusao: motivoExclusao,
-    data_exclusao: dataExclusao,
+    excluido: false,
+    motivo_exclusao: '',
+    data_exclusao: '',
     member: {
       id: memberRecord.id,
       nome: memberRecord.getString('nome'),
@@ -103,8 +147,8 @@ routerAdd('GET', '/backend/v1/checkout/consultar', (e) => {
       cep: memberRecord.getString('cep'),
       valormensal: valorPadrao,
       vinculo: memberRecord.getString('vinculo') || 'associado',
-      motivo_exclusao: motivoExclusao,
-      data_exclusao: dataExclusao,
+      motivo_exclusao: '',
+      data_exclusao: '',
     },
     openPayments: openPayments,
     defaultMonthlyValue: valorPadrao,

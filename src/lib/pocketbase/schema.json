@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-29T12:26:19.166Z",
+  "generatedAt": "2026-09-29T21:45:19.694Z",
   "collections": [
     {
       "name": "users",
@@ -1525,6 +1525,258 @@
         "CREATE UNIQUE INDEX idx_unmatched_asaas_pay_id ON unmatched_asaas_payments (asaas_payment_id)",
         "CREATE INDEX idx_unmatched_asaas_status ON unmatched_asaas_payments (status)",
         "CREATE INDEX idx_unmatched_asaas_cpf ON unmatched_asaas_payments (customer_cpf)"
+      ]
+    },
+    {
+      "name": "excluidos",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "controle",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "categoria",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cpf",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "dtanasc",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "endereco",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "numero",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "bairro",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "compl",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cidade",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "estado",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cep",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "telefone",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "email",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "formadesconto",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "banco",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "agencia",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "dgagen",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "conta",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "dgconta",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valormensal",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "adesao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "motivo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_exclusao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "operador",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_inclusao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "usuario_inclusao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "usuario_alteracao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_alteracao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "direito_seguro",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "NUAvebcSCC",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "NumCtrlConsigrio",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "captacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "vinculo",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["associado", "funcionario", "diretoria"]
+        },
+        {
+          "name": "usuario_sistema",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "perfil",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["atendente", "analista", "admin"]
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_excluidos_cpf ON excluidos (cpf) WHERE cpf IS NOT NULL AND cpf != \"\"",
+        "CREATE INDEX idx_excluidos_controle ON excluidos (controle) WHERE controle IS NOT NULL AND controle != 0",
+        "CREATE INDEX idx_excluidos_nome ON excluidos (nome)",
+        "CREATE INDEX idx_excluidos_motivo ON excluidos (motivo)",
+        "CREATE INDEX idx_excluidos_data_exclusao ON excluidos (data_exclusao)"
       ]
     }
   ]
