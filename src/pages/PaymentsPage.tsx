@@ -40,9 +40,18 @@ import {
   updatePayment,
   createPayment,
   generateBatchPayments,
+  getUnmatchedAsaasPayments,
+  conciliarAsaasUnmatched,
+  ignoreUnmatchedAsaasPayment,
 } from '@/services/payments'
 import { getAllMembersSimple } from '@/services/members'
-import { Payment, Member, PaymentStatus, PaymentMethod } from '@/types/association'
+import {
+  Payment,
+  Member,
+  PaymentStatus,
+  PaymentMethod,
+  UnmatchedAsaasPayment,
+} from '@/types/association'
 import { useRealtime } from '@/hooks/use-realtime'
 
 export default function PaymentsPage() {
@@ -82,6 +91,17 @@ export default function PaymentsPage() {
   // Estado Registro Pagamento individual
   const [editingPayment, setEditingPayment] = useState<Payment | null>(null)
 
+  // Fila de pagamentos não conciliados do Asaas
+  const [unmatchedList, setUnmatchedList] = useState<UnmatchedAsaasPayment[]>([])
+  const [unmatchedLoading, setUnmatchedLoading] = useState(false)
+  const [unmatchedStatusFilter, setUnmatchedStatusFilter] = useState<
+    'pendente' | 'todos' | 'conciliado'
+  >('pendente')
+  const [manualMatchModalOpen, setManualMatchModalOpen] = useState(false)
+  const [selectedUnmatched, setSelectedUnmatched] = useState<UnmatchedAsaasPayment | null>(null)
+  const [targetMemberForMatch, setTargetMemberForMatch] = useState('')
+  const [isConciliating, setIsConciliating] = useState(false)
+
   const fetchPaymentsList = useCallback(async () => {
     try {
       setLoading(true)
@@ -109,8 +129,28 @@ export default function PaymentsPage() {
     getAllMembersSimple().then(setMembersList).catch(console.error)
   }, [])
 
+  const fetchUnmatchedList = useCallback(async () => {
+    try {
+      setUnmatchedLoading(true)
+      const res = await getUnmatchedAsaasPayments(1, 50, unmatchedStatusFilter)
+      setUnmatchedList(res.items as unknown as UnmatchedAsaasPayment[])
+    } catch (err) {
+      console.warn('Erro ao carregar pagamentos não conciliados:', err)
+    } finally {
+      setUnmatchedLoading(false)
+    }
+  }, [unmatchedStatusFilter])
+
+  useEffect(() => {
+    fetchUnmatchedList()
+  }, [fetchUnmatchedList])
+
   useRealtime('payments', () => {
     fetchPaymentsList()
+  })
+
+  useRealtime('unmatched_asaas_payments', () => {
+    fetchUnmatchedList()
   })
 
   const handleGenerateBatch = async () => {
@@ -136,6 +176,94 @@ export default function PaymentsPage() {
       })
     } finally {
       setIsGenerating(false)
+    }
+  }
+
+  const handleQuickConciliate = async (item: UnmatchedAsaasPayment) => {
+    // Se o item já tem member_candidato, concilia em 1 clique direto!
+    if (item.member_candidato) {
+      try {
+        setIsConciliating(true)
+        const res = await conciliarAsaasUnmatched({
+          unmatched_id: item.id,
+          member_id: item.member_candidato,
+          mes_referencia: item.due_date || item.payment_date,
+        })
+        toast({
+          title: 'Conciliação Concluída',
+          description: res.message || 'Pagamento baixado com sucesso!',
+        })
+        fetchUnmatchedList()
+        fetchPaymentsList()
+      } catch (err: unknown) {
+        toast({
+          title: 'Erro ao conciliar',
+          description: err instanceof Error ? err.message : 'Falha ao conciliar cobrança.',
+          variant: 'destructive',
+        })
+      } finally {
+        setIsConciliating(false)
+      }
+    } else {
+      // Abre modal para selecionar o associado
+      setSelectedUnmatched(item)
+      setTargetMemberForMatch('')
+      setManualMatchModalOpen(true)
+    }
+  }
+
+  const handleConfirmManualMatch = async () => {
+    if (!selectedUnmatched) return
+    const memberIdToUse = targetMemberForMatch || selectedUnmatched.member_candidato
+    if (!memberIdToUse) {
+      toast({
+        title: 'Selecione um Associado',
+        description: 'É necessário indicar o associado para dar baixa na mensalidade.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    try {
+      setIsConciliating(true)
+      const res = await conciliarAsaasUnmatched({
+        unmatched_id: selectedUnmatched.id,
+        member_id: memberIdToUse,
+        mes_referencia: selectedUnmatched.due_date || selectedUnmatched.payment_date,
+      })
+      toast({
+        title: 'Conciliação Realizada',
+        description: res.message || 'Pagamento conciliado com sucesso!',
+      })
+      setManualMatchModalOpen(false)
+      setSelectedUnmatched(null)
+      fetchUnmatchedList()
+      fetchPaymentsList()
+    } catch (err: unknown) {
+      toast({
+        title: 'Erro na conciliação',
+        description: err instanceof Error ? err.message : 'Falha ao processar conciliação.',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsConciliating(false)
+    }
+  }
+
+  const handleIgnoreUnmatched = async (id: string) => {
+    try {
+      await ignoreUnmatchedAsaasPayment(id)
+      toast({
+        title: 'Item arquivado',
+        description: 'Pagamento ignorado na fila de conciliação.',
+      })
+      fetchUnmatchedList()
+    } catch (err) {
+      toast({
+        title: 'Erro ao ignorar',
+        description: 'Falha ao atualizar status.',
+        variant: 'destructive',
+      })
     }
   }
 
@@ -248,17 +376,181 @@ export default function PaymentsPage() {
         </div>
       </div>
 
-      {/* Warning Box for Isenção */}
-      <div className="rounded-xl border border-teal-200 bg-teal-50/70 p-4 text-xs text-teal-950 flex items-start gap-3 shadow-xs">
-        <CheckCircle2 className="h-5 w-5 text-[#2E9E6B] shrink-0 mt-0.5" />
-        <div>
-          <strong className="font-bold text-teal-900">Regra de Isenção Automática Ativa:</strong>
-          <span className="ml-1 text-teal-800">
-            Associados com vínculo funcional ou diretoria são automaticamente isentos pelo sistema e
-            não geram mensalidade nos lotes automáticos.
-          </span>
+      {/* Warning Box for Isenção & Valor Padrão */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="rounded-xl border border-teal-200 bg-teal-50/70 p-4 text-xs text-teal-950 flex items-start gap-3 shadow-xs">
+          <CheckCircle2 className="h-5 w-5 text-[#2E9E6B] shrink-0 mt-0.5" />
+          <div>
+            <strong className="font-bold text-teal-900">
+              Valor Padrão Padronizado (R$ 105,00):
+            </strong>
+            <span className="ml-1 text-teal-800">
+              O valor mensal de todos os associados e mensalidades em aberto foi padronizado em{' '}
+              <strong>R$ 105,00</strong> para reconhecimento automático das liquidações Asaas.
+            </span>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-blue-950 flex items-start gap-3 shadow-xs">
+          <CheckCircle2 className="h-5 w-5 text-blue-600 shrink-0 mt-0.5" />
+          <div>
+            <strong className="font-bold text-blue-900">Regra de Isenção Automática:</strong>
+            <span className="ml-1 text-blue-800">
+              Vínculos funcional e diretoria possuem isenção estatutária (R$ 0,00) e não geram
+              mensalidades de cobrança.
+            </span>
+          </div>
         </div>
       </div>
+
+      {/* Fila de Pagamentos Asaas Não Conciliados / Pendentes de Baixa */}
+      {unmatchedList.length > 0 && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50/40 p-5 shadow-sm space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-amber-200/80 pb-3">
+            <div className="flex items-center gap-2">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-amber-500 text-white font-bold text-xs">
+                {unmatchedList.filter((u) => u.status === 'pendente').length}
+              </span>
+              <div>
+                <h3 className="font-bold text-sm text-[#0F3A4D] flex items-center gap-1.5">
+                  <AlertCircle className="h-4 w-4 text-amber-600" />
+                  Fila de Pagamentos do Asaas para Baixa Manual
+                </h3>
+                <p className="text-xs text-slate-600">
+                  Boletos ou Pix recebidos no Asaas criados sem referência cruzada automática. Baixe
+                  com 1 clique abaixo:
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Select
+                value={unmatchedStatusFilter}
+                onValueChange={(val) =>
+                  setUnmatchedStatusFilter(val as 'pendente' | 'todos' | 'conciliado')
+                }
+              >
+                <SelectTrigger className="h-8 text-xs bg-white w-32 border-amber-300">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="pendente">Pendentes</SelectItem>
+                  <SelectItem value="conciliado">Conciliados</SelectItem>
+                  <SelectItem value="todos">Todos</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-amber-100/70 text-slate-800 font-semibold border-b border-amber-200">
+                  <th className="px-3 py-2">ID Cobrança Asaas</th>
+                  <th className="px-3 py-2">Pagador (Cliente Asaas)</th>
+                  <th className="px-3 py-2">CPF Asaas</th>
+                  <th className="px-3 py-2">Valor</th>
+                  <th className="px-3 py-2">Forma</th>
+                  <th className="px-3 py-2">Data Pgto</th>
+                  <th className="px-3 py-2">Candidato / Motivo</th>
+                  <th className="px-3 py-2">Status</th>
+                  <th className="px-3 py-2 text-right">Ação</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-amber-200/50 bg-white/70">
+                {unmatchedList.map((item) => {
+                  const isPendente = item.status === 'pendente'
+                  const candidateName = item.expand?.member_candidato?.nome
+                  return (
+                    <tr key={item.id} className="hover:bg-amber-50/80 transition-colors">
+                      <td className="px-3 py-2 font-mono text-[11px] text-slate-700">
+                        {item.asaas_payment_id}
+                      </td>
+                      <td className="px-3 py-2 font-medium text-slate-800">
+                        {item.customer_name || 'Não informado'}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-slate-600">
+                        {item.customer_cpf || '-'}
+                      </td>
+                      <td className="px-3 py-2 font-bold font-mono text-[#0F3A4D]">
+                        R$ {(item.valor || 105).toFixed(2)}
+                      </td>
+                      <td className="px-3 py-2 capitalize text-slate-600">
+                        {item.billing_type || 'Boleto'}
+                      </td>
+                      <td className="px-3 py-2 text-slate-500 whitespace-nowrap">
+                        {item.payment_date
+                          ? new Date(item.payment_date).toLocaleDateString('pt-BR')
+                          : '-'}
+                      </td>
+                      <td className="px-3 py-2 max-w-[220px]">
+                        {candidateName ? (
+                          <div
+                            className="font-semibold text-emerald-700 truncate"
+                            title={candidateName}
+                          >
+                            Associado: {candidateName}
+                          </div>
+                        ) : null}
+                        <div
+                          className="text-[10px] text-slate-500 truncate"
+                          title={item.motivo || ''}
+                        >
+                          {item.motivo || 'Aguardando conciliação manual'}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2 whitespace-nowrap">
+                        {item.status === 'conciliado' ? (
+                          <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold bg-emerald-100 text-emerald-800">
+                            <CheckCircle2 className="h-3 w-3" /> Conciliado
+                          </span>
+                        ) : item.status === 'ignorado' ? (
+                          <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium bg-slate-200 text-slate-700">
+                            Ignorado
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold bg-amber-100 text-amber-800">
+                            <Clock className="h-3 w-3" /> Pendente
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-right whitespace-nowrap">
+                        {isPendente && (
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              size="sm"
+                              onClick={() => handleQuickConciliate(item)}
+                              disabled={isConciliating}
+                              className="h-7 text-xs bg-[#2E9E6B] text-white hover:bg-[#258257] shadow-xs"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+                              {item.member_candidato ? 'Baixar em 1 Clique' : 'Vincular e Baixar'}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleIgnoreUnmatched(item.id)}
+                              className="h-7 text-xs text-slate-400 hover:text-slate-700"
+                              title="Ignorar cobrança"
+                            >
+                              Ignorar
+                            </Button>
+                          </div>
+                        )}
+                        {!isPendente && item.conciliado_por && (
+                          <span className="text-[10px] text-slate-400">
+                            Por: {item.conciliado_por}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Filters Bar */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -518,6 +810,92 @@ export default function PaymentsPage() {
           </div>
         </div>
       </div>
+
+      {/* Modal: Vincular e Baixar Manualmente Pagamento do Asaas */}
+      <Dialog open={manualMatchModalOpen} onOpenChange={setManualMatchModalOpen}>
+        <DialogContent className="max-w-[550px] rounded-xl border-t-4 border-t-[#2E9E6B] p-6 shadow-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-[#0F3A4D] flex items-center gap-2">
+              <CheckCircle2 className="h-5 w-5 text-[#2E9E6B]" />
+              Conciliar Pagamento Asaas
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Associe esta cobrança recebida do Asaas ao associado correspondente para dar baixa na
+              mensalidade.
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedUnmatched && (
+            <div className="space-y-4 py-2 text-xs">
+              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Cobrança Asaas:</span>
+                  <span className="font-mono font-semibold text-slate-700">
+                    {selectedUnmatched.asaas_payment_id}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Pagador Asaas:</span>
+                  <span className="font-semibold text-slate-800">
+                    {selectedUnmatched.customer_name || 'Não informado'}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">CPF informado Asaas:</span>
+                  <span className="font-mono text-slate-700">
+                    {selectedUnmatched.customer_cpf || 'Não informado'}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Valor Pago:</span>
+                  <span className="font-bold font-mono text-[#0F3A4D]">
+                    R$ {(selectedUnmatched.valor || 105).toFixed(2)}
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">
+                  Selecione o Associado Correspondente
+                </label>
+                <Select value={targetMemberForMatch} onValueChange={setTargetMemberForMatch}>
+                  <SelectTrigger className="h-9 bg-white">
+                    <SelectValue placeholder="Busque ou selecione o associado..." />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-60">
+                    {membersList
+                      .filter((m) => m.vinculo === 'associado')
+                      .map((m) => (
+                        <SelectItem key={m.id} value={m.id}>
+                          {m.nome} — CPF: {m.cpf || 'sem cpf'}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="rounded-lg bg-emerald-50 p-3 text-[11px] text-emerald-800 border border-emerald-200">
+                Ao confirmar, o sistema dará baixa automática na mensalidade pendente mais antiga ou
+                do mês correspondente deste associado, vinculando os IDs do Asaas para conferência
+                futura.
+              </div>
+            </div>
+          )}
+
+          <DialogFooter className="border-t border-slate-100 pt-3">
+            <Button variant="outline" onClick={() => setManualMatchModalOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              onClick={handleConfirmManualMatch}
+              disabled={isConciliating || !targetMemberForMatch}
+              className="bg-[#2E9E6B] text-white hover:bg-[#258257]"
+            >
+              {isConciliating ? 'Baixando...' : 'Confirmar e Baixar'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Modal: Gerar Mensalidades em Lote */}
       <Dialog open={generateModalOpen} onOpenChange={setGenerateModalOpen}>

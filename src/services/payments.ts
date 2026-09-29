@@ -70,3 +70,35 @@ export async function generateBatchPayments(
     },
   })
 }
+
+export async function getUnmatchedAsaasPayments(page = 1, perPage = 25, status = 'pendente') {
+  const filter = status && status !== 'todos' ? `status = '${status}'` : ''
+  return await pb.collection('unmatched_asaas_payments').getList(page, perPage, {
+    filter,
+    sort: '-created',
+    expand: 'member_candidato,payment_conciliado',
+  })
+}
+
+export async function conciliarAsaasUnmatched(params: {
+  unmatched_id: string
+  member_id?: string
+  payment_id?: string
+  mes_referencia?: string
+}) {
+  return await pb.send<{
+    success: boolean
+    message: string
+    payment_id: string
+    unmatched_id: string
+  }>('/backend/v1/asaas/unmatched/conciliar', {
+    method: 'POST',
+    body: params,
+  })
+}
+
+export async function ignoreUnmatchedAsaasPayment(id: string) {
+  return await pb.collection('unmatched_asaas_payments').update(id, {
+    status: 'ignorado',
+  })
+}

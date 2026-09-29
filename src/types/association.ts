@@ -300,6 +300,33 @@ export interface AdhesionDependentItem {
   telefone?: string
 }
 
+export interface UnmatchedAsaasPayment {
+  id: string
+  asaas_payment_id: string
+  asaas_customer_id?: string
+  customer_name?: string
+  customer_cpf?: string
+  customer_email?: string
+  valor?: number
+  billing_type?: string
+  payment_date?: string
+  due_date?: string
+  event?: string
+  status: 'pendente' | 'conciliado' | 'ignorado'
+  motivo?: string
+  raw_payload?: Record<string, unknown>
+  member_candidato?: string
+  payment_conciliado?: string
+  conciliado_por?: string
+  data_conciliacao?: string
+  created: string
+  updated: string
+  expand?: {
+    member_candidato?: Member
+    payment_conciliado?: Payment
+  }
+}
+
 export interface AdhesionRequest {
   id: string
   modo: AdhesionModo

@@ -79,7 +79,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
     dgagen: '',
     conta: '',
     dgconta: '',
-    valormensal: 85.0,
+    valormensal: 105.0,
     adesao: new Date().toISOString().substring(0, 10),
     direito_seguro: 'S',
     vinculo: 'associado',
@@ -127,7 +127,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
         dgagen: '',
         conta: '',
         dgconta: '',
-        valormensal: 85.0,
+        valormensal: 105.0,
         adesao: new Date().toISOString().substring(0, 10),
         direito_seguro: 'S',
         vinculo: 'associado',
@@ -222,7 +222,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
         value === 'associado' &&
         (!prev.valormensal || prev.valormensal === 0)
       ) {
-        next.valormensal = 85.0
+        next.valormensal = 105.0
       }
       return next
     })
@@ -523,7 +523,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
                   type="number"
                   step="0.01"
                   disabled={isIsento}
-                  value={isIsento ? 0 : (formData.valormensal ?? 85.0)}
+                  value={isIsento ? 0 : (formData.valormensal ?? 105.0)}
                   onChange={(e) => handleChange('valormensal', parseFloat(e.target.value) || 0)}
                   className="h-9 text-xs bg-white disabled:bg-slate-100 disabled:text-slate-500"
                 />

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-28T23:40:50.681Z",
+  "generatedAt": "2026-09-29T12:26:19.166Z",
   "collections": [
     {
       "name": "users",
@@ -1389,6 +1389,143 @@
         }
       ],
       "indexes": ["CREATE UNIQUE INDEX idx_profiles_nome ON profiles (nome)"]
+    },
+    {
+      "name": "unmatched_asaas_payments",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "asaas_payment_id",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "asaas_customer_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "customer_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "customer_cpf",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "customer_email",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "billing_type",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "payment_date",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "due_date",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "event",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["pendente", "conciliado", "ignorado"]
+        },
+        {
+          "name": "motivo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "raw_payload",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "member_candidato",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "members"
+        },
+        {
+          "name": "payment_conciliado",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "payments"
+        },
+        {
+          "name": "conciliado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_conciliacao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_unmatched_asaas_pay_id ON unmatched_asaas_payments (asaas_payment_id)",
+        "CREATE INDEX idx_unmatched_asaas_status ON unmatched_asaas_payments (status)",
+        "CREATE INDEX idx_unmatched_asaas_cpf ON unmatched_asaas_payments (customer_cpf)"
+      ]
     }
   ]
 }

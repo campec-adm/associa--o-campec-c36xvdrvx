@@ -1,16 +1,17 @@
 // Webhook público para baixa automática de mensalidades via Asaas
+// POST /backend/v1/webhooks/asaas
 routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
   // 1. Obter e validar token de autenticação enviado pelo Asaas no header "asaas-access-token"
   // Aceita "asaas-access-token", "asaas_access_token", "access_token", "asaas-token", "asaas_token", "token", "authorization", etc.
-  const headers = e.requestInfo().headers || {}
+  const reqInfo = e.requestInfo()
+  const headers = reqInfo.headers || {}
 
   let receivedToken = ''
   let matchedHeaderName = ''
 
   const headerKeys = Object.keys(headers)
 
-  // Função auxiliar interna para normalizar chaves de header:
-  // Converte para minúsculas e remove hífens e underscores para correspondência ultra tolerante
+  // Normalização tolerante de cabeçalhos
   for (let i = 0; i < headerKeys.length; i++) {
     const k = headerKeys[i]
     const rawVal = headers[k]
@@ -57,8 +58,7 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
     }
   }
 
-  // Tokens configurados no ambiente (tolerante a espaços em branco)
-  // Suporta ASAAS_SECRET_KEY (segredo principal atual), além de fallbacks ASAAS_WEBHOOK_TOKEN, ASAAS_API_KEY e ASAAS
+  // Tokens configurados no ambiente
   const secretKey = String($os.getenv('ASAAS_SECRET_KEY') || '').trim()
   const webhookToken = String($os.getenv('ASAAS_WEBHOOK_TOKEN') || '').trim()
   const apiKey = String($os.getenv('ASAAS_API_KEY') || '').trim()
@@ -91,8 +91,8 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
   }
 
   // 2. Extrair payload
-  const body = e.requestInfo().body || {}
-  const event = body.event || ''
+  const body = reqInfo.body || {}
+  const event = String(body.event || '').trim()
   const paymentData = body.payment || {}
 
   console.log('[Asaas Webhook] Evento recebido:', event, 'Payment ID:', paymentData.id)
@@ -102,28 +102,64 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
     return e.json(200, { received: true, ignored: true, reason: 'missing event or payment.id' })
   }
 
-  // 3. Determinar o token de acesso à API e a URL base da API Asaas para eventuais consultas de enriquecimento
-  // Chave de acesso à API Asaas: prioriza ASAAS_SECRET_KEY com fallback em ASAAS_API_KEY
+  // 3. Determinar o token de acesso à API e a URL base da API Asaas
   const apiAccessToken = secretKey || apiKey
-  const rawBaseUrl = $os.getenv('ASAAS_BASE_URL') || ''
+  const rawBaseUrl = String($os.getenv('ASAAS_BASE_URL') || '').trim()
   let asaasBaseUrl = 'https://api.asaas.com'
   if (rawBaseUrl) {
     asaasBaseUrl = rawBaseUrl.replace(/\/+$/, '')
   }
 
+  const asaasPaymentId = String(paymentData.id || '').trim()
+  const externalRef = String(paymentData.externalReference || '').trim()
+  let asaasCustomerId = String(paymentData.customer || '').trim()
+
+  // Valores financeiros do payload do Asaas
+  const rawPaidValue =
+    paymentData.value !== undefined && paymentData.value !== null
+      ? parseFloat(paymentData.value)
+      : paymentData.netValue !== undefined && paymentData.netValue !== null
+        ? parseFloat(paymentData.netValue)
+        : null
+  const paidValue = rawPaidValue !== null && !isNaN(rawPaidValue) ? rawPaidValue : null
+
+  const billingType = String(paymentData.billingType || '').toUpperCase()
+
+  // Data do pagamento
+  const rawPaymentDate =
+    paymentData.paymentDate ||
+    paymentData.clientPaymentDate ||
+    paymentData.confirmedDate ||
+    body.dateCreated ||
+    new Date().toISOString()
+  let finalPaymentDate = new Date().toISOString()
+  try {
+    finalPaymentDate = new Date(rawPaymentDate).toISOString()
+  } catch (_) {}
+
+  const rawDueDate = paymentData.dueDate || paymentData.originalDueDate || ''
+  let finalDueDate = ''
+  if (rawDueDate) {
+    try {
+      finalDueDate = new Date(rawDueDate).toISOString()
+    } catch (_) {}
+  }
+
   try {
     // 4. Localizar a mensalidade correspondente no PocketBase
     // Critérios em ordem de prioridade:
-    // a) asaas_payment_id já gravado no PocketBase
+    // a) asaas_payment_id já gravado na coleção payments
     // b) externalReference (ID da mensalidade ou outro identificador)
-    // c) CPF do cliente (via customer Asaas) + mês de referência
+    // c) Consulta à API Asaas para obter customer (CPF, nome, email) + Casamento Inteligente
 
     let matchedPayment = null
-    const asaasPaymentId = String(paymentData.id).trim()
-    const externalRef = String(paymentData.externalReference || '').trim()
-    const asaasCustomerId = String(paymentData.customer || '').trim()
+    let customerCpf = ''
+    let customerName = ''
+    let customerEmail = ''
+    let candidateMember = null
+    let ambiguityReason = ''
 
-    // 4.a: Busca por asaas_payment_id
+    // 4.a: Busca direta por asaas_payment_id
     if (asaasPaymentId) {
       try {
         const found = $app.findRecordsByFilter(
@@ -145,7 +181,7 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
       }
     }
 
-    // 4.b: Busca por externalReference (se for o ID do registro na tabela payments)
+    // 4.b: Busca por externalReference (ID da mensalidade)
     if (!matchedPayment && externalRef) {
       try {
         const byId = $app.findRecordById('payments', externalRef)
@@ -157,7 +193,6 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
           )
         }
       } catch (_) {
-        // Se não for ID direto, tenta filtro
         try {
           const found = $app.findRecordsByFilter(
             'payments',
@@ -177,35 +212,77 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
       }
     }
 
-    // 4.c: Busca por cliente (CPF) + mês de referência
-    // Se ainda não achou e temos o customerId do Asaas e uma chave de API configurada
-    if (!matchedPayment && asaasCustomerId && apiAccessToken) {
-      let customerCpf = ''
-      try {
-        const customerRes = $http.send({
-          url: asaasBaseUrl + '/v3/customers/' + encodeURIComponent(asaasCustomerId),
-          method: 'GET',
-          headers: {
-            'Content-Type': 'application/json',
-            access_token: apiAccessToken,
-            'User-Agent': 'SACCAMPEC-App/1.0',
-          },
-          timeout: 10,
-        })
-
-        if (customerRes && customerRes.json && customerRes.json.cpfCnpj) {
-          customerCpf = String(customerRes.json.cpfCnpj).replace(/\D/g, '').trim()
-          console.log('[Asaas Webhook] CPF do cliente obtido do Asaas:', customerCpf)
+    // 4.c: Se ainda não casou, consultar o cliente na API do Asaas para obter CPF
+    if (!matchedPayment && (asaasCustomerId || asaasPaymentId)) {
+      // Se não veio customerId direto no payload, ou para garantir dados completos:
+      if (!asaasCustomerId && apiAccessToken && asaasPaymentId) {
+        try {
+          const getPayRes = $http.send({
+            url: asaasBaseUrl + '/v3/payments/' + encodeURIComponent(asaasPaymentId),
+            method: 'GET',
+            headers: {
+              'Content-Type': 'application/json',
+              access_token: apiAccessToken,
+              'User-Agent': 'SACCAMPEC-Webhook/1.0',
+            },
+            timeout: 10,
+          })
+          if (getPayRes && getPayRes.json && getPayRes.json.customer) {
+            asaasCustomerId = String(getPayRes.json.customer).trim()
+          }
+        } catch (fetchPayErr) {
+          console.warn(
+            '[Asaas Webhook] Não foi possível consultar detalhes da cobrança:',
+            fetchPayErr,
+          )
         }
-      } catch (custErr) {
-        console.error('[Asaas Webhook] Erro ao consultar cliente no Asaas:', custErr)
       }
 
-      // Se temos o CPF, localizar o membro na collection 'members'
-      if (customerCpf) {
-        let memberRecord = null
+      // Agora consulta GET /v3/customers/{id}
+      if (asaasCustomerId && apiAccessToken) {
         try {
-          memberRecord = $app.findFirstRecordByData('members', 'cpf', customerCpf)
+          const customerRes = $http.send({
+            url: asaasBaseUrl + '/v3/customers/' + encodeURIComponent(asaasCustomerId),
+            method: 'GET',
+            headers: {
+              'Content-Type': 'application/json',
+              access_token: apiAccessToken,
+              'User-Agent': 'SACCAMPEC-Webhook/1.0',
+            },
+            timeout: 10,
+          })
+
+          if (customerRes && customerRes.json) {
+            const cJson = customerRes.json
+            if (cJson.cpfCnpj) {
+              customerCpf = String(cJson.cpfCnpj).replace(/\D/g, '').trim()
+            }
+            if (cJson.name) {
+              customerName = String(cJson.name).trim()
+            }
+            if (cJson.email) {
+              customerEmail = String(cJson.email).trim()
+            }
+            console.log(
+              '[Asaas Webhook] Dados do cliente obtidos na API do Asaas:',
+              'CPF=' + (customerCpf ? '***' + customerCpf.slice(-4) : 'ausente'),
+              'Nome=' + customerName,
+            )
+          } else {
+            console.warn(
+              '[Asaas Webhook] Consulta de cliente no Asaas retornou status não-200:',
+              customerRes ? customerRes.status : 'sem resposta',
+            )
+          }
+        } catch (custErr) {
+          console.error('[Asaas Webhook] Erro ao consultar cliente no Asaas:', custErr)
+        }
+      }
+
+      // 4.d: Se temos o CPF normalizado, localizar associado na coleção members
+      if (customerCpf) {
+        try {
+          candidateMember = $app.findFirstRecordByData('members', 'cpf', customerCpf)
         } catch (_) {
           try {
             const mList = $app.findRecordsByFilter(
@@ -216,113 +293,333 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
               0,
             )
             if (mList && mList.length > 0) {
-              memberRecord = mList[0]
+              candidateMember = mList[0]
             }
           } catch (_) {}
         }
+      }
 
-        if (memberRecord) {
-          console.log(
-            '[Asaas Webhook] Associado identificado no sistema:',
-            memberRecord.id,
-            memberRecord.getString('nome'),
+      // Fallback de busca de membro por email ou nome exato se CPF não veio no cadastro do Asaas
+      if (!candidateMember && customerEmail) {
+        try {
+          const mByEmail = $app.findRecordsByFilter(
+            'members',
+            "email = '" + customerEmail.replace(/'/g, '') + "'",
+            '-created',
+            1,
+            0,
           )
-
-          // Extrair ano-mês de referência a partir de paymentData.dueDate ou paymentData.paymentDate ou data do evento
-          const dateForRef =
-            paymentData.dueDate ||
-            paymentData.originalDueDate ||
-            paymentData.paymentDate ||
-            paymentData.clientPaymentDate ||
-            body.dateCreated ||
-            new Date().toISOString()
-
-          let refYearMonth = ''
-          try {
-            const d = new Date(dateForRef)
-            const y = d.getUTCFullYear()
-            const m = String(d.getUTCMonth() + 1).padStart(2, '0')
-            refYearMonth = y + '-' + m
-          } catch (_) {}
-
-          // Tentar buscar mensalidade do associado para aquele mês
-          if (refYearMonth) {
-            try {
-              const pList = $app.findRecordsByFilter(
-                'payments',
-                "member = '" + memberRecord.id + "' && mes_referencia ~ '" + refYearMonth + "'",
-                '-created',
-                1,
-                0,
-              )
-              if (pList && pList.length > 0) {
-                matchedPayment = pList[0]
-                console.log(
-                  '[Asaas Webhook] Mensalidade localizada por CPF + mês (' + refYearMonth + '):',
-                  matchedPayment.id,
-                )
-              }
-            } catch (err) {
-              console.error('[Asaas Webhook] Erro ao buscar mensalidade por CPF + mês:', err)
-            }
+          if (mByEmail && mByEmail.length > 0) {
+            candidateMember = mByEmail[0]
+            console.log(
+              '[Asaas Webhook] Associado identificado por email de fallback:',
+              candidateMember.id,
+            )
           }
+        } catch (_) {}
+      }
 
-          // Se não achou pelo mês exato, tentar pegar a mensalidade pendente ou atrasada mais antiga deste associado
-          if (!matchedPayment) {
-            try {
-              const pendingList = $app.findRecordsByFilter(
-                'payments',
-                "member = '" +
-                  memberRecord.id +
-                  "' && (status = 'pendente' || status = 'atrasado')",
-                'mes_referencia',
-                1,
-                0,
-              )
-              if (pendingList && pendingList.length > 0) {
-                matchedPayment = pendingList[0]
-                console.log(
-                  '[Asaas Webhook] Mensalidade pendente mais antiga localizada para o associado:',
-                  matchedPayment.id,
-                )
+      // Se identificamos o associado, executar a regra de casamento inteligente
+      if (candidateMember) {
+        console.log(
+          '[Asaas Webhook] Associado identificado no sistema:',
+          candidateMember.id,
+          candidateMember.getString('nome'),
+          'Vínculo:',
+          candidateMember.getString('vinculo') || 'associado',
+        )
+
+        // Extrair ano-mês de referência a partir de vencimento ou data de pagamento
+        const dateForRef =
+          paymentData.dueDate ||
+          paymentData.originalDueDate ||
+          paymentData.paymentDate ||
+          paymentData.clientPaymentDate ||
+          body.dateCreated ||
+          new Date().toISOString()
+
+        let refYearMonth = ''
+        try {
+          const d = new Date(dateForRef)
+          const y = d.getUTCFullYear()
+          const m = String(d.getUTCMonth() + 1).padStart(2, '0')
+          refYearMonth = y + '-' + m
+        } catch (_) {}
+
+        // Regra de Casamento Inteligente:
+        // (a) mês de referência (referente_ao / mes_referencia) exato primeiro
+        let exactMonthPayment = null
+        if (refYearMonth) {
+          try {
+            const pList = $app.findRecordsByFilter(
+              'payments',
+              "member = '" + candidateMember.id + "' && mes_referencia ~ '" + refYearMonth + "'",
+              '-created',
+              10,
+              0,
+            )
+            if (pList && pList.length > 0) {
+              // Preferir o que ainda está pendente ou atrasado
+              for (let i = 0; i < pList.length; i++) {
+                const st = pList[i].getString('status')
+                if (st === 'pendente' || st === 'atrasado') {
+                  exactMonthPayment = pList[i]
+                  break
+                }
               }
-            } catch (err) {
-              console.error('[Asaas Webhook] Erro ao buscar mensalidade pendente por CPF:', err)
+              if (!exactMonthPayment) {
+                exactMonthPayment = pList[0]
+              }
             }
+          } catch (err) {
+            console.error('[Asaas Webhook] Erro ao buscar mensalidade por mês exato:', err)
           }
         }
+
+        // Buscar todas as mensalidades em aberto (pendente ou atrasado) do associado ordenadas da mais antiga para a mais nova
+        let openPayments = []
+        try {
+          openPayments = $app.findRecordsByFilter(
+            'payments',
+            "member = '" + candidateMember.id + "' && (status = 'pendente' || status = 'atrasado')",
+            'mes_referencia',
+            20,
+            0,
+          )
+        } catch (err) {
+          console.error('[Asaas Webhook] Erro ao buscar mensalidades abertas do associado:', err)
+        }
+
+        // Validação de ambiguidade / conferência de valor (item 2c do requisito):
+        // Se temos valor pago informado, verificar compatibilidade
+        // Tolerância de R$ 0,05 para pequenas variações de arredondamento
+        let chosenCandidate = null
+
+        if (exactMonthPayment) {
+          const payVal = exactMonthPayment.getFloat('valor')
+          const payDesc = exactMonthPayment.getFloat('desconto') || 0
+          const expectedVal = Math.max(0, payVal - payDesc)
+
+          // Se a do mês exato estiver aberta
+          const isExactOpen =
+            exactMonthPayment.getString('status') === 'pendente' ||
+            exactMonthPayment.getString('status') === 'atrasado'
+
+          if (isExactOpen) {
+            if (paidValue !== null && expectedVal > 0 && Math.abs(paidValue - expectedVal) > 5.0) {
+              // Divergência relevante de valor: ex: boleto pago R$ 105, mas mensalidade tem outro valor destoante
+              // Se houver outra pendente cujo valor bata exatamente com o pago, escolhe ela
+              let valueMatchedPayment = null
+              for (let i = 0; i < openPayments.length; i++) {
+                const v = Math.max(
+                  0,
+                  openPayments[i].getFloat('valor') - (openPayments[i].getFloat('desconto') || 0),
+                )
+                if (Math.abs(paidValue - v) <= 0.05) {
+                  valueMatchedPayment = openPayments[i]
+                  break
+                }
+              }
+
+              if (valueMatchedPayment) {
+                chosenCandidate = valueMatchedPayment
+                console.log(
+                  '[Asaas Webhook] Mensalidade escolhida por correspondência exata de valor:',
+                  chosenCandidate.id,
+                )
+              } else {
+                // Caso ambíguo: valor não confere com nenhuma pendente
+                ambiguityReason =
+                  'Valor pago (R$ ' +
+                  paidValue.toFixed(2) +
+                  ') diverge do esperado da mensalidade do mês ' +
+                  refYearMonth +
+                  ' (R$ ' +
+                  expectedVal.toFixed(2) +
+                  ') e não confere com nenhuma outra pendente.'
+              }
+            } else {
+              chosenCandidate = exactMonthPayment
+              console.log(
+                '[Asaas Webhook] Casamento pelo mês exato de referência (' + refYearMonth + '):',
+                chosenCandidate.id,
+              )
+            }
+          } else {
+            // A mensalidade do mês exato já está paga. Se houver meses em atraso, baixa da MAIS ANTIGA (item 2b)
+            if (openPayments && openPayments.length > 0) {
+              chosenCandidate = openPayments[0]
+              console.log(
+                '[Asaas Webhook] Mês exato já estava pago. Casando com pendente mais antiga:',
+                chosenCandidate.id,
+              )
+            } else {
+              // Se não há pendentes e a do mês exato já é paga com esse mesmo Asaas ID, reutiliza para idempotência
+              if (
+                exactMonthPayment.getString('asaas_payment_id') === asaasPaymentId ||
+                !exactMonthPayment.getString('asaas_payment_id')
+              ) {
+                chosenCandidate = exactMonthPayment
+              } else {
+                ambiguityReason =
+                  'Mensalidade do mês ' +
+                  refYearMonth +
+                  ' já está paga e o associado não possui outras pendências.'
+              }
+            }
+          }
+        } else {
+          // (b) se não achou mês exato mas houver meses em atraso, baixar da pendente MAIS ANTIGA
+          if (openPayments && openPayments.length > 0) {
+            // Verificar valor
+            const oldest = openPayments[0]
+            const expectedVal = Math.max(
+              0,
+              oldest.getFloat('valor') - (oldest.getFloat('desconto') || 0),
+            )
+
+            if (paidValue !== null && expectedVal > 0 && Math.abs(paidValue - expectedVal) > 5.0) {
+              // Procurar se alguma outra aberta tem o valor exato
+              let valueMatchedPayment = null
+              for (let i = 0; i < openPayments.length; i++) {
+                const v = Math.max(
+                  0,
+                  openPayments[i].getFloat('valor') - (openPayments[i].getFloat('desconto') || 0),
+                )
+                if (Math.abs(paidValue - v) <= 0.05) {
+                  valueMatchedPayment = openPayments[i]
+                  break
+                }
+              }
+              if (valueMatchedPayment) {
+                chosenCandidate = valueMatchedPayment
+              } else {
+                ambiguityReason =
+                  'Valor pago (R$ ' +
+                  paidValue.toFixed(2) +
+                  ') diverge do valor das pendências abertas do associado.'
+              }
+            } else {
+              chosenCandidate = oldest
+              console.log(
+                '[Asaas Webhook] Casamento com a mensalidade pendente mais antiga do associado:',
+                chosenCandidate.id,
+              )
+            }
+          } else {
+            ambiguityReason =
+              'Associado identificado (' +
+              candidateMember.getString('nome') +
+              '), porém não possui nenhuma mensalidade cadastrada para o mês ou pendente.'
+          }
+        }
+
+        if (chosenCandidate && !ambiguityReason) {
+          matchedPayment = chosenCandidate
+        }
+      } else {
+        ambiguityReason =
+          customerCpf || customerEmail
+            ? 'Cliente Asaas com CPF ' +
+              (customerCpf || customerEmail) +
+              ' não foi encontrado na base de membros da SACCAMPEC.'
+            : 'Não foi possível descobrir o CPF/CNPJ do cliente através da API do Asaas (customer ' +
+              asaasCustomerId +
+              ').'
       }
     }
 
-    // Se nenhuma mensalidade foi encontrada no sistema
+    // 5. SE NÃO HOUVE CASAMENTO CONFIÁVEL: Registrar na fila `unmatched_asaas_payments`
     if (!matchedPayment) {
       console.warn(
-        '[Asaas Webhook] Nenhuma mensalidade correspondente encontrada para:',
+        '[Asaas Webhook] Nenhuma mensalidade correspondente encontrada. Registrando na fila de não conciliados:',
         'paymentId=' + asaasPaymentId,
-        'externalReference=' + externalRef,
         'customer=' + asaasCustomerId,
+        'motivo=' + (ambiguityReason || 'Sem referência cruzada e sem correspondência'),
       )
+
+      try {
+        const unmatchedCol = $app.findCollectionByNameOrId('unmatched_asaas_payments')
+        let record = null
+
+        try {
+          record = $app.findFirstRecordByData(
+            'unmatched_asaas_payments',
+            'asaas_payment_id',
+            asaasPaymentId,
+          )
+        } catch (_) {
+          record = new Record(unmatchedCol)
+          record.set('asaas_payment_id', asaasPaymentId)
+        }
+
+        if (asaasCustomerId) record.set('asaas_customer_id', asaasCustomerId)
+        if (customerName) record.set('customer_name', customerName)
+        if (customerCpf) record.set('customer_cpf', customerCpf)
+        if (customerEmail) record.set('customer_email', customerEmail)
+        if (paidValue !== null) record.set('valor', paidValue)
+        if (billingType) record.set('billing_type', billingType)
+        if (finalPaymentDate) record.set('payment_date', finalPaymentDate)
+        if (finalDueDate) record.set('due_date', finalDueDate)
+        if (event) record.set('event', event)
+
+        // Se o registro não estava já 'conciliado' manualmente, mantém 'pendente'
+        if (record.getString('status') !== 'conciliado') {
+          record.set('status', 'pendente')
+        }
+
+        record.set(
+          'motivo',
+          ambiguityReason ||
+            'Boleto/Pix recebido sem referência direta ou associado não localizado automaticamente.',
+        )
+        record.set('raw_payload', body)
+
+        if (candidateMember) {
+          record.set('member_candidato', candidateMember.id)
+        }
+
+        $app.save(record)
+        console.log(
+          '[Asaas Webhook] Pagamento não conciliado registrado na fila unmatched_asaas_payments com sucesso (ID: ' +
+            record.id +
+            ')',
+        )
+      } catch (saveQueueErr) {
+        console.error(
+          '[Asaas Webhook] Erro ao gravar pagamento na fila de não conciliados:',
+          saveQueueErr,
+        )
+      }
+
+      // Manter resposta HTTP 200 ao Asaas para não travar a fila
       return e.json(200, {
         received: true,
         matched: false,
+        paymentId: asaasPaymentId,
+        status: 'unmatched_recorded',
         message:
-          'Evento recebido, mas nenhuma mensalidade correspondente foi encontrada no sistema.',
+          ambiguityReason ||
+          'Evento recebido e registrado na fila de não conciliados para conferência e baixa manual.',
       })
     }
 
-    // 5. Tratar eventos de pagamento
+    // 6. PROCESSAR BAIXA DA MENSALIDADE CASADA
     const currentStatus = matchedPayment.getString('status')
+    const currentOrigem = (matchedPayment.getString('origem') || '').toLowerCase().trim()
 
     if (event === 'PAYMENT_RECEIVED' || event === 'PAYMENT_CONFIRMED') {
-      // 5.1 IDEMPOTÊNCIA: Se já estiver com status "pago", responder 200 e não sobrescrever pagamentos prévios
+      // 6.1 IDEMPOTÊNCIA E PROTEÇÃO DE BAIXA MANUAL / LOTE
+      // Se já estiver com status "pago", responder 200 e NÃO desfazer baixa manual existente
       if (currentStatus === 'pago') {
         console.log(
           '[Asaas Webhook] Mensalidade ' +
             matchedPayment.id +
-            ' já está marcada como paga. Ignorando evento duplicado.',
+            ' já está marcada como paga (origem atual: ' +
+            (currentOrigem || 'manual') +
+            '). Preservando idempotência.',
         )
 
-        // Atualizar campos de vínculo Asaas caso ainda não estivessem preenchidos
         let needsSave = false
         if (!matchedPayment.getString('asaas_payment_id') && asaasPaymentId) {
           matchedPayment.set('asaas_payment_id', asaasPaymentId)
@@ -332,9 +629,29 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
           matchedPayment.set('asaas_customer_id', asaasCustomerId)
           needsSave = true
         }
+        if (!matchedPayment.getString('origem')) {
+          matchedPayment.set('origem', 'asaas')
+          needsSave = true
+        }
         if (needsSave) {
           $app.save(matchedPayment)
         }
+
+        // Se havia registro na fila de não conciliados para esta cobrança, atualizar para conciliado
+        try {
+          const queueRec = $app.findFirstRecordByData(
+            'unmatched_asaas_payments',
+            'asaas_payment_id',
+            asaasPaymentId,
+          )
+          if (queueRec && queueRec.getString('status') !== 'conciliado') {
+            queueRec.set('status', 'conciliado')
+            queueRec.set('payment_conciliado', matchedPayment.id)
+            queueRec.set('conciliado_por', 'Webhook Asaas (Idempotente)')
+            queueRec.set('data_conciliacao', new Date().toISOString())
+            $app.save(queueRec)
+          }
+        } catch (_) {}
 
         return e.json(200, {
           received: true,
@@ -345,55 +662,37 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
         })
       }
 
-      // 5.2 Baixa da mensalidade
-      // Determinar data do pagamento
-      let rawPaymentDate =
-        paymentData.paymentDate ||
-        paymentData.clientPaymentDate ||
-        paymentData.confirmedDate ||
-        body.dateCreated ||
-        new Date().toISOString()
-
-      // Formatar para string compatível com campo date do PocketBase (YYYY-MM-DD HH:mm:ss.sssZ)
-      let finalPaymentDate = new Date().toISOString()
-      try {
-        finalPaymentDate = new Date(rawPaymentDate).toISOString()
-      } catch (_) {}
-
-      // Mapear billingType para forma_cobranca existente (holerite | boleto | debito)
-      const rawBillingType = String(paymentData.billingType || '').toUpperCase()
+      // 6.2 Baixa da mensalidade
+      // Mapear billingType para forma_cobranca existente
       let formaCobranca = matchedPayment.getString('forma_cobranca') || 'boleto'
-      if (rawBillingType === 'BOLETO') {
+      if (billingType === 'BOLETO') {
         formaCobranca = 'boleto'
-      } else if (rawBillingType === 'DEBIT_CARD' || rawBillingType === 'DEPOSIT') {
+      } else if (billingType === 'DEBIT_CARD' || billingType === 'DEPOSIT') {
         formaCobranca = 'debito'
+      } else if (billingType === 'PIX') {
+        formaCobranca = 'boleto'
       }
 
-      // Detalhes para observação
       const billingLabel =
-        rawBillingType === 'PIX'
+        billingType === 'PIX'
           ? 'Pix'
-          : rawBillingType === 'BOLETO'
+          : billingType === 'BOLETO'
             ? 'Boleto'
-            : rawBillingType === 'CREDIT_CARD'
+            : billingType === 'CREDIT_CARD'
               ? 'Cartão de Crédito'
-              : rawBillingType === 'DEBIT_CARD'
+              : billingType === 'DEBIT_CARD'
                 ? 'Cartão de Débito'
-                : rawBillingType || 'Asaas'
+                : billingType || 'Asaas'
 
-      // Atualizar valor se o Asaas enviou valor real pago / líquido
-      const paidValue =
-        paymentData.value !== undefined && paymentData.value !== null
-          ? parseFloat(paymentData.value)
-          : null
-      if (paidValue !== null && !isNaN(paidValue) && paidValue > 0) {
+      // Se o Asaas enviou valor real pago e for positivo, gravar valor real
+      if (paidValue !== null && paidValue > 0) {
         matchedPayment.set('valor', paidValue)
       }
 
       const obsTexto =
-        'Baixa automatica via Asaas (' +
+        'Baixa automática via Asaas (' +
         billingLabel +
-        ') - Cobranca: ' +
+        ') - Cobrança: ' +
         asaasPaymentId +
         ' - Evento: ' +
         event
@@ -401,6 +700,7 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
       matchedPayment.set('status', 'pago')
       matchedPayment.set('data_pagamento', finalPaymentDate)
       matchedPayment.set('forma_cobranca', formaCobranca)
+      matchedPayment.set('origem', 'asaas')
       matchedPayment.set('observacao', obsTexto)
 
       if (asaasPaymentId) {
@@ -412,11 +712,27 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
 
       $app.save(matchedPayment)
       console.log(
-        '[Asaas Webhook] Baixa automática realizada com sucesso para a mensalidade:',
+        '[Asaas Webhook] Baixa automática realizada com sucesso para mensalidade:',
         matchedPayment.id,
         'Associado:',
         matchedPayment.getString('member'),
       )
+
+      // Atualizar fila de não conciliados se existia
+      try {
+        const queueRec = $app.findFirstRecordByData(
+          'unmatched_asaas_payments',
+          'asaas_payment_id',
+          asaasPaymentId,
+        )
+        if (queueRec) {
+          queueRec.set('status', 'conciliado')
+          queueRec.set('payment_conciliado', matchedPayment.id)
+          queueRec.set('conciliado_por', 'Webhook Asaas (Baixa Automática)')
+          queueRec.set('data_conciliacao', new Date().toISOString())
+          $app.save(queueRec)
+        }
+      } catch (_) {}
 
       return e.json(200, {
         received: true,
@@ -427,7 +743,7 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
       })
     }
 
-    // 5.3 Evento PAYMENT_OVERDUE: marcar como atrasado se ainda estiver pendente
+    // 6.3 Evento PAYMENT_OVERDUE: marcar como atrasado se ainda estiver pendente
     if (event === 'PAYMENT_OVERDUE') {
       if (currentStatus === 'pendente') {
         matchedPayment.set('status', 'atrasado')
@@ -454,7 +770,7 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
       })
     }
 
-    // Outros eventos do Asaas (ex.: PAYMENT_CREATED, PAYMENT_RESTORED, PAYMENT_REFUNDED, etc.)
+    // Outros eventos
     return e.json(200, {
       received: true,
       matched: true,
@@ -464,7 +780,6 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
     })
   } catch (procErr) {
     console.error('[Asaas Webhook] Erro inesperado durante o processamento:', procErr)
-    // Responder 200 com flag de erro para evitar que o Asaas pause a fila após 15 erros HTTP 500
     return e.json(200, {
       received: true,
       success: false,

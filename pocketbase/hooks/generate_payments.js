@@ -41,7 +41,7 @@ routerAdd(
         continue
       }
 
-      const valorMensal = m.getFloat('valormensal') || 85.0
+      const valorMensal = m.getFloat('valormensal') || 105.0
       const payment = new Record(paymentsCol)
       payment.set('member', mid)
       payment.set('mes_referencia', refDateStr)
@@ -49,6 +49,7 @@ routerAdd(
       payment.set('desconto', 0)
       payment.set('status', 'pendente')
       payment.set('forma_cobranca', formaCobranca)
+      payment.set('origem', 'lote')
       payment.set('observacao', 'Gerado automaticamente pelo sistema')
       $app.save(payment)
       createdCount++
