@@ -374,6 +374,18 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
                 </span>
               </div>
               <div>
+                <span className="text-slate-500 block">Direito ao Seguro:</span>
+                <Badge
+                  className={
+                    request.direito_seguro === 'N'
+                      ? 'bg-rose-100 text-rose-800 border-rose-300'
+                      : 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                  }
+                >
+                  {request.direito_seguro === 'N' ? 'Não (Sem direito)' : 'Sim (Habilitado)'}
+                </Badge>
+              </div>
+              <div>
                 <span className="text-slate-500 block">Telefone / WhatsApp:</span>
                 <span className="text-slate-800">{request.telefone || 'Não informado'}</span>
               </div>

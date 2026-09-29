@@ -39,6 +39,7 @@ export interface SubmitAdhesionInput {
   dependentes: AdhesionDependentItem[]
   declaracao_maior_70: boolean
   declaracao_estatuto: boolean
+  direito_seguro?: string
   assinaturaFile?: File | Blob
   documentoFotoFile?: File
   selfieDocumentoFile?: File
@@ -99,6 +100,9 @@ export async function submitAdhesionRequest(input: SubmitAdhesionInput): Promise
   formData.append('dependentes_json', JSON.stringify(input.dependentes || []))
   formData.append('declaracao_maior_70', String(input.declaracao_maior_70))
   formData.append('declaracao_estatuto', String(input.declaracao_estatuto))
+  if (input.direito_seguro) {
+    formData.append('direito_seguro', input.direito_seguro)
+  }
   formData.append('data_preenchimento', new Date().toISOString())
 
   if (input.assinaturaFile) {
@@ -191,19 +195,22 @@ export async function approveAdhesionRequest(
 ): Promise<{ memberId: string }> {
   const cleanCpf = normalizeCpf(request.cpf)
 
-  // 1. Calcular regra do direito_seguro (somente na nova Adesão se idade >= 70 anos -> 'N', menor de 70 -> 'S')
-  // No caso de recadastramento (associado já existe), não há necessidade de verificar se maior de 70
-  let direitoSeguro = 'S'
-  if (request.modo === 'adesao' && request.dtanasc) {
-    const birthDate = new Date(request.dtanasc)
-    const today = new Date()
-    let age = today.getFullYear() - birthDate.getFullYear()
-    const m = today.getMonth() - birthDate.getMonth()
-    if (m < 0 || (m === 0 && today.getDate() < birthDate.getDate())) {
-      age--
-    }
-    if (age >= 70) {
-      direitoSeguro = 'N'
+  // 1. Definir regra do direito_seguro:
+  // - Em nova adesão: o valor gravado na adesão (ou calculado a partir de dtanasc se ausente) flui para o cadastro.
+  // - Em recadastramento / associado existente: NUNCA alterar ou recalcular o direito_seguro do associado (direito adquirido).
+  let direitoSeguro = request.direito_seguro || 'S'
+  if (request.modo === 'adesao') {
+    if (request.direito_seguro === 'S' || request.direito_seguro === 'N') {
+      direitoSeguro = request.direito_seguro
+    } else if (request.dtanasc) {
+      const birthDate = new Date(request.dtanasc)
+      const today = new Date()
+      let age = today.getFullYear() - birthDate.getFullYear()
+      const m = today.getMonth() - birthDate.getMonth()
+      if (m < 0 || (m === 0 && today.getDate() < birthDate.getDate())) {
+        age--
+      }
+      direitoSeguro = age >= 70 ? 'N' : 'S'
     }
   }
 
@@ -236,6 +243,7 @@ export async function approveAdhesionRequest(
   if (request.modo === 'adesao') {
     memberData.direito_seguro = direitoSeguro
   }
+  // No caso de recadastramento, NÃO definimos memberData.direito_seguro, mantendo o valor existente intocado no banco!
 
   if (request.formadesconto === 2) {
     memberData.banco = request.banco

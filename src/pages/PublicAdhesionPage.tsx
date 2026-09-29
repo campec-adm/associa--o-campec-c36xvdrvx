@@ -13,6 +13,14 @@ import {
 import { Checkbox } from '@/components/ui/checkbox'
 import { Badge } from '@/components/ui/badge'
 import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog'
+import {
   Building2,
   ShieldCheck,
   Search,
@@ -27,6 +35,7 @@ import {
   Building,
   Info,
   Calendar,
+  Lock,
 } from 'lucide-react'
 import { formatCpf, normalizeCpf, isValidCpf } from '@/lib/cpf'
 import { CATEGORIAS_OFICIAIS } from '@/lib/constants/categories'
@@ -101,27 +110,42 @@ export default function PublicAdhesionPage() {
   const [declaraMaior70, setDeclaraMaior70] = useState(false)
   const [declaraEstatuto, setDeclaraEstatuto] = useState(false)
 
+  // Diálogo modal de ciência obrigatória para maiores de 70 anos
+  const [openModalCiencia70, setOpenModalCiencia70] = useState(false)
+  const [birthDateError, setBirthDateError] = useState<string | null>(null)
+
   // Estado de envio e conclusão
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitSuccess, setSubmitSuccess] = useState<boolean>(false)
   const [submitProtocol, setSubmitProtocol] = useState<string>('')
   const [generalError, setGeneralError] = useState<string | null>(null)
 
-  // Cálculo da idade a partir da dtanasc
+  // Cálculo da idade a partir da dtanasc (anos completos na data de hoje)
   const idadeCalculada = useMemo(() => {
     if (!dtanasc) return null
-    const birth = new Date(dtanasc)
-    if (isNaN(birth.getTime())) return null
+    // Evitar desvios de timezone interpretando yyyy-mm-dd
+    const parts = dtanasc.split('-').map(Number)
+    if (parts.length !== 3 || parts.some(isNaN)) return null
+    const [year, month, day] = parts
     const today = new Date()
-    let age = today.getFullYear() - birth.getFullYear()
-    const m = today.getMonth() - birth.getMonth()
-    if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) {
+    let age = today.getFullYear() - year
+    const currentMonth = today.getMonth() + 1
+    const currentDay = today.getDate()
+    if (currentMonth < month || (currentMonth === month && currentDay < day)) {
       age--
     }
-    return age
+    return age >= 0 ? age : null
   }, [dtanasc])
 
   const isMaiorDe70 = idadeCalculada !== null && idadeCalculada >= 70
+
+  // Regra definitiva de Direito ao Seguro na Adesão:
+  // Se idade < 70 anos -> 'Sim' ('S')
+  // Se idade >= 70 anos -> 'Não' ('N')
+  const direitoSeguroAdesao = useMemo(() => {
+    if (idadeCalculada === null) return 'S' // Padrão antes do cálculo
+    return idadeCalculada < 70 ? 'S' : 'N'
+  }, [idadeCalculada])
 
   // Limpa erro de campo de endereço individual
   const clearAddressError = (
@@ -236,6 +260,8 @@ export default function PublicAdhesionPage() {
         // Limpar dados para nova adesão
         setNome('')
         setDtanasc('')
+        setBirthDateError(null)
+        setDeclaraMaior70(false)
         setTelefone('')
         setEmail('')
         setCategoria(6)
@@ -265,10 +291,37 @@ export default function PublicAdhesionPage() {
     }
   }
 
+  // Manipulador de mudança na data de nascimento
+  const handleDtanascChange = (value: string) => {
+    setDtanasc(value)
+    setBirthDateError(null)
+    // Se mudou a data, recalcular se abre modal de 70 anos
+    if (value) {
+      const parts = value.split('-').map(Number)
+      if (parts.length === 3 && !parts.some(isNaN)) {
+        const [year, month, day] = parts
+        const today = new Date()
+        let age = today.getFullYear() - year
+        const currentMonth = today.getMonth() + 1
+        const currentDay = today.getDate()
+        if (currentMonth < month || (currentMonth === month && currentDay < day)) {
+          age--
+        }
+        if (modo === 'adesao' && age >= 70 && !declaraMaior70) {
+          // Abre modal de ciência obrigatório de imediato para clareza
+          setOpenModalCiencia70(true)
+        }
+      }
+    } else {
+      setDeclaraMaior70(false)
+    }
+  }
+
   // Envio final da ficha de adesão
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setGeneralError(null)
+    setBirthDateError(null)
 
     // Validações obrigatórias
     if (!isValidCpf(cpfInput)) {
@@ -282,7 +335,18 @@ export default function PublicAdhesionPage() {
     }
 
     if (!dtanasc) {
-      setGeneralError('Informe sua data de nascimento (campo obrigatório).')
+      const errorMsg = 'A data de nascimento é obrigatória para a adesão.'
+      setBirthDateError(errorMsg)
+      setGeneralError(errorMsg)
+      return
+    }
+
+    // Se idade >= 70 anos em nova adesão, verificar obrigatoriedade da confirmação de ciência no diálogo
+    if (modo === 'adesao' && isMaiorDe70 && !declaraMaior70) {
+      setOpenModalCiencia70(true)
+      setGeneralError(
+        'Adesão bloqueada: É obrigatório declarar ciência de que associados com 70 anos ou mais não possuem direito ao seguro.',
+      )
       return
     }
 
@@ -364,9 +428,10 @@ export default function PublicAdhesionPage() {
       }
     }
 
-    if (modo === 'adesao' && !declaraMaior70) {
+    if (modo === 'adesao' && isMaiorDe70 && !declaraMaior70) {
+      setOpenModalCiencia70(true)
       setGeneralError(
-        'É obrigatório confirmar o conhecimento sobre a regra do seguro para maiores de 70 anos.',
+        'Adesão bloqueada: É obrigatório declarar ciência no diálogo de que associados com 70 anos ou mais não possuem direito ao seguro.',
       )
       return
     }
@@ -419,6 +484,7 @@ export default function PublicAdhesionPage() {
         dependentes: dependents,
         declaracao_maior_70: modo === 'adesao' ? declaraMaior70 : false,
         declaracao_estatuto: declaraEstatuto,
+        direito_seguro: modo === 'adesao' ? direitoSeguroAdesao : undefined,
         assinaturaFile: assinaturaBlob,
         documentoFotoFile: documentoFoto,
         selfieDocumentoFile: selfieDocumento,
@@ -727,22 +793,95 @@ export default function PublicAdhesionPage() {
 
                   {/* Data de Nascimento */}
                   <div className="space-y-1">
-                    <Label className="text-xs font-semibold text-slate-700">
+                    <Label
+                      className={`text-xs font-semibold ${
+                        birthDateError ? 'text-red-600' : 'text-slate-700'
+                      }`}
+                    >
                       Data de Nascimento <span className="text-red-500">*</span>
                     </Label>
                     <Input
                       type="date"
                       value={dtanasc}
-                      onChange={(e) => setDtanasc(e.target.value)}
-                      className="h-9 text-xs"
+                      onChange={(e) => handleDtanascChange(e.target.value)}
+                      className={`h-9 text-xs ${
+                        birthDateError
+                          ? 'border-red-500 focus-visible:ring-red-400 bg-red-50/40'
+                          : ''
+                      }`}
                       required
                     />
-                    {idadeCalculada !== null && (
-                      <span className="text-[11px] text-slate-500 font-medium">
-                        Idade calculada: {idadeCalculada} anos
+                    {birthDateError && (
+                      <span className="text-[11px] text-red-600 font-medium block">
+                        {birthDateError}
                       </span>
                     )}
+                    {idadeCalculada !== null && (
+                      <div className="flex items-center gap-1.5 pt-0.5">
+                        <Badge
+                          variant="outline"
+                          className={`text-[11px] font-semibold py-0.5 px-2 ${
+                            idadeCalculada >= 70
+                              ? 'bg-amber-50 text-amber-800 border-amber-300'
+                              : 'bg-teal-50 text-teal-800 border-teal-300'
+                          }`}
+                        >
+                          Idade: {idadeCalculada} anos completos
+                        </Badge>
+                      </div>
+                    )}
                   </div>
+
+                  {/* Campo Direito ao Seguro - Exclusivo na Adesão (Somente leitura / Não editável) */}
+                  {modo === 'adesao' && (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                          Direito ao Seguro
+                          <Lock className="h-3 w-3 text-slate-400" />
+                        </Label>
+                        <span className="text-[10px] text-slate-400 font-medium">Regra fixa</span>
+                      </div>
+                      <div
+                        className={`h-9 px-3 rounded-md border flex items-center justify-between select-none ${
+                          direitoSeguroAdesao === 'N'
+                            ? 'bg-amber-50/60 border-amber-300 text-amber-900'
+                            : 'bg-slate-100/90 border-slate-200 text-slate-800'
+                        }`}
+                        title="Campo determinado automaticamente pela idade do titular (idade < 70: Sim, idade >= 70: Não)."
+                      >
+                        <span className="text-xs font-bold flex items-center gap-1.5">
+                          {direitoSeguroAdesao === 'S' ? (
+                            <>
+                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                              Sim (Habilitado)
+                            </>
+                          ) : (
+                            <>
+                              <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                              Não (Sem direito - 70+ anos)
+                            </>
+                          )}
+                        </span>
+                        <Badge
+                          className={`text-[10px] font-bold ${
+                            direitoSeguroAdesao === 'S'
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-amber-600 text-white'
+                          }`}
+                        >
+                          {direitoSeguroAdesao === 'S' ? 'SIM' : 'NÃO'}
+                        </Badge>
+                      </div>
+                      <span className="text-[10px] text-slate-500 block leading-tight">
+                        {dtanasc
+                          ? idadeCalculada !== null && idadeCalculada >= 70
+                            ? 'Associados com 70 anos ou mais na adesão não possuem direito ao seguro.'
+                            : 'Candidato com menos de 70 anos possui direito ao seguro de vida.'
+                          : 'Preencha a data de nascimento para calcular a idade e definir a opção.'}
+                      </span>
+                    </div>
+                  )}
 
                   {/* Telefone / WhatsApp */}
                   <div className="space-y-1">
@@ -1176,45 +1315,64 @@ export default function PublicAdhesionPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-4 space-y-4">
-                {/* Checkbox 1: Regra dos 70 anos e Auxílio Funeral (Apenas em Nova Adesão; no Recadastramento não é exigida nem exibida) */}
-                {modo === 'adesao' && (
-                  <div
-                    className={`rounded-lg border p-4 transition-all ${
-                      isMaiorDe70
-                        ? 'border-amber-300 bg-amber-50/60'
-                        : 'border-slate-200 bg-slate-50/50'
-                    }`}
-                  >
+                {/* Declaração de Ciência para maiores de 70 anos (Somente em Nova Adesão) */}
+                {modo === 'adesao' && isMaiorDe70 && (
+                  <div className="rounded-lg border border-amber-300 bg-amber-50/80 p-4 transition-all">
                     <div className="flex items-start gap-3">
                       <Checkbox
                         id="declara_70"
                         checked={declaraMaior70}
                         onCheckedChange={(c) => setDeclaraMaior70(Boolean(c))}
-                        className="mt-0.5"
+                        className="mt-0.5 border-amber-600 data-[state=checked]:bg-amber-600 data-[state=checked]:text-white"
                       />
                       <div className="space-y-1">
                         <label
                           htmlFor="declara_70"
-                          className="text-xs sm:text-sm font-bold text-slate-800 cursor-pointer block leading-snug"
+                          className="text-xs sm:text-sm font-bold text-amber-950 cursor-pointer block leading-snug"
                         >
-                          Confirmo ter conhecimento que, sendo maior de 70 anos, NÃO TENHO DIREITO
-                          AO SEGURO (AUXÍLIO FUNERAL).
+                          Declaro ciência de que não há direito ao seguro de vida para associados
+                          com 70 anos ou mais (Idade atual calculada: {idadeCalculada} anos).
                         </label>
-                        <p className="text-xs text-slate-600 leading-relaxed">
-                          Conforme as normas vigentes do contrato de seguro coletivo da associação,
-                          o benefício do seguro de assistência funeral é restrito a associados com
-                          idade inferior a 70 anos na data de adesão.
+                        <p className="text-xs text-amber-900/90 leading-relaxed">
+                          Conforme deliberação institucional e contrato de seguro coletivo da
+                          associação SACCAMPEC, associados com 70 anos completos ou mais no momento
+                          da adesão não possuem cobertura securitária. O campo &quot;Direito ao
+                          Seguro&quot; foi automaticamente fixado como <strong>NÃO</strong>.
                         </p>
-                        {isMaiorDe70 && (
-                          <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-800 mt-2">
-                            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
-                            <span>
-                              Aviso do Sistema: Candidato possui {idadeCalculada} anos (70+ anos). O
-                              campo seguro será registrado como NÃO no cadastro.
+                        <div className="pt-2 flex items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setOpenModalCiencia70(true)}
+                            className="h-7 text-xs border-amber-400 text-amber-900 bg-white hover:bg-amber-100"
+                          >
+                            Reabrir Termo de Ciência Detalhado
+                          </Button>
+                          {declaraMaior70 && (
+                            <span className="text-xs font-semibold text-emerald-700 flex items-center gap-1">
+                              <CheckCircle2 className="h-4 w-4 text-emerald-600" /> Ciência
+                              confirmada!
                             </span>
-                          </div>
-                        )}
+                          )}
+                        </div>
                       </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Aviso para menores de 70 anos em Nova Adesão */}
+                {modo === 'adesao' && !isMaiorDe70 && idadeCalculada !== null && (
+                  <div className="rounded-lg border border-teal-200 bg-teal-50/50 p-4 flex items-start gap-3">
+                    <CheckCircle2 className="h-5 w-5 text-teal-600 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5 text-xs">
+                      <span className="font-bold text-teal-950 block">
+                        Direito ao Seguro Coletivo Habilitado (Idade: {idadeCalculada} anos)
+                      </span>
+                      <p className="text-teal-900/90 leading-relaxed">
+                        Por possuir menos de 70 anos na data de adesão, seu cadastro será registrado
+                        com <strong>Direito ao Seguro: SIM</strong>.
+                      </p>
                     </div>
                   </div>
                 )}
@@ -1347,6 +1505,70 @@ export default function PublicAdhesionPage() {
           </form>
         )}
       </main>
+
+      {/* Diálogo / Modal de Ciência Obrigatório para Candidatos com 70 anos ou mais */}
+      <Dialog open={openModalCiencia70} onOpenChange={setOpenModalCiencia70}>
+        <DialogContent className="max-w-md border-amber-200 shadow-2xl">
+          <DialogHeader>
+            <div className="flex items-center gap-2 text-amber-600 mb-1">
+              <AlertTriangle className="h-6 w-6 shrink-0" />
+              <DialogTitle className="text-base sm:text-lg font-bold text-slate-900">
+                Ciência Obrigatória: Limite de Idade do Seguro
+              </DialogTitle>
+            </div>
+            <DialogDescription className="text-xs text-slate-600 text-left space-y-3 pt-2">
+              <div className="rounded-md bg-amber-50 border border-amber-200 p-3 text-amber-950 font-medium">
+                Idade calculada do titular: <strong>{idadeCalculada ?? '--'} anos</strong> (nascido
+                em {dtanasc ? new Date(dtanasc).toLocaleDateString('pt-BR') : '--'}).
+              </div>
+
+              <p className="leading-relaxed text-slate-700 font-medium text-xs">
+                &quot;Declaro ciência de que não há direito ao seguro de vida para associados com 70
+                anos ou mais.&quot;
+              </p>
+
+              <p className="leading-relaxed text-slate-600 text-[11px]">
+                Conforme as regras institucionais e a apólice da associação SACCAMPEC, o campo{' '}
+                <strong>Direito ao Seguro</strong> fica fixado em <strong>NÃO</strong> e não pode
+                ser alterado.
+              </p>
+
+              <p className="leading-relaxed text-slate-500 text-[11px] border-t border-slate-100 pt-2">
+                <em>
+                  Nota: Para associados já existentes o direito é preservado integralmente, mas para
+                  novas adesões de interessados a partir de 70 anos a cobertura não é concedida.
+                </em>
+              </p>
+            </DialogDescription>
+          </DialogHeader>
+
+          <DialogFooter className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-100">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setDeclaraMaior70(false)
+                setOpenModalCiencia70(false)
+              }}
+              className="text-xs"
+            >
+              Cancelar / Não Aceitar
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                setDeclaraMaior70(true)
+                setOpenModalCiencia70(false)
+                setGeneralError(null)
+              }}
+              className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs gap-1.5"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              Declaro Ciência e Concordo
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Footer simples público com links úteis */}
       <footer className="border-t border-slate-200 bg-white py-6 text-center text-xs text-slate-500 mt-12">

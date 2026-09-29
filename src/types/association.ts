@@ -395,6 +395,7 @@ export interface AdhesionRequest {
   dependentes_json?: AdhesionDependentItem[]
   declaracao_maior_70?: boolean
   declaracao_estatuto?: boolean
+  direito_seguro?: string
   data_preenchimento?: string
   assinatura_arquivo?: string
   documento_foto?: string
