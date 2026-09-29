@@ -105,7 +105,7 @@ export default function AdhesionsPage() {
           <div>
             <h2 className="text-xl font-bold tracking-tight text-slate-800 flex items-center gap-2">
               <FileText className="h-5 w-5 text-teal-600" />
-              CAMPEC &bull; Adesões e Recadastramento
+              CAMPEC &bull; Adesões e Atualização Cadastral
             </h2>
             <p className="text-xs text-slate-500">
               Acompanhe, confira os anexos e aprove antes da inclusão definitiva de associados no
@@ -207,13 +207,13 @@ export default function AdhesionsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="todos" className="text-xs">
-                    Todas (Adesão + Recadastramento)
+                    Todas (Adesão + Atualização Cadastral)
                   </SelectItem>
                   <SelectItem value="adesao" className="text-xs">
                     Nova Adesão
                   </SelectItem>
                   <SelectItem value="recadastramento" className="text-xs">
-                    Recadastramento
+                    Atualização Cadastral
                   </SelectItem>
                 </SelectContent>
               </Select>
@@ -291,7 +291,7 @@ export default function AdhesionsPage() {
                               : 'bg-teal-100 text-teal-800 border-teal-300'
                           }`}
                         >
-                          {req.modo === 'adesao' ? 'Adesão' : 'Recadastro'}
+                          {req.modo === 'adesao' ? 'Adesão' : 'Atualização'}
                         </Badge>
                       </TableCell>
 

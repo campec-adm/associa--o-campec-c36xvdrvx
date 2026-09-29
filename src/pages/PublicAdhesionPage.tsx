@@ -63,6 +63,10 @@ export default function PublicAdhesionPage() {
 
   // Modo da ficha: 'adesao' ou 'recadastramento'
   const [modo, setModo] = useState<'adesao' | 'recadastramento'>('adesao')
+  // Origem dos dados recuperados: 'members' | 'excluidos' | 'novo'
+  const [origemCadastro, setOrigemCadastro] = useState<'members' | 'excluidos' | 'novo'>('novo')
+  // Direito ao seguro gravado previamente (para associados existentes em Atualização Cadastral)
+  const [direitoSeguroGravado, setDireitoSeguroGravado] = useState<string | null>(null)
 
   // Dados Pessoais do Titular
   const [nome, setNome] = useState('')
@@ -232,6 +236,7 @@ export default function PublicAdhesionPage() {
 
       if (res.status === 'existing_member' && res.member) {
         setModo('recadastramento')
+        setOrigemCadastro('members')
         const m = res.member
         setNome(m.nome || '')
         setDtanasc(m.dtanasc ? m.dtanasc.split('T')[0] : '')
@@ -251,12 +256,63 @@ export default function PublicAdhesionPage() {
         setDgagen(m.dgagen || '')
         setConta(m.conta || '')
         setDgconta(m.dgconta || '')
+        setDireitoSeguroGravado(m.direito_seguro || 'S')
+        setDeclaraMaior70(false)
 
         if (res.dependents && res.dependents.length > 0) {
           setDependents(res.dependents)
+        } else {
+          setDependents([])
+        }
+      } else if (res.status === 'excluded_member' && res.member) {
+        // Encontrado em excluidos: carregar os dados cadastrais mas abrir como NOVA ADESÃO testando a regra dos 70 anos
+        setModo('adesao')
+        setOrigemCadastro('excluidos')
+        setDireitoSeguroGravado(null)
+        const m = res.member
+        setNome(m.nome || '')
+        setDtanasc(m.dtanasc ? m.dtanasc.split('T')[0] : '')
+        setBirthDateError(null)
+        setDeclaraMaior70(false)
+        setTelefone(m.telefone || '')
+        setEmail(m.email || '')
+        setCategoria(m.categoria || 6)
+        setCep(m.cep || '')
+        setEndereco(m.endereco || '')
+        setNumero(m.numero || '')
+        setCompl(m.compl || '')
+        setBairro(m.bairro || '')
+        setCidade(m.cidade || '')
+        setEstado(m.estado || 'SP')
+        setFormadesconto(m.formadesconto || 3)
+        setBanco(m.banco || '')
+        setAgencia(m.agencia || '')
+        setDgagen(m.dgagen || '')
+        setConta(m.conta || '')
+        setDgconta(m.dgconta || '')
+        setDependents([])
+
+        // Testar idade de 70 anos para o excluído que quer voltar
+        if (m.dtanasc) {
+          const parts = m.dtanasc.split('T')[0].split('-').map(Number)
+          if (parts.length === 3 && !parts.some(isNaN)) {
+            const [year, month, day] = parts
+            const today = new Date()
+            let age = today.getFullYear() - year
+            const currentMonth = today.getMonth() + 1
+            const currentDay = today.getDate()
+            if (currentMonth < month || (currentMonth === month && currentDay < day)) {
+              age--
+            }
+            if (age >= 70) {
+              setOpenModalCiencia70(true)
+            }
+          }
         }
       } else {
         setModo('adesao')
+        setOrigemCadastro('novo')
+        setDireitoSeguroGravado(null)
         // Limpar dados para nova adesão
         setNome('')
         setDtanasc('')
@@ -484,7 +540,7 @@ export default function PublicAdhesionPage() {
         dependentes: dependents,
         declaracao_maior_70: modo === 'adesao' ? declaraMaior70 : false,
         declaracao_estatuto: declaraEstatuto,
-        direito_seguro: modo === 'adesao' ? direitoSeguroAdesao : undefined,
+        direito_seguro: modo === 'adesao' ? direitoSeguroAdesao : direitoSeguroGravado || undefined,
         assinaturaFile: assinaturaBlob,
         documentoFotoFile: documentoFoto,
         selfieDocumentoFile: selfieDocumento,
@@ -530,7 +586,11 @@ export default function PublicAdhesionPage() {
             <p className="text-sm text-slate-600">
               Sua solicitação de{' '}
               <strong className="text-teal-700">
-                {modo === 'adesao' ? 'Adesão' : 'Recadastramento'}
+                {modo === 'adesao'
+                  ? origemCadastro === 'excluidos'
+                    ? 'Nova Adesão (Ex-associado)'
+                    : 'Nova Adesão'
+                  : 'Atualização Cadastral'}
               </strong>{' '}
               foi recebida e encaminhada para a fila de aprovação da diretoria da CAMPEC.
             </p>
@@ -601,7 +661,7 @@ export default function PublicAdhesionPage() {
             </div>
             <div>
               <h1 className="text-lg font-bold tracking-tight text-white leading-tight">
-                CAMPEC &bull; Adesões e Recadastramento
+                CAMPEC &bull; Adesões e Atualização Cadastral
               </h1>
               <p className="text-xs text-teal-200/90 font-medium">
                 Associação dos Policiais Militares &bull; Ficha Oficial Online
@@ -627,7 +687,7 @@ export default function PublicAdhesionPage() {
             </CardTitle>
             <CardDescription className="text-xs text-slate-500">
               Informe seu CPF para verificarmos se você já possui cadastro em nossa base
-              (Recadastramento) ou se é uma nova candidatura (Adesão).
+              (Atualização Cadastral) ou se é uma nova candidatura (Nova Adesão).
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -702,12 +762,26 @@ export default function PublicAdhesionPage() {
                   <div>
                     {modo === 'recadastramento' ? (
                       <span>
-                        <strong>Associado identificado!</strong> Você está no modo de{' '}
+                        <strong>Associado ativo identificado!</strong> O formulário entrou em modo
+                        de{' '}
                         <Badge className="bg-teal-700 text-white text-[10px] uppercase font-bold ml-1">
-                          Recadastramento
+                          Atualização Cadastral
                         </Badge>
-                        . Os dados salvos foram carregados abaixo para sua conferência e
-                        atualização.
+                        . Os dados salvos foram carregados para sua conferência e atualização. Seu
+                        direito adquirido ao seguro é preservado integralmente.
+                      </span>
+                    ) : origemCadastro === 'excluidos' ? (
+                      <span>
+                        <strong>
+                          Cadastro anterior localizado na base de associados inativos/excluídos!
+                        </strong>{' '}
+                        Seus dados foram pré-preenchidos para facilitar o envio, mas a solicitação
+                        será aberta como{' '}
+                        <Badge className="bg-[#E07B39] text-white text-[10px] uppercase font-bold ml-1">
+                          Nova Adesão
+                        </Badge>
+                        , com aplicação da regra de idade do seguro (70 anos) e sujeita à aprovação
+                        da diretoria.
                       </span>
                     ) : (
                       <span>
@@ -715,7 +789,8 @@ export default function PublicAdhesionPage() {
                         <Badge className="bg-[#E07B39] text-white text-[10px] uppercase font-bold ml-1">
                           Nova Adesão
                         </Badge>
-                        . Preencha o formulário completo abaixo para solicitar seu ingresso.
+                        . Preencha o formulário completo abaixo para solicitar seu ingresso na
+                        associação.
                       </span>
                     )}
                   </div>
@@ -742,8 +817,10 @@ export default function PublicAdhesionPage() {
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-bold text-slate-800">
                       {modo === 'recadastramento'
-                        ? 'Ficha de Recadastramento de Associado'
-                        : 'Ficha de Adesão de Novo Associado'}
+                        ? 'Ficha de Atualização Cadastral de Associado'
+                        : origemCadastro === 'excluidos'
+                          ? 'Ficha de Nova Adesão (Reingresso de Associado Anterior)'
+                          : 'Ficha de Adesão de Novo Associado'}
                     </span>
                     <Badge
                       className={
@@ -752,7 +829,11 @@ export default function PublicAdhesionPage() {
                           : 'bg-amber-100 text-amber-800 border-amber-300'
                       }
                     >
-                      {modo === 'recadastramento' ? 'Recadastramento' : 'Nova Adesão'}
+                      {modo === 'recadastramento'
+                        ? 'Atualização Cadastral'
+                        : origemCadastro === 'excluidos'
+                          ? 'Nova Adesão (Ex-associado)'
+                          : 'Nova Adesão'}
                     </Badge>
                   </div>
                   <p className="text-xs text-slate-500">
@@ -832,15 +913,19 @@ export default function PublicAdhesionPage() {
                     )}
                   </div>
 
-                  {/* Campo Direito ao Seguro - Exclusivo na Adesão (Somente leitura / Não editável) */}
-                  {modo === 'adesao' && (
+                  {/* Campo Direito ao Seguro:
+                      - Em Nova Adesão (incluindo excluídos): bloqueado, fixado conforme regra de 70 anos.
+                      - Em Atualização Cadastral: preserva o valor já gravado no associado (direito adquirido), sem recálculo por idade e sem modal de ciência. */}
+                  {modo === 'adesao' ? (
                     <div className="space-y-1">
                       <div className="flex items-center justify-between">
                         <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
                           Direito ao Seguro
                           <Lock className="h-3 w-3 text-slate-400" />
                         </Label>
-                        <span className="text-[10px] text-slate-400 font-medium">Regra fixa</span>
+                        <span className="text-[10px] text-slate-400 font-medium">
+                          Regra 70 anos
+                        </span>
                       </div>
                       <div
                         className={`h-9 px-3 rounded-md border flex items-center justify-between select-none ${
@@ -879,6 +964,50 @@ export default function PublicAdhesionPage() {
                             ? 'Associados com 70 anos ou mais na adesão não possuem direito ao seguro.'
                             : 'Candidato com menos de 70 anos possui direito ao seguro de vida.'
                           : 'Preencha a data de nascimento para calcular a idade e definir a opção.'}
+                      </span>
+                    </div>
+                  ) : (
+                    /* Modo Atualização Cadastral: Direito adquirido preservado */
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                          Direito ao Seguro
+                          <Lock className="h-3 w-3 text-slate-400" />
+                        </Label>
+                        <span className="text-[10px] text-teal-700 font-medium">
+                          Direito Adquirido
+                        </span>
+                      </div>
+                      <div
+                        className="h-9 px-3 rounded-md border bg-teal-50/60 border-teal-200 text-teal-900 flex items-center justify-between select-none"
+                        title="Direito adquirido mantido conforme registro do associado, sem recálculo por idade."
+                      >
+                        <span className="text-xs font-bold flex items-center gap-1.5">
+                          {direitoSeguroGravado === 'N' ? (
+                            <>
+                              <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                              Não registrado
+                            </>
+                          ) : (
+                            <>
+                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                              Sim (Mantido do Cadastro)
+                            </>
+                          )}
+                        </span>
+                        <Badge
+                          className={`text-[10px] font-bold ${
+                            direitoSeguroGravado === 'N'
+                              ? 'bg-amber-600 text-white'
+                              : 'bg-emerald-600 text-white'
+                          }`}
+                        >
+                          {direitoSeguroGravado === 'N' ? 'NÃO' : 'SIM'}
+                        </Badge>
+                      </div>
+                      <span className="text-[10px] text-slate-500 block leading-tight">
+                        Na Atualização Cadastral, o direito ao seguro gravado é mantido sem teste de
+                        idade.
                       </span>
                     </div>
                   )}
@@ -1595,7 +1724,9 @@ export default function PublicAdhesionPage() {
             Pagamento de Mensalidades (Pix / Boleto)
           </a>
         </p>
-        <p className="text-slate-400 text-[11px]">Adesões, Recadastramento &bull; SACCAMPEC</p>
+        <p className="text-slate-400 text-[11px]">
+          Adesões, Atualização Cadastral &bull; SACCAMPEC
+        </p>
       </footer>
     </div>
   )

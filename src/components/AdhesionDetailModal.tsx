@@ -125,7 +125,7 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
               <div class="inst-titles">
                 <h1>CAMPEC &bull; Associação dos Policiais Militares</h1>
                 <p>Sistema Integrado de Gestão &bull; Ficha de Adesão e Cadastro</p>
-                <h2>FICHA DE ${escape(request.modo === 'adesao' ? 'ADESÃO' : 'RECADASTRAMENTO')}</h2>
+                <h2>FICHA DE ${escape(request.modo === 'adesao' ? 'ADESÃO' : 'ATUALIZAÇÃO CADASTRAL')}</h2>
               </div>
             </div>
 
@@ -316,7 +316,7 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <DialogTitle className="text-lg font-bold text-slate-800">
-                    Ficha de {request.modo === 'adesao' ? 'Adesão' : 'Recadastramento'}
+                    Ficha de {request.modo === 'adesao' ? 'Adesão' : 'Atualização Cadastral'}
                   </DialogTitle>
                   <Badge
                     className={
@@ -325,7 +325,7 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
                         : 'bg-teal-100 text-teal-800 border-teal-300'
                     }
                   >
-                    {request.modo === 'adesao' ? 'Nova Adesão' : 'Recadastramento'}
+                    {request.modo === 'adesao' ? 'Nova Adesão' : 'Atualização Cadastral'}
                   </Badge>
                   <Badge
                     className={

@@ -105,7 +105,60 @@ routerAdd('GET', '/backend/v1/adhesions/check-cpf', (e) => {
     })
   }
 
-  // 3. CPF não encontrado: nova adesão
+  // 3. Verificar se o CPF existe na coleção excluidos
+  let excluidoRecord = null
+  try {
+    excluidoRecord = $app.findFirstRecordByData('excluidos', 'cpf', cleanCpf)
+  } catch (_) {
+    try {
+      const records = $app.findRecordsByFilter(
+        'excluidos',
+        "cpf ~ '" + cleanCpf + "'",
+        '-created',
+        1,
+        0,
+      )
+      if (records && records.length > 0) {
+        excluidoRecord = records[0]
+      }
+    } catch (_) {}
+  }
+
+  if (excluidoRecord) {
+    return e.json(200, {
+      status: 'excluded_member',
+      mode: 'adesao',
+      origin: 'excluidos',
+      message:
+        'Cadastro anterior localizado na base de associados desativados/excluídos. Seus dados foram recuperados para facilitar a solicitação de uma nova adesão.',
+      member: {
+        id: excluidoRecord.id,
+        controle: excluidoRecord.getInt('controle'),
+        categoria: excluidoRecord.getInt('categoria') || 6,
+        cpf: cleanCpf,
+        nome: excluidoRecord.getString('nome'),
+        dtanasc: excluidoRecord.getString('dtanasc'),
+        endereco: excluidoRecord.getString('endereco'),
+        numero: excluidoRecord.getString('numero'),
+        compl: excluidoRecord.getString('compl'),
+        bairro: excluidoRecord.getString('bairro'),
+        cidade: excluidoRecord.getString('cidade'),
+        estado: excluidoRecord.getString('estado'),
+        cep: excluidoRecord.getString('cep'),
+        telefone: excluidoRecord.getString('telefone'),
+        email: excluidoRecord.getString('email'),
+        formadesconto: excluidoRecord.getInt('formadesconto') || 3,
+        banco: excluidoRecord.getString('banco'),
+        agencia: excluidoRecord.getString('agencia'),
+        dgagen: excluidoRecord.getString('dgagen'),
+        conta: excluidoRecord.getString('conta'),
+        dgconta: excluidoRecord.getString('dgconta'),
+      },
+      dependents: [],
+    })
+  }
+
+  // 4. CPF não encontrado em nenhuma das duas bases: nova adesão do zero
   return e.json(200, {
     status: 'new_applicant',
     mode: 'adesao',

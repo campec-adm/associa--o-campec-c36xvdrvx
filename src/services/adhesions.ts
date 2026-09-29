@@ -5,8 +5,9 @@ import { createDependent } from '@/services/dependents'
 import { createMember, updateMember } from '@/services/members'
 
 export interface CheckCpfResponse {
-  status: 'new_applicant' | 'existing_member' | 'pending_analysis'
+  status: 'new_applicant' | 'existing_member' | 'excluded_member' | 'pending_analysis'
   mode?: 'adesao' | 'recadastramento'
+  origin?: 'members' | 'excluidos' | 'novo'
   cpf?: string
   message?: string
   requestId?: string
@@ -183,8 +184,8 @@ export async function getAdhesionRequestById(id: string): Promise<AdhesionReques
 
 /**
  * Aprova uma candidatura:
- * - Se modo === 'adesao': cria novo registro em `members`
- * - Se modo === 'recadastramento': atualiza o associado existente
+ * - Se modo === 'adesao': cria novo registro em `members` (ou se reingresso de excluído, remove de `excluidos` e cria/reintegra em `members`)
+ * - Se modo === 'recadastramento': atualiza o associado existente (preservando o direito_seguro adquirido)
  * - Cria dependentes/beneficiários na tabela `dependents`
  * - Cria documento digitalizado na coleção `documents` vinculando os anexos
  * - Atualiza o status da candidatura para 'aprovada'
@@ -237,14 +238,9 @@ export async function approveAdhesionRequest(
   if (request.modo === 'adesao') {
     memberData.usuario_sistema = false
     memberData.perfil = undefined
-  }
-
-  // Em nova adesão, definimos o direito_seguro calculado; em recadastramento, preserva-se o existente a menos que novo
-  if (request.modo === 'adesao') {
     memberData.direito_seguro = direitoSeguro
   }
   // No caso de recadastramento, NÃO definimos memberData.direito_seguro, mantendo o valor existente intocado no banco!
-
   if (request.formadesconto === 2) {
     memberData.banco = request.banco
     memberData.agencia = request.agencia
@@ -266,9 +262,23 @@ export async function approveAdhesionRequest(
   if (existingMember) {
     memberData.usuario_alteracao = userName
     memberData.data_alteracao = new Date().toISOString()
+    // Se for adesão mesmo existindo member, atualiza mantendo o direito_seguro da adesão
     const updated = await updateMember(existingMember.id, memberData)
     finalMemberId = updated.id
   } else {
+    // Se for nova adesão de associado que estava em excluidos, remover da coleção excluidos
+    try {
+      const excluidoRec = await pb.collection('excluidos').getFirstListItem(`cpf ~ '${cleanCpf}'`)
+      if (excluidoRec) {
+        if (excluidoRec.controle && !memberData.controle) {
+          memberData.controle = excluidoRec.controle
+        }
+        await pb.collection('excluidos').delete(excluidoRec.id)
+      }
+    } catch (_) {
+      // Não estava em excluidos, segue fluxo normal
+    }
+
     memberData.adesao = new Date().toISOString()
     memberData.data_inclusao = new Date().toISOString()
     memberData.usuario_inclusao = userName
