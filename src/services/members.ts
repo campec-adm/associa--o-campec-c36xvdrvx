@@ -9,7 +9,6 @@ export async function getMembers(
   categoria?: string,
   vinculo?: string,
   sort = 'nome',
-  situacao: 'ativos' | 'excluidos' | 'todos' = 'todos',
 ) {
   const filters: string[] = []
 
@@ -24,16 +23,6 @@ export async function getMembers(
 
   if (vinculo && vinculo !== 'todos') {
     filters.push(`vinculo = '${vinculo}'`)
-  }
-
-  if (situacao === 'ativos') {
-    filters.push(
-      "(motivo_exclusao = '' || motivo_exclusao = null) && (data_exclusao = '' || data_exclusao = null)",
-    )
-  } else if (situacao === 'excluidos') {
-    filters.push(
-      "(motivo_exclusao != '' && motivo_exclusao != null) || (data_exclusao != '' && data_exclusao != null)",
-    )
   }
 
   const filter = filters.length > 0 ? filters.join(' && ') : ''

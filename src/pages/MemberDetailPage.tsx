@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   User,
@@ -33,6 +33,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { getMemberById, getMemberAuditLogs } from '@/services/members'
+import { getExcluidoById, transferMemberToExcluidos } from '@/services/excluidos'
+import { getAllExclusionReasons } from '@/services/exclusionReasons'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Input } from '@/components/ui/input'
 import { getMemberPayments } from '@/services/payments'
 import { getMemberBenefits } from '@/services/benefits'
 import { getMemberAppointments } from '@/services/services'
@@ -51,6 +62,8 @@ import {
   MemberAuditLog,
   Appointment,
   AssociationDocument,
+  Excluido,
+  ExclusionReason,
 } from '@/types/association'
 import { MemberModal } from '@/components/MemberModal'
 import { DependentModal } from '@/components/DependentModal'
@@ -60,7 +73,7 @@ import { DocumentBatchImportModal } from '@/components/DocumentBatchImportModal'
 import { DocumentPreviewModal } from '@/components/DocumentPreviewModal'
 import { getCategoriaLabel } from '@/lib/constants/categories'
 import { getFormaDescontoLabel } from '@/lib/constants/paymentMethods'
-import { formatMotivoExclusao } from '@/lib/constants/exclusions'
+
 import {
   AlertDialog,
   AlertDialogAction,
@@ -75,12 +88,23 @@ import {
 export default function MemberDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const isExcluidoFromUrl = searchParams.get('excluido') === 'true'
+
   const { toast } = useToast()
-  const { perfil } = useAuth()
+  const { perfil, user } = useAuth()
 
   const [member, setMember] = useState<Member | null>(null)
+  const [excluidoRecord, setExcluidoRecord] = useState<Excluido | null>(null)
   const [loading, setLoading] = useState(true)
   const [editModalOpen, setEditModalOpen] = useState(false)
+
+  // Diálogo de exclusão de membro ativo
+  const [deleteDialogOpen, setDeleteDialogOpenOpen] = useState(false)
+  const [deleteMotivo, setDeleteMotivo] = useState('')
+  const [deleteData, setDeleteData] = useState(() => new Date().toISOString().substring(0, 10))
+  const [deleting, setDeleting] = useState(false)
+  const [exclusionReasonsList, setExclusionReasonsList] = useState<ExclusionReason[]>([])
 
   // Sub-dados
   const [payments, setPayments] = useState<Payment[]>([])
@@ -107,25 +131,84 @@ export default function MemberDetailPage() {
     if (!id) return
     try {
       setLoading(true)
-      const m = await getMemberById(id)
-      setMember(m)
 
-      // Busca dados relacionados em paralelo
-      const [pRes, bRes, aRes, logRes, depRes, docRes] = await Promise.all([
-        getMemberPayments(id).catch(() => []),
-        getMemberBenefits(id).catch(() => []),
-        getMemberAppointments(id).catch(() => []),
-        getMemberAuditLogs(id).catch(() => ({ items: [] })),
-        m.cpf ? getDependentsByMemberCpf(m.cpf).catch(() => []) : Promise.resolve([]),
-        getMemberDocuments(id, m.cpf).catch(() => []),
-      ])
+      // Se veio indicado como excluído ou falhar a busca em members, busca em excluidos
+      if (isExcluidoFromUrl) {
+        try {
+          const exc = await getExcluidoById(id)
+          setExcluidoRecord(exc)
+          // Cria objeto adaptado para visualização
+          setMember({
+            ...exc,
+            created: exc.created,
+            updated: exc.updated,
+          } as Member)
 
-      setPayments(pRes)
-      setBenefits(bRes)
-      setAppointments(aRes)
-      setAuditLogs(logRes.items || [])
-      setDependents(depRes)
-      setDocuments(docRes)
+          if (exc.cpf) {
+            const [pRes, bRes, aRes, depRes, docRes] = await Promise.all([
+              getMemberPayments(id).catch(() => []),
+              getMemberBenefits(id).catch(() => []),
+              getMemberAppointments(id).catch(() => []),
+              getDependentsByMemberCpf(exc.cpf).catch(() => []),
+              getMemberDocuments(id, exc.cpf).catch(() => []),
+            ])
+            setPayments(pRes)
+            setBenefits(bRes)
+            setAppointments(aRes)
+            setDependents(depRes)
+            setDocuments(docRes)
+          }
+          return
+        } catch {
+          // segue para tentar members
+        }
+      }
+
+      try {
+        const m = await getMemberById(id)
+        setMember(m)
+        setExcluidoRecord(null)
+
+        // Busca dados relacionados em paralelo
+        const [pRes, bRes, aRes, logRes, depRes, docRes] = await Promise.all([
+          getMemberPayments(id).catch(() => []),
+          getMemberBenefits(id).catch(() => []),
+          getMemberAppointments(id).catch(() => []),
+          getMemberAuditLogs(id).catch(() => ({ items: [] })),
+          m.cpf ? getDependentsByMemberCpf(m.cpf).catch(() => []) : Promise.resolve([]),
+          getMemberDocuments(id, m.cpf).catch(() => []),
+        ])
+
+        setPayments(pRes)
+        setBenefits(bRes)
+        setAppointments(aRes)
+        setAuditLogs(logRes.items || [])
+        setDependents(depRes)
+        setDocuments(docRes)
+      } catch {
+        // Tenta buscar em excluidos caso não encontre em members
+        const exc = await getExcluidoById(id)
+        setExcluidoRecord(exc)
+        setMember({
+          ...exc,
+          created: exc.created,
+          updated: exc.updated,
+        } as Member)
+        if (exc.cpf) {
+          const [pRes, bRes, aRes, depRes, docRes] = await Promise.all([
+            getMemberPayments(id).catch(() => []),
+            getMemberBenefits(id).catch(() => []),
+            getMemberAppointments(id).catch(() => []),
+            getDependentsByMemberCpf(exc.cpf).catch(() => []),
+            getMemberDocuments(id, exc.cpf).catch(() => []),
+          ])
+          setPayments(pRes)
+          setBenefits(bRes)
+          setAppointments(aRes)
+          setDependents(depRes)
+          setDocuments(docRes)
+        }
+      }
     } catch (err: unknown) {
       console.error(err)
       toast({
@@ -137,7 +220,13 @@ export default function MemberDetailPage() {
     } finally {
       setLoading(false)
     }
-  }, [id, navigate, toast])
+  }, [id, isExcluidoFromUrl, navigate, toast])
+
+  useEffect(() => {
+    getAllExclusionReasons().then((reasons) => {
+      setExclusionReasonsList(reasons)
+    })
+  }, [])
 
   useEffect(() => {
     fetchAllDetails()
@@ -152,10 +241,51 @@ export default function MemberDetailPage() {
   }
 
   const isIsento = member.vinculo === 'funcionario' || member.vinculo === 'diretoria'
-  const isExcluido = Boolean(member.data_exclusao || member.motivo_exclusao)
-  const dataExclusaoFormatada = member.data_exclusao
-    ? new Date(member.data_exclusao).toLocaleDateString('pt-BR')
+  const isExcluido = Boolean(excluidoRecord)
+  const dataExclusaoFormatada = excluidoRecord?.data_exclusao
+    ? new Date(excluidoRecord.data_exclusao).toLocaleDateString('pt-BR')
     : ''
+  const motivoExclusaoFormatado = excluidoRecord?.motivo || 'motivo não informado'
+  const operadorExclusao = excluidoRecord?.operador || 'Operador não informado'
+
+  const handleConfirmExclusao = async () => {
+    if (!member) return
+    if (!deleteMotivo.trim()) {
+      toast({
+        title: 'Motivo obrigatório',
+        description: 'Selecione ou informe o motivo da exclusão.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setDeleting(true)
+    try {
+      const operadorNome = user?.nome_completo || user?.name || user?.email || 'Usuário Autenticado'
+      const res = await transferMemberToExcluidos({
+        member,
+        motivo: deleteMotivo.trim(),
+        dataExclusao: deleteData,
+        operador: operadorNome,
+      })
+
+      toast({
+        title: 'Associado excluído com sucesso',
+        description: 'O cadastro foi transferido para a base de excluídos.',
+      })
+      setDeleteDialogOpenOpen(false)
+      // Navega para a ficha do excluído em modo somente-leitura
+      navigate(`/associados/${res.excluidoId}?excluido=true`)
+    } catch (err: unknown) {
+      toast({
+        title: 'Erro ao excluir associado',
+        description: err instanceof Error ? err.message : 'Falha ao processar exclusão.',
+        variant: 'destructive',
+      })
+    } finally {
+      setDeleting(false)
+    }
+  }
 
   const memberInitials = member.nome
     .split(' ')
@@ -228,26 +358,24 @@ export default function MemberDetailPage() {
           <ArrowLeft className="h-4 w-4" /> Voltar para lista de associados
         </Button>
       </div>
-
-      {/* Alerta de Associado Excluído */}
+      {/* Banner de Associado Excluído (Ficha Somente Leitura) */}
       {isExcluido && (
-        <div className="rounded-xl border-2 border-rose-400 bg-rose-50/90 p-4 shadow-sm flex items-start gap-3.5">
-          <div className="rounded-full bg-rose-200/80 p-2 text-rose-700 shrink-0 mt-0.5">
+        <div className="rounded-xl border-2 border-rose-400 bg-rose-50 p-4 shadow-sm flex items-start gap-3.5">
+          <div className="rounded-full bg-rose-200 p-2 text-rose-700 shrink-0 mt-0.5">
             <AlertCircle className="h-5 w-5" />
           </div>
           <div className="space-y-1">
-            <h3 className="text-sm font-bold text-rose-900">
-              Associado Excluído por {formatMotivoExclusao(member.motivo_exclusao)}
-              {dataExclusaoFormatada ? ` em ${dataExclusaoFormatada}` : ''}
+            <h3 className="text-sm font-bold text-rose-950">
+              Associado Excluído por {motivoExclusaoFormatado}
+              {dataExclusaoFormatada ? ` em ${dataExclusaoFormatada}` : ''}, por {operadorExclusao}
             </h3>
-            <p className="text-xs text-rose-700">
-              Este associado encontra-se desvinculado do quadro associativo ativo. Não devem ser
-              geradas novas cobranças ou concedidos benefícios ativos.
+            <p className="text-xs text-rose-800">
+              Ficha em modo <strong>somente-leitura</strong>. Este associado pertence à Base de
+              Excluídos da SACCAMPEC e não faz parte do quadro ativo.
             </p>
           </div>
         </div>
       )}
-
       {/* Header Profile Card */}
       <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
@@ -292,16 +420,36 @@ export default function MemberDetailPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <Button
-              onClick={() => setEditModalOpen(true)}
-              className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-2 h-9 text-xs shadow-sm"
-            >
-              <Edit2 className="h-3.5 w-3.5" /> Editar Cadastro
-            </Button>
+            {!isExcluido ? (
+              <>
+                <Button
+                  onClick={() => setEditModalOpen(true)}
+                  className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-2 h-9 text-xs shadow-sm"
+                >
+                  <Edit2 className="h-3.5 w-3.5" /> Editar Cadastro
+                </Button>
+                {canDelete && (
+                  <Button
+                    onClick={() => {
+                      setDeleteMotivo('')
+                      setDeleteData(new Date().toISOString().substring(0, 10))
+                      setDeleteDialogOpenOpen(true)
+                    }}
+                    variant="outline"
+                    className="border-rose-300 text-rose-700 hover:bg-rose-50 gap-1.5 h-9 text-xs shadow-sm"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Excluir Associado
+                  </Button>
+                )}
+              </>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-800 bg-rose-100 border border-rose-300 px-3 py-1.5 rounded-lg">
+                Ficha Somente Leitura
+              </span>
+            )}
           </div>
         </div>
       </div>
-
       {/* Tabs with Sections */}
       <Tabs defaultValue="pessoais" className="w-full">
         <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 md:grid-cols-8 bg-slate-100/80 p-1 rounded-xl">
@@ -411,15 +559,17 @@ export default function MemberDetailPage() {
                 <>
                   <div className="rounded-lg bg-rose-50 p-2.5 border border-rose-200">
                     <span className="text-rose-700 font-bold block mb-1">Motivo da Exclusão</span>
-                    <span className="font-medium text-rose-900">
-                      {formatMotivoExclusao(member.motivo_exclusao, { capitalize: true })}
-                    </span>
+                    <span className="font-medium text-rose-900">{motivoExclusaoFormatado}</span>
                   </div>
                   <div className="rounded-lg bg-rose-50 p-2.5 border border-rose-200">
                     <span className="text-rose-700 font-bold block mb-1">Data da Exclusão</span>
                     <span className="font-medium text-rose-900">
                       {dataExclusaoFormatada || '-'}
                     </span>
+                  </div>
+                  <div className="rounded-lg bg-rose-50 p-2.5 border border-rose-200">
+                    <span className="text-rose-700 font-bold block mb-1">Operador</span>
+                    <span className="font-medium text-rose-900">{operadorExclusao}</span>
                   </div>
                 </>
               )}
@@ -1095,7 +1245,6 @@ export default function MemberDetailPage() {
           </div>
         </TabsContent>
       </Tabs>
-
       {/* Modal Editar */}
       <MemberModal
         open={editModalOpen}
@@ -1103,7 +1252,6 @@ export default function MemberDetailPage() {
         memberToEdit={member}
         onSuccess={fetchAllDetails}
       />
-
       {/* Modal Detalhes do Dependente */}
       <DependentDetailModal
         open={dependentDetailOpen}
@@ -1114,7 +1262,6 @@ export default function MemberDetailPage() {
           setDependentModalOpen(true)
         }}
       />
-
       {/* Modal Adicionar/Editar Dependente com vínculo fixado */}
       <DependentModal
         open={dependentModalOpen}
@@ -1124,7 +1271,6 @@ export default function MemberDetailPage() {
         fixedTitularNome={member.nome}
         onSuccess={reloadDependents}
       />
-
       {/* Modal Prévia do Documento */}
       <DocumentPreviewModal
         open={previewDocModalOpen}
@@ -1135,7 +1281,6 @@ export default function MemberDetailPage() {
           setDocUploadModalOpen(true)
         }}
       />
-
       {/* Modal de Upload de Documento (Individual / Múltiplo / Edição) */}
       <DocumentUploadModal
         open={docUploadModalOpen}
@@ -1144,15 +1289,75 @@ export default function MemberDetailPage() {
         documentToEdit={selectedDocument}
         onSuccess={reloadDocuments}
       />
-
       {/* Modal de Importação em Lote de Documentos */}
       <DocumentBatchImportModal
         open={docBatchModalOpen}
         onOpenChange={setDocBatchModalOpen}
         onSuccess={reloadDocuments}
       />
+      {/* Diálogo de Exclusão do Associado */}
+      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpenOpen}>
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-[#0F3A4D] flex items-center gap-2">
+              <Trash2 className="h-5 w-5 text-rose-600" />
+              Excluir e Transferir Associado
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-slate-600 text-xs">
+              O associado <strong>{member.nome}</strong> será desvinculado do quadro ativo e
+              transferido para a base de excluídos com o registro do operador logado (
+              {user?.nome_completo || user?.name || user?.email || 'Você'}).
+            </AlertDialogDescription>
+          </AlertDialogHeader>
 
-      {/* Confirmação de exclusão de documento */}
+          <div className="space-y-3 py-2 text-xs">
+            <div>
+              <Label className="text-xs font-semibold text-slate-700">
+                Motivo da Exclusão <span className="text-rose-600">*</span>
+              </Label>
+              <Select value={deleteMotivo} onValueChange={setDeleteMotivo}>
+                <SelectTrigger className="h-9 text-xs mt-1 bg-white border-slate-300">
+                  <SelectValue placeholder="Selecione o motivo oficial..." />
+                </SelectTrigger>
+                <SelectContent className="max-h-56">
+                  {exclusionReasonsList.map((r) => (
+                    <SelectItem key={r.id} value={`${r.codigo} - ${r.descricao}`}>
+                      {r.codigo} - {r.descricao}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div>
+              <Label className="text-xs font-semibold text-slate-700">
+                Data de Exclusão <span className="text-rose-600">*</span>
+              </Label>
+              <Input
+                type="date"
+                value={deleteData}
+                onChange={(e) => setDeleteData(e.target.value)}
+                className="h-9 text-xs mt-1 bg-white border-slate-300"
+              />
+            </div>
+          </div>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault()
+                handleConfirmExclusao()
+              }}
+              disabled={deleting || !deleteMotivo.trim()}
+              className="bg-rose-600 text-white hover:bg-rose-700"
+            >
+              {deleting ? 'Transferindo...' : 'Confirmar Exclusão'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {/* Confirmação de exclusão de documento */}{' '}
       <AlertDialog open={!!deleteDocId} onOpenChange={(open) => !open && setDeleteDocId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -1175,7 +1380,6 @@ export default function MemberDetailPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
       {/* Confirmação de exclusão de dependente */}
       <AlertDialog open={!!deleteDepId} onOpenChange={(open) => !open && setDeleteDepId(null)}>
         <AlertDialogContent>

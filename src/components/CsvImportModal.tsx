@@ -40,7 +40,9 @@ import { Progress } from '@/components/ui/progress'
 import { useToast } from '@/hooks/use-toast'
 import { createMember, updateMember } from '@/services/members'
 import { createDependent, updateDependent } from '@/services/dependents'
-import { Member, Dependent } from '@/types/association'
+import { createExcluido, findExcluidoByCpf } from '@/services/excluidos'
+import { Member, Dependent, Excluido } from '@/types/association'
+import { useAuth } from '@/contexts/AuthContext'
 import { CATEGORIAS_OFICIAIS } from '@/lib/constants/categories'
 import { normalizeCpf, isValidCpf, formatCpf, normalizeControle } from '@/lib/cpf'
 import {
@@ -136,18 +138,30 @@ const EXCLUSION_REASON_FIELDS: { key: string; label: string; required?: boolean 
   { key: 'controle', label: 'Controle Numérico (controle)' },
 ]
 
-// Campos para importação da base de excluídos (atualização cadastral de exclusão)
+// Campos para importação direta na coleção excluidos
 const MEMBER_EXCLUSION_FIELDS: { key: string; label: string; required?: boolean }[] = [
-  { key: 'cpf', label: 'CPF do Associado (cpf)', required: true },
-  { key: 'controle', label: 'Código de Controle (controle - alternativo/fallback)' },
+  { key: 'cpf', label: 'CPF do Associado (cpf)' },
+  { key: 'nome', label: 'Nome Completo (nome)' },
+  { key: 'controle', label: 'Código de Controle (controle)' },
   {
     key: 'motivo_exclusao',
-    label: 'Código ou Descrição do Motivo (motivo_exclusao)',
+    label: 'Código ou Descrição do Motivo (motivo)',
     required: true,
   },
   { key: 'data_exclusao', label: 'Data da Exclusão (data_exclusao)', required: true },
+  { key: 'categoria', label: 'Categoria (categoria)' },
+  { key: 'dtanasc', label: 'Data de Nascimento (dtanasc)' },
+  { key: 'endereco', label: 'Endereço (endereco)' },
+  { key: 'numero', label: 'Número (numero)' },
+  { key: 'bairro', label: 'Bairro (bairro)' },
+  { key: 'compl', label: 'Complemento (compl)' },
+  { key: 'cidade', label: 'Cidade (cidade)' },
+  { key: 'estado', label: 'Estado (estado)' },
+  { key: 'cep', label: 'CEP (cep)' },
+  { key: 'telefone', label: 'Telefone (telefone)' },
+  { key: 'email', label: 'E-mail (email)' },
+  { key: 'valormensal', label: 'Valor Mensal (valormensal)' },
 ]
-
 export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   open,
   onOpenChange,
@@ -155,6 +169,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   onSuccess,
 }) => {
   const { toast } = useToast()
+  const { user } = useAuth()
   const [targetType, setTargetType] = useState<ImportTargetType>(defaultTarget)
   const [step, setStep] = useState<1 | 2 | 3>(1) // 1: Upload, 2: Mapeamento & Prévia/Checagem, 3: Importando & Conclusão
   const [fileName, setFileName] = useState('')
@@ -878,7 +893,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   }
 
   /**
-   * Constrói e processa um único item da base de associados excluídos (atualização cadastral)
+   * Constrói e processa um único item da base de associados excluídos (gravação direta na coleção `excluidos`)
    */
   const processSingleMemberExclusionItem = async (
     item: ImportItemWorkData,
@@ -890,54 +905,27 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
       return 'ignored'
     }
 
+    // Se o motivo não existir em exclusion_reasons, lança erro para compor relatório de falhas
+    if (check?.motivoInvalido) {
+      const rawM = mappings['motivo_exclusao'] ? rawRow[mappings['motivo_exclusao']] : ''
+      throw new Error(`Motivo de exclusão inexistente na tabela de motivos: "${rawM || 'vazio'}"`)
+    }
+
     const rawCpf = mappings['cpf'] ? rawRow[mappings['cpf']] : ''
+    const rawNome = mappings['nome'] ? rawRow[mappings['nome']] : ''
     const rawCtrl = mappings['controle'] ? rawRow[mappings['controle']] : ''
     const rawMotivo = mappings['motivo_exclusao'] ? rawRow[mappings['motivo_exclusao']] : ''
     const rawData = mappings['data_exclusao'] ? rawRow[mappings['data_exclusao']] : ''
 
     const cleanCpf = normalizeCpf(rawCpf)
     const cleanCtrl = normalizeControle(rawCtrl)
-
-    if (!cleanCpf && !cleanCtrl) {
-      throw new Error('Identificador ausente: informe CPF ou Código de Controle')
-    }
-
-    // Localizar membro no banco PocketBase
-    let memberToUpdate: Member | null = check?.matchedMember || null
-    if (!memberToUpdate) {
-      if (cleanCpf) {
-        try {
-          memberToUpdate = await pb
-            .collection('members')
-            .getFirstListItem<Member>(`cpf = '${cleanCpf}'`)
-        } catch {
-          /* intentionally ignored */
-        }
-      }
-      if (!memberToUpdate && cleanCtrl) {
-        try {
-          memberToUpdate = await pb
-            .collection('members')
-            .getFirstListItem<Member>(`controle = ${cleanCtrl}`)
-        } catch {
-          /* intentionally ignored */
-        }
-      }
-    }
-
-    if (!memberToUpdate) {
-      throw new Error(
-        `Associado não localizado no sistema (CPF: ${cleanCpf || 'n/d'}, Controle: ${cleanCtrl || 'n/d'})`,
-      )
-    }
-
-    // Resolver motivo na tabela exclusion_reasons
     const reasonText = check?.matchedReasonText || rawMotivo.trim()
+
     if (!reasonText) {
       throw new Error('Motivo de exclusão é obrigatório')
     }
 
-    // Formatar data
+    // Formatar data (aceita dd/mm/aaaa, aaaammdd ou aaaa-mm-dd)
     let formattedDate = rawData.trim()
     if (/^\d{8}$/.test(formattedDate)) {
       const y = formattedDate.substring(0, 4)
@@ -955,13 +943,63 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
       throw new Error('Data de exclusão é obrigatória')
     }
 
-    // Atualização aditiva: apenas motivo_exclusao e data_exclusao, sem sobrescrever outros campos
-    await updateMember(memberToUpdate.id, {
-      motivo_exclusao: reasonText,
-      data_exclusao: formattedDate,
-    })
+    // Nome do operador logado
+    const currentUserName = user?.nome_completo || user?.name || user?.email || 'Importador CSV'
 
-    return 'updated'
+    // Se houver member existente correspondente para enriquecer dados
+    const matchedMember = check?.matchedMember
+
+    const finalNome = (
+      rawNome ||
+      matchedMember?.nome ||
+      (cleanCpf ? `EXCLUÍDO CPF ${cleanCpf}` : 'NOME NÃO INFORMADO')
+    )
+      .trim()
+      .toUpperCase()
+
+    // Monta o payload completo para a coleção `excluidos`
+    const excluidoPayload: Partial<Excluido> = {
+      cpf: cleanCpf || matchedMember?.cpf || '',
+      nome: finalNome,
+      controle: cleanCtrl || matchedMember?.controle,
+      categoria: mappings['categoria']
+        ? Number(rawRow[mappings['categoria']]) || 1
+        : matchedMember?.categoria || 1,
+      motivo: reasonText,
+      data_exclusao: formattedDate,
+      operador: currentUserName,
+      endereco: mappings['endereco'] ? rawRow[mappings['endereco']] : matchedMember?.endereco,
+      numero: mappings['numero'] ? rawRow[mappings['numero']] : matchedMember?.numero,
+      bairro: mappings['bairro'] ? rawRow[mappings['bairro']] : matchedMember?.bairro,
+      compl: mappings['compl'] ? rawRow[mappings['compl']] : matchedMember?.compl,
+      cidade: mappings['cidade'] ? rawRow[mappings['cidade']] : matchedMember?.cidade,
+      estado: mappings['estado'] ? rawRow[mappings['estado']] : matchedMember?.estado,
+      cep: mappings['cep'] ? rawRow[mappings['cep']] : matchedMember?.cep,
+      telefone: mappings['telefone'] ? rawRow[mappings['telefone']] : matchedMember?.telefone,
+      email: mappings['email'] ? rawRow[mappings['email']] : matchedMember?.email,
+      valormensal: mappings['valormensal']
+        ? Number(rawRow[mappings['valormensal']]) || 0
+        : matchedMember?.valormensal || 0,
+      dtanasc: mappings['dtanasc'] ? rawRow[mappings['dtanasc']] : matchedMember?.dtanasc,
+      vinculo: matchedMember?.vinculo || 'associado',
+    }
+
+    // Verificar se já existe registro em `excluidos` com este CPF
+    if (cleanCpf) {
+      const existingExcluido = await findExcluidoByCpf(cleanCpf)
+      if (existingExcluido) {
+        if (strategy === 'ignore') {
+          return 'ignored'
+        }
+        if (strategy === 'update') {
+          await pb.collection('excluidos').update(existingExcluido.id, excluidoPayload)
+          return 'updated'
+        }
+      }
+    }
+
+    await createExcluido(excluidoPayload)
+    return 'inserted'
   }
 
   // Executa a importação respeitando a estratégia escolhida com controle de ritmo em lotes

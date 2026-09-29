@@ -1,0 +1,137 @@
+// Endpoint autenticado para exclusão atômica de associado:
+// Transfere o associado de `members` para `excluidos` com motivo, data_exclusao e operador,
+// e remove de `members` dentro de uma transação garantida.
+// POST /backend/v1/members/excluir
+// Body: { memberId: string, motivo: string, data_exclusao?: string }
+routerAdd('POST', '/backend/v1/members/excluir', (e) => {
+  const authUser = e.auth
+  if (!authUser) {
+    return e.json(401, {
+      success: false,
+      error: 'Acesso não autorizado. Faça login para continuar.',
+    })
+  }
+
+  const body = e.requestInfo().body || {}
+  const memberId = String(body.memberId || '').trim()
+  const rawMotivo = String(body.motivo || '').trim()
+  const rawDataExclusao = String(body.data_exclusao || '').trim()
+
+  if (!memberId) {
+    return e.json(400, {
+      success: false,
+      error: 'ID do associado é obrigatório.',
+    })
+  }
+
+  if (!rawMotivo) {
+    return e.json(400, {
+      success: false,
+      error: 'Motivo de exclusão é obrigatório.',
+    })
+  }
+
+  // Nome do operador autenticado
+  const operadorNome =
+    authUser.getString('nome_completo') ||
+    authUser.getString('name') ||
+    authUser.getString('email') ||
+    'Sistema'
+
+  // Formatar data_exclusao (default: data/hora atual em UTC ISO)
+  let dataExclusaoIso = ''
+  if (rawDataExclusao) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(rawDataExclusao)) {
+      dataExclusaoIso = rawDataExclusao + ' 00:00:00.000Z'
+    } else if (/^\d{2}\/\d{2}\/\d{4}$/.test(rawDataExclusao)) {
+      const parts = rawDataExclusao.split('/')
+      dataExclusaoIso = parts[2] + '-' + parts[1] + '-' + parts[0] + ' 00:00:00.000Z'
+    } else {
+      dataExclusaoIso = rawDataExclusao
+    }
+  } else {
+    dataExclusaoIso = new Date().toISOString()
+  }
+
+  let transferredId = ''
+
+  try {
+    $app.runInTransaction((txApp) => {
+      // 1. Localizar o associado na coleção members
+      let memberRecord = null
+      try {
+        memberRecord = txApp.findRecordById('members', memberId)
+      } catch (err) {
+        throw new Error('Associado não encontrado na base ativa.')
+      }
+
+      if (!memberRecord) {
+        throw new Error('Associado não encontrado na base ativa.')
+      }
+
+      // 2. Criar o registro na coleção excluidos
+      const excluidosCol = txApp.findCollectionByNameOrId('excluidos')
+      const excluidoRec = new Record(excluidosCol)
+
+      // Copiar campos cadastrais do associado
+      excluidoRec.set('controle', memberRecord.getInt('controle'))
+      excluidoRec.set('categoria', memberRecord.getInt('categoria'))
+      excluidoRec.set('cpf', memberRecord.getString('cpf'))
+      excluidoRec.set('nome', memberRecord.getString('nome'))
+      excluidoRec.set('dtanasc', memberRecord.getString('dtanasc'))
+      excluidoRec.set('endereco', memberRecord.getString('endereco'))
+      excluidoRec.set('numero', memberRecord.getString('numero'))
+      excluidoRec.set('bairro', memberRecord.getString('bairro'))
+      excluidoRec.set('compl', memberRecord.getString('compl'))
+      excluidoRec.set('cidade', memberRecord.getString('cidade'))
+      excluidoRec.set('estado', memberRecord.getString('estado'))
+      excluidoRec.set('cep', memberRecord.getString('cep'))
+      excluidoRec.set('telefone', memberRecord.getString('telefone'))
+      excluidoRec.set('email', memberRecord.getString('email'))
+      excluidoRec.set('formadesconto', memberRecord.getInt('formadesconto'))
+      excluidoRec.set('banco', memberRecord.getString('banco'))
+      excluidoRec.set('agencia', memberRecord.getString('agencia'))
+      excluidoRec.set('dgagen', memberRecord.getString('dgagen'))
+      excluidoRec.set('conta', memberRecord.getString('conta'))
+      excluidoRec.set('dgconta', memberRecord.getString('dgconta'))
+      excluidoRec.set('valormensal', memberRecord.getFloat('valormensal'))
+      excluidoRec.set('adesao', memberRecord.getString('adesao'))
+
+      // Campos de exclusão
+      excluidoRec.set('motivo', rawMotivo)
+      excluidoRec.set('data_exclusao', dataExclusaoIso)
+      excluidoRec.set('operador', operadorNome)
+
+      // Histórico original
+      excluidoRec.set('data_inclusao', memberRecord.getString('data_inclusao'))
+      excluidoRec.set('usuario_inclusao', memberRecord.getString('usuario_inclusao'))
+      excluidoRec.set('usuario_alteracao', memberRecord.getString('usuario_alteracao'))
+      excluidoRec.set('data_alteracao', memberRecord.getString('data_alteracao'))
+      excluidoRec.set('direito_seguro', memberRecord.getString('direito_seguro'))
+      excluidoRec.set('NUAvebcSCC', memberRecord.getString('NUAvebcSCC'))
+      excluidoRec.set('NumCtrlConsigrio', memberRecord.getString('NumCtrlConsigrio'))
+      excluidoRec.set('captacao', memberRecord.getString('captacao'))
+      excluidoRec.set('vinculo', memberRecord.getString('vinculo'))
+      excluidoRec.set('usuario_sistema', memberRecord.getBool('usuario_sistema'))
+      excluidoRec.set('perfil', memberRecord.getString('perfil'))
+
+      txApp.save(excluidoRec)
+      transferredId = excluidoRec.id
+
+      // 3. Remover de members
+      txApp.delete(memberRecord)
+    })
+
+    return e.json(200, {
+      success: true,
+      message: 'Associado excluído e transferido para a base de excluídos com sucesso.',
+      excluidoId: transferredId,
+    })
+  } catch (err) {
+    const msg = err && err.message ? err.message : String(err)
+    return e.json(400, {
+      success: false,
+      error: 'Falha ao processar exclusão: ' + msg,
+    })
+  }
+})

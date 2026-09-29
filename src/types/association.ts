@@ -80,6 +80,48 @@ export interface Member {
   updated: string
 }
 
+export interface Excluido {
+  id: string
+  controle?: number
+  categoria?: number
+  cpf?: string
+  nome: string
+  dtanasc?: string
+  endereco?: string
+  numero?: string
+  bairro?: string
+  compl?: string
+  cidade?: string
+  estado?: string
+  cep?: string
+  telefone?: string
+  email?: string
+  formadesconto?: number
+  banco?: string
+  agencia?: string
+  dgagen?: string
+  conta?: string
+  dgconta?: string
+  valormensal?: number
+  adesao?: string
+  motivo?: string
+  data_exclusao?: string
+  operador?: string
+  data_inclusao?: string
+  usuario_inclusao?: string
+  usuario_alteracao?: string
+  data_alteracao?: string
+  direito_seguro?: string
+  NUAvebcSCC?: string
+  NumCtrlConsigrio?: string
+  captacao?: string
+  vinculo?: VinculoType
+  usuario_sistema?: boolean
+  perfil?: PerfilType
+  created: string
+  updated: string
+}
+
 export interface Payment {
   id: string
   member: string

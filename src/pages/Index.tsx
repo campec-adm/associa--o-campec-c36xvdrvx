@@ -17,7 +17,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import pb from '@/lib/pocketbase/client'
-import { Member, Payment } from '@/types/association'
+import { Member, Payment, Excluido } from '@/types/association'
 import { useAuth } from '@/contexts/AuthContext'
 import { getCategoriaLabel } from '@/lib/constants/categories'
 import {
@@ -165,12 +165,15 @@ export default function IndexPage() {
         const emDiaCount = payments.filter((p) => p.status === 'pago').length
         const atrasados = payments.filter((p) => p.status === 'atrasado').slice(0, 5)
 
-        // 3. Métricas de Exclusão de Associados
+        // 3. Métricas de Exclusão de Associados consultadas da coleção dedicada `excluidos`
+        let exclusoesMesAtual = 0
+        let exclusoesAnoAtual = 0
+        let exclusoesTotalGeral = 0
+
         const now = new Date()
         const currentYear = now.getFullYear()
         const currentMonthIdx = now.getMonth() // 0..11
 
-        // Construir buckets dos últimos 12 meses (do mais antigo para o mês atual)
         const mesesShort = [
           'Jan',
           'Fev',
@@ -205,53 +208,52 @@ export default function IndexPage() {
         const bucketMap = new Map<string, number>()
         last12Months.forEach((item) => bucketMap.set(item.key, 0))
 
-        let exclusoesMesAtual = 0
-        let exclusoesAnoAtual = 0
-        let exclusoesTotalGeral = 0
+        try {
+          const excluidosList = await pb.collection('excluidos').getFullList<Excluido>({
+            sort: '-data_exclusao',
+          })
+          exclusoesTotalGeral = excluidosList.length
 
-        // Analisa os membros com data_exclusao preenchida (ou motivo de exclusão registrado)
-        members.forEach((m) => {
-          if (m.data_exclusao) {
-            exclusoesTotalGeral++
-            // Suporta formatos ISO ("2002-12-20", "2002-12-20 00:00:00.000Z") e fallback de 8 dígitos compactos se houver
-            let d: Date | null = null
-            const raw = String(m.data_exclusao).trim()
-            if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
-              d = new Date(
-                raw.includes('T') || raw.includes(' ')
-                  ? raw.replace(' ', 'T')
-                  : `${raw}T00:00:00.000Z`,
-              )
-            } else if (/^\d{8}$/.test(raw)) {
-              const y = raw.substring(0, 4)
-              const mo = raw.substring(4, 6)
-              const dy = raw.substring(6, 8)
-              d = new Date(`${y}-${mo}-${dy}T00:00:00.000Z`)
-            } else {
-              const parsed = new Date(raw)
-              if (!isNaN(parsed.getTime())) d = parsed
-            }
+          excluidosList.forEach((exc) => {
+            if (exc.data_exclusao) {
+              let d: Date | null = null
+              const raw = String(exc.data_exclusao).trim()
+              if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
+                d = new Date(
+                  raw.includes('T') || raw.includes(' ')
+                    ? raw.replace(' ', 'T')
+                    : `${raw}T00:00:00.000Z`,
+                )
+              } else if (/^\d{8}$/.test(raw)) {
+                const y = raw.substring(0, 4)
+                const mo = raw.substring(4, 6)
+                const dy = raw.substring(6, 8)
+                d = new Date(`${y}-${mo}-${dy}T00:00:00.000Z`)
+              } else {
+                const parsed = new Date(raw)
+                if (!isNaN(parsed.getTime())) d = parsed
+              }
 
-            if (d && !isNaN(d.getTime())) {
-              const y = d.getUTCFullYear()
-              const mIdx = d.getUTCMonth() // 0..11
-              if (y === currentYear) {
-                exclusoesAnoAtual++
-                if (mIdx === currentMonthIdx) {
-                  exclusoesMesAtual++
+              if (d && !isNaN(d.getTime())) {
+                const y = d.getUTCFullYear()
+                const mIdx = d.getUTCMonth()
+                if (y === currentYear) {
+                  exclusoesAnoAtual++
+                  if (mIdx === currentMonthIdx) {
+                    exclusoesMesAtual++
+                  }
+                }
+
+                const key = `${y}-${String(mIdx + 1).padStart(2, '0')}`
+                if (bucketMap.has(key)) {
+                  bucketMap.set(key, (bucketMap.get(key) || 0) + 1)
                 }
               }
-
-              const key = `${y}-${String(mIdx + 1).padStart(2, '0')}`
-              if (bucketMap.has(key)) {
-                bucketMap.set(key, (bucketMap.get(key) || 0) + 1)
-              }
             }
-          } else if (m.motivo_exclusao) {
-            // Se tiver motivo_exclusao mas não tiver data_exclusao, ainda conta no total geral de excluídos
-            exclusoesTotalGeral++
-          }
-        })
+          })
+        } catch (excluidosErr) {
+          console.warn('Erro ao carregar dados da coleção excluidos:', excluidosErr)
+        }
 
         const historico12Meses = last12Months.map((item) => ({
           mesAno: item.key,
@@ -383,10 +385,10 @@ export default function IndexPage() {
             </span>
             <button
               type="button"
-              onClick={() => navigate('/associados?situacao=excluidos')}
+              onClick={() => navigate('/associados')}
               className="text-xs text-rose-700 hover:text-rose-900 font-semibold inline-flex items-center gap-1 hover:underline cursor-pointer"
             >
-              Ver excluídos &rarr;
+              Ver associados &rarr;
             </button>
           </div>
         </div>
@@ -801,11 +803,11 @@ export default function IndexPage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => navigate('/associados?situacao=excluidos')}
+              onClick={() => navigate('/associados')}
               className="text-xs text-rose-700 hover:text-rose-900 border-rose-200 hover:bg-rose-50 h-8 gap-1"
             >
               <UserX className="h-3.5 w-3.5" />
-              Ver lista de excluídos &rarr;
+              Ver quadro de associados &rarr;
             </Button>
           </div>
         </div>

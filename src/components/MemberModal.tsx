@@ -20,13 +20,12 @@ import { useToast } from '@/hooks/use-toast'
 import { createMember, updateMember } from '@/services/members'
 import { Member, VinculoType } from '@/types/association'
 import { useAuth } from '@/contexts/AuthContext'
-import { UserCheck, ShieldAlert, Loader2 } from 'lucide-react'
+import { UserCheck, Loader2 } from 'lucide-react'
 import { CATEGORIAS_OFICIAIS } from '@/lib/constants/categories'
 import { FORMAS_DESCONTO } from '@/lib/constants/paymentMethods'
 import { normalizeCpf, isValidCpf, formatCpf, normalizeControle } from '@/lib/cpf'
 import { fetchAddressByCep, normalizeCep, formatCep } from '@/services/viacep'
-import { getAllExclusionReasons } from '@/services/exclusionReasons'
-import { ExclusionReason } from '@/types/association'
+
 import pb from '@/lib/pocketbase/client'
 
 interface MemberModalProps {
@@ -48,7 +47,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
   const [loadingCep, setLoadingCep] = useState(false)
   const [cepError, setCepError] = useState<string | null>(null)
   const [cpfError, setCpfError] = useState<string | null>(null)
-  const [exclusionReasonsList, setExclusionReasonsList] = useState<ExclusionReason[]>([])
+
   const [addressErrors, setAddressErrors] = useState<{
     cep?: string
     endereco?: string
@@ -89,10 +88,6 @@ export const MemberModal: React.FC<MemberModalProps> = ({
     setCpfError(null)
     setCepError(null)
     setAddressErrors({})
-    // Carregar lista de motivos de exclusão
-    getAllExclusionReasons().then((reasons) => {
-      setExclusionReasonsList(reasons)
-    })
 
     if (memberToEdit) {
       setFormData({
@@ -131,8 +126,6 @@ export const MemberModal: React.FC<MemberModalProps> = ({
         adesao: new Date().toISOString().substring(0, 10),
         direito_seguro: 'S',
         vinculo: 'associado',
-        motivo_exclusao: '',
-        data_exclusao: '',
       })
     }
   }, [memberToEdit, open])
@@ -368,8 +361,6 @@ export const MemberModal: React.FC<MemberModalProps> = ({
         formadesconto: formData.formadesconto ? Number(formData.formadesconto) : 1,
         dtanasc: formData.dtanasc ? `${formData.dtanasc} 00:00:00.000Z` : undefined,
         adesao: formData.adesao ? `${formData.adesao} 00:00:00.000Z` : undefined,
-        motivo_exclusao: formData.motivo_exclusao?.trim() || '',
-        data_exclusao: formData.data_exclusao ? `${formData.data_exclusao} 00:00:00.000Z` : '',
       }
 
       if (memberToEdit) {
@@ -877,60 +868,6 @@ export const MemberModal: React.FC<MemberModalProps> = ({
                   value={formData.dgconta || ''}
                   onChange={(e) => handleChange('dgconta', e.target.value)}
                   className="h-9 text-xs"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Seção 5: Situação do Associado (Exclusão) */}
-          <div className="rounded-lg bg-rose-50/40 p-3.5 border border-rose-200/60">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-rose-900 mb-2 flex items-center gap-1.5">
-              <ShieldAlert className="h-4 w-4 text-rose-600" />
-              5. Situação Cadastral (Exclusão)
-            </h4>
-            <p className="text-[11px] text-slate-500 mb-3">
-              Preencha os campos abaixo caso o associado esteja excluído ou desvinculado do quadro
-              associativo.
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <Label className="text-xs font-medium text-slate-700">Motivo da Exclusão</Label>
-                <Select
-                  value={formData.motivo_exclusao || 'none'}
-                  onValueChange={(val) =>
-                    handleChange('motivo_exclusao', val === 'none' ? '' : val)
-                  }
-                >
-                  <SelectTrigger className="h-9 text-xs bg-white border-rose-200">
-                    <SelectValue placeholder="Selecione o motivo de exclusão (ou Ativo)" />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-60">
-                    <SelectItem value="none">-- Nenhum (Associado Ativo) --</SelectItem>
-                    {exclusionReasonsList.map((r) => (
-                      <SelectItem key={r.id} value={r.descricao}>
-                        {r.codigo} - {r.descricao}
-                      </SelectItem>
-                    ))}
-                    {/* Se o associado já tinha um motivo gravado que não esteja na tabela */}
-                    {formData.motivo_exclusao &&
-                      !exclusionReasonsList.some(
-                        (r) => r.descricao === formData.motivo_exclusao,
-                      ) && (
-                        <SelectItem value={formData.motivo_exclusao}>
-                          {formData.motivo_exclusao}
-                        </SelectItem>
-                      )}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div>
-                <Label className="text-xs font-medium text-slate-700">Data da Exclusão</Label>
-                <Input
-                  type="date"
-                  value={formData.data_exclusao || ''}
-                  onChange={(e) => handleChange('data_exclusao', e.target.value)}
-                  className="h-9 text-xs bg-white border-rose-200"
                 />
               </div>
             </div>

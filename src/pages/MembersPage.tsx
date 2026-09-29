@@ -40,14 +40,17 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/hooks/use-toast'
-import { getMembers, deleteMember } from '@/services/members'
-import { Member } from '@/types/association'
+import { getMembers } from '@/services/members'
+import { transferMemberToExcluidos, searchExcluidos } from '@/services/excluidos'
+import { getAllExclusionReasons } from '@/services/exclusionReasons'
+import { Member, Excluido, ExclusionReason } from '@/types/association'
+import { useAuth } from '@/contexts/AuthContext'
+import { Label } from '@/components/ui/label'
 import { CsvImportModal } from '@/components/CsvImportModal'
 import { MemberModal } from '@/components/MemberModal'
 import { DocumentBatchImportModal } from '@/components/DocumentBatchImportModal'
 import { useRealtime } from '@/hooks/use-realtime'
 import { CATEGORIAS_OFICIAIS, getCategoriaLabel } from '@/lib/constants/categories'
-import { formatMotivoExclusao } from '@/lib/constants/exclusions'
 
 export default function MembersPage() {
   const navigate = useNavigate()
@@ -65,20 +68,16 @@ export default function MembersPage() {
   const [search, setSearch] = useState(searchParams.get('q') || '')
   const [categoria, setCategoria] = useState('todas')
   const [vinculo, setVinculo] = useState('todos')
-  const [situacao, setSituacao] = useState<'ativos' | 'excluidos' | 'todos'>(
-    (searchParams.get('situacao') as 'ativos' | 'excluidos' | 'todos') || 'todos',
-  )
   const [sortField, setSortField] = useState('nome')
 
-  // Sincroniza se o parâmetro `situacao` ou `q` mudar na URL (ex: clique no link do Dashboard)
   useEffect(() => {
-    const urlSituacao = searchParams.get('situacao') as 'ativos' | 'excluidos' | 'todos' | null
-    if (
-      urlSituacao &&
-      (urlSituacao === 'ativos' || urlSituacao === 'excluidos' || urlSituacao === 'todos')
-    ) {
-      setSituacao((prev) => (prev !== urlSituacao ? urlSituacao : prev))
-    }
+    getAllExclusionReasons().then((reasons) => {
+      setExclusionReasonsList(reasons)
+    })
+  }, [])
+
+  // Sincroniza se o parâmetro `q` mudar na URL
+  useEffect(() => {
     const urlQ = searchParams.get('q')
     if (urlQ !== null) {
       setSearch(urlQ)
@@ -90,15 +89,31 @@ export default function MembersPage() {
   const [memberModalOpen, setMemberModalOpen] = useState(false)
   const [batchDocModalOpen, setBatchDocModalOpen] = useState(false)
   const [selectedMember, setSelectedMember] = useState<Member | null>(null)
-  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null)
+  const [memberToDelete, setMemberToDelete] = useState<Member | null>(null)
+  const [deleteMotivo, setDeleteMotivo] = useState('')
+  const [deleteData, setDeleteData] = useState(() => new Date().toISOString().substring(0, 10))
+  const [deleting, setDeleting] = useState(false)
+  const [exclusionReasonsList, setExclusionReasonsList] = useState<ExclusionReason[]>([])
+
+  // Excluídos encontrados na busca de fallback
+  const [excluidosMatch, setExcluidosMatch] = useState<Excluido[]>([])
+  const { user } = useAuth()
 
   const fetchMembers = useCallback(async () => {
     try {
       setLoading(true)
-      const res = await getMembers(page, perPage, search, categoria, vinculo, sortField, situacao)
+      const res = await getMembers(page, perPage, search, categoria, vinculo, sortField)
       setMembers(res.items)
       setTotalItems(res.totalItems)
       setTotalPages(res.totalPages)
+
+      // Se a busca ativa não retornou resultados e há termo digitado, pesquisar na coleção excluidos
+      if (res.totalItems === 0 && search.trim().length >= 2) {
+        const excluidosFound = await searchExcluidos(search.trim(), 5)
+        setExcluidosMatch(excluidosFound)
+      } else {
+        setExcluidosMatch([])
+      }
     } catch (err: unknown) {
       console.error(err)
       toast({
@@ -109,7 +124,7 @@ export default function MembersPage() {
     } finally {
       setLoading(false)
     }
-  }, [page, perPage, search, categoria, vinculo, sortField, situacao, toast])
+  }, [page, perPage, search, categoria, vinculo, sortField, toast])
 
   useEffect(() => {
     fetchMembers()
@@ -120,19 +135,43 @@ export default function MembersPage() {
     fetchMembers()
   })
 
-  const handleDelete = async () => {
-    if (!deleteConfirmId) return
+  const handleConfirmDelete = async () => {
+    if (!memberToDelete) return
+    if (!deleteMotivo.trim()) {
+      toast({
+        title: 'Motivo obrigatório',
+        description: 'Selecione ou informe o motivo da exclusão.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setDeleting(true)
     try {
-      await deleteMember(deleteConfirmId)
-      toast({ title: 'Sucesso', description: 'Associado removido com sucesso.' })
-      setDeleteConfirmId(null)
+      const operadorNome = user?.nome_completo || user?.name || user?.email || 'Usuário Autenticado'
+      await transferMemberToExcluidos({
+        member: memberToDelete,
+        motivo: deleteMotivo.trim(),
+        dataExclusao: deleteData,
+        operador: operadorNome,
+      })
+
+      toast({
+        title: 'Associado excluído com sucesso',
+        description: 'O cadastro foi transferido para a base de excluídos.',
+      })
+      setMemberToDelete(null)
+      setDeleteMotivo('')
+      setDeleteData(new Date().toISOString().substring(0, 10))
       fetchMembers()
     } catch (err: unknown) {
       toast({
-        title: 'Erro ao excluir',
-        description: err instanceof Error ? err.message : 'Falha ao remover associado.',
+        title: 'Erro ao excluir associado',
+        description: err instanceof Error ? err.message : 'Falha ao processar exclusão.',
         variant: 'destructive',
       })
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -150,25 +189,7 @@ export default function MembersPage() {
     }
   }
 
-  const getStatusBadge = (m: Member) => {
-    if (m.data_exclusao || m.motivo_exclusao) {
-      let dataFormatada = ''
-      if (m.data_exclusao) {
-        const d = new Date(m.data_exclusao)
-        if (!isNaN(d.getTime())) {
-          dataFormatada = d.toLocaleDateString('pt-BR')
-        }
-      }
-      const motivoLabel = formatMotivoExclusao(m.motivo_exclusao)
-      return (
-        <span
-          title={`Excluído por ${motivoLabel}${dataFormatada ? ` em ${dataFormatada}` : ''}`}
-          className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-300"
-        >
-          ● Excluído
-        </span>
-      )
-    }
+  const getStatusBadge = () => {
     return (
       <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
         ● Ativo
@@ -248,7 +269,7 @@ export default function MembersPage() {
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
           {/* Instant Search */}
-          <div className="sm:col-span-4">
+          <div className="sm:col-span-5">
             <form onSubmit={handleSearchSubmit} className="relative">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <Input
@@ -260,28 +281,8 @@ export default function MembersPage() {
             </form>
           </div>
 
-          {/* Filter Situacao (Ativo / Excluído / Todos) */}
-          <div className="sm:col-span-2">
-            <Select
-              value={situacao}
-              onValueChange={(val) => {
-                setSituacao(val as 'ativos' | 'excluidos' | 'todos')
-                setPage(1)
-              }}
-            >
-              <SelectTrigger className="h-10 text-xs bg-slate-50/70 font-medium">
-                <SelectValue placeholder="Situação" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="todos">Todas Situações</SelectItem>
-                <SelectItem value="ativos">Apenas Ativos</SelectItem>
-                <SelectItem value="excluidos">Apenas Excluídos</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
           {/* Filter Vinculo */}
-          <div className="sm:col-span-2">
+          <div className="sm:col-span-3">
             <Select
               value={vinculo}
               onValueChange={(val) => {
@@ -353,8 +354,56 @@ export default function MembersPage() {
           {loading ? (
             <div className="p-8 text-center text-slate-500">Carregando associados...</div>
           ) : members.length === 0 ? (
-            <div className="p-8 text-center text-slate-500">
-              Nenhum associado encontrado para os filtros aplicados.
+            <div className="p-6 text-center space-y-3">
+              <p className="text-slate-500 text-xs">
+                Nenhum associado ativo encontrado para os filtros aplicados.
+              </p>
+              {/* Aviso destacado se encontrado na base de excluídos */}
+              {excluidosMatch.length > 0 && (
+                <div className="mt-4 space-y-2 text-left">
+                  <div className="text-xs font-semibold text-rose-800 uppercase tracking-wider">
+                    Registros encontrados na Base de Excluídos:
+                  </div>
+                  {excluidosMatch.map((exc) => {
+                    const dataFmt = exc.data_exclusao
+                      ? new Date(exc.data_exclusao).toLocaleDateString('pt-BR')
+                      : 'Data não informada'
+                    const motFmt = exc.motivo || 'motivo não informado'
+                    return (
+                      <div
+                        key={exc.id}
+                        onClick={() => navigate(`/associados/${exc.id}?excluido=true`)}
+                        className="rounded-xl border-2 border-rose-300 bg-rose-50/90 p-4 shadow-sm hover:bg-rose-100/80 cursor-pointer transition-colors"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-rose-950 text-sm">{exc.nome}</span>
+                              <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold bg-rose-200 text-rose-900 border border-rose-400">
+                                ● Associado Excluído
+                              </span>
+                            </div>
+                            <p className="text-xs font-semibold text-rose-800">
+                              Associado Excluído por {motFmt} em {dataFmt}
+                              {exc.operador ? ` (Operador: ${exc.operador})` : ''}
+                            </p>
+                            <p className="text-[11px] text-rose-700 font-mono">
+                              CPF: {exc.cpf || 'Não informado'} | Controle: {exc.controle || '-'}
+                            </p>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="border-rose-300 text-rose-900 hover:bg-rose-200 text-xs h-8 shrink-0"
+                          >
+                            <Eye className="h-3.5 w-3.5 mr-1" /> Ver Ficha
+                          </Button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           ) : (
             members.map((m) => (
@@ -375,7 +424,7 @@ export default function MembersPage() {
                   <div>
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <h4 className="font-bold text-[#1A2B3C] text-sm">{m.nome}</h4>
-                      {getStatusBadge(m)}
+                      {getStatusBadge()}
                     </div>
                     <p className="text-xs text-slate-500">CPF: {m.cpf || 'Não informado'}</p>
                   </div>
@@ -458,8 +507,59 @@ export default function MembersPage() {
                 </tr>
               ) : members.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="px-4 py-8 text-center text-slate-500">
-                    Nenhum associado encontrado.
+                  <td colSpan={11} className="px-4 py-8 text-center">
+                    <p className="text-slate-500 text-xs mb-3">
+                      Nenhum associado ativo encontrado para o critério informado.
+                    </p>
+                    {/* Aviso destacado se encontrado na base de excluídos */}
+                    {excluidosMatch.length > 0 && (
+                      <div className="max-w-2xl mx-auto space-y-2 text-left">
+                        <div className="text-xs font-semibold text-rose-800 uppercase tracking-wider">
+                          Registros encontrados na Base de Excluídos:
+                        </div>
+                        {excluidosMatch.map((exc) => {
+                          const dataFmt = exc.data_exclusao
+                            ? new Date(exc.data_exclusao).toLocaleDateString('pt-BR')
+                            : 'Data não informada'
+                          const motFmt = exc.motivo || 'motivo não informado'
+                          return (
+                            <div
+                              key={exc.id}
+                              onClick={() => navigate(`/associados/${exc.id}?excluido=true`)}
+                              className="rounded-xl border-2 border-rose-300 bg-rose-50/90 p-4 shadow-sm hover:bg-rose-100/80 cursor-pointer transition-colors"
+                            >
+                              <div className="flex items-center justify-between gap-4">
+                                <div className="space-y-1">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-bold text-rose-950 text-sm">
+                                      {exc.nome}
+                                    </span>
+                                    <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold bg-rose-200 text-rose-900 border border-rose-400">
+                                      ● Associado Excluído
+                                    </span>
+                                  </div>
+                                  <p className="text-xs font-semibold text-rose-800">
+                                    Associado Excluído por {motFmt} em {dataFmt}
+                                    {exc.operador ? ` (Operador: ${exc.operador})` : ''}
+                                  </p>
+                                  <p className="text-[11px] text-rose-700 font-mono">
+                                    CPF: {exc.cpf || 'Não informado'} | Controle:{' '}
+                                    {exc.controle || '-'}
+                                  </p>
+                                </div>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="border-rose-300 text-rose-900 hover:bg-rose-200 text-xs h-8 shrink-0"
+                                >
+                                  <Eye className="h-3.5 w-3.5 mr-1" /> Ver Ficha
+                                </Button>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -473,7 +573,7 @@ export default function MembersPage() {
                       <div className="font-semibold text-[#1A2B3C]">{m.nome}</div>
                       {m.email && <div className="text-[11px] text-slate-400">{m.email}</div>}
                     </td>
-                    <td className="px-3 py-3 whitespace-nowrap">{getStatusBadge(m)}</td>
+                    <td className="px-3 py-3 whitespace-nowrap">{getStatusBadge()}</td>
                     <td className="px-3 py-3 font-mono text-slate-600">{m.cpf || '-'}</td>
                     <td className="px-3 py-3 font-mono text-slate-600">{m.cep || '-'}</td>
                     <td className="px-3 py-3 whitespace-nowrap">{getVinculoBadge(m.vinculo)}</td>
@@ -544,8 +644,12 @@ export default function MembersPage() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          title="Excluir"
-                          onClick={() => setDeleteConfirmId(m.id)}
+                          title="Excluir Associado"
+                          onClick={() => {
+                            setMemberToDelete(m)
+                            setDeleteMotivo('')
+                            setDeleteData(new Date().toISOString().substring(0, 10))
+                          }}
                           className="h-8 w-8 text-red-500 hover:bg-red-50"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -606,26 +710,71 @@ export default function MembersPage() {
         onSuccess={fetchMembers}
       />
 
-      {/* Confirmação de Exclusão */}
+      {/* Diálogo de Exclusão com Motivo e Data */}
       <AlertDialog
-        open={!!deleteConfirmId}
-        onOpenChange={(open) => !open && setDeleteConfirmId(null)}
+        open={!!memberToDelete}
+        onOpenChange={(open) => {
+          if (!open) {
+            setMemberToDelete(null)
+          }
+        }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="max-w-md">
           <AlertDialogHeader>
-            <AlertDialogTitle className="text-[#0F3A4D]">Confirmar Exclusão</AlertDialogTitle>
-            <AlertDialogDescription>
-              Tem certeza que deseja excluir permanentemente este associado? Todos os registros
-              associados poderão ser afetados. Esta ação não pode ser desfeita.
+            <AlertDialogTitle className="text-[#0F3A4D] flex items-center gap-2">
+              <Trash2 className="h-5 w-5 text-rose-600" />
+              Excluir e Transferir Associado
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-slate-600 text-xs">
+              O associado <strong>{memberToDelete?.nome}</strong> será desvinculado da base ativa e
+              transferido para a base de excluídos com o registro do operador logado (
+              {user?.nome_completo || user?.name || user?.email || 'Você'}).
             </AlertDialogDescription>
           </AlertDialogHeader>
+
+          <div className="space-y-3 py-2 text-xs">
+            <div>
+              <Label className="text-xs font-semibold text-slate-700">
+                Motivo da Exclusão <span className="text-rose-600">*</span>
+              </Label>
+              <Select value={deleteMotivo} onValueChange={setDeleteMotivo}>
+                <SelectTrigger className="h-9 text-xs mt-1 bg-white border-slate-300">
+                  <SelectValue placeholder="Selecione o motivo oficial..." />
+                </SelectTrigger>
+                <SelectContent className="max-h-56">
+                  {exclusionReasonsList.map((r) => (
+                    <SelectItem key={r.id} value={`${r.codigo} - ${r.descricao}`}>
+                      {r.codigo} - {r.descricao}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div>
+              <Label className="text-xs font-semibold text-slate-700">
+                Data de Exclusão <span className="text-rose-600">*</span>
+              </Label>
+              <Input
+                type="date"
+                value={deleteData}
+                onChange={(e) => setDeleteData(e.target.value)}
+                className="h-9 text-xs mt-1 bg-white border-slate-300"
+              />
+            </div>
+          </div>
+
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleDelete}
-              className="bg-red-600 text-white hover:bg-red-700"
+              onClick={(e) => {
+                e.preventDefault()
+                handleConfirmDelete()
+              }}
+              disabled={deleting || !deleteMotivo.trim()}
+              className="bg-rose-600 text-white hover:bg-rose-700"
             >
-              Sim, Excluir Associado
+              {deleting ? 'Transferindo...' : 'Confirmar Exclusão'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -16,16 +16,16 @@ export interface RowPrecheckExclusionReason {
 
 export interface RowPrecheckExcludedMember {
   rowIndex: number
-  status: DuplicateStatus // 'new' significa associado encontrado e elegível para atualização de exclusão
+  status: DuplicateStatus
   conflictReason?: string
   conflictingRowIndex?: number
   matchedMember?: Member
   matchedReasonText?: string
-  normalizedCpf: string
+  normalizedCpf?: string
   normalizedControle?: number
   dataExclusaoFormatted?: string
+  motivoInvalido?: boolean
 }
-
 export interface RowPrecheckMember {
   rowIndex: number // 1-based (conforme visualização do usuário na planilha, linha 2 em diante ou 1..N)
   status: DuplicateStatus
@@ -373,19 +373,25 @@ export async function precheckExclusionsImportCsv(
     }
 
     // Localizar motivo correspondente na tabela exclusion_reasons por código ou descrição
-    let resolvedReason = rawMotivo.trim()
+    let resolvedReason = ''
+    let isReasonValid = false
     const trimmedUpper = rawMotivo.trim().toUpperCase()
-    if (reasonsMap.has(trimmedUpper)) {
-      resolvedReason = reasonsMap.get(trimmedUpper)!.descricao
-    } else {
-      // Tentar match por controle do motivo ou descrição parcial
-      for (const item of reasonsMap.values()) {
-        if (
-          item.codigo.toUpperCase() === trimmedUpper ||
-          item.descricao.toUpperCase() === trimmedUpper
-        ) {
-          resolvedReason = item.descricao
-          break
+
+    if (trimmedUpper) {
+      if (reasonsMap.has(trimmedUpper)) {
+        resolvedReason = `${reasonsMap.get(trimmedUpper)!.codigo} - ${reasonsMap.get(trimmedUpper)!.descricao}`
+        isReasonValid = true
+      } else {
+        // Tentar match por código ou descrição exata
+        for (const item of reasonsMap.values()) {
+          if (
+            item.codigo.toUpperCase() === trimmedUpper ||
+            item.descricao.toUpperCase() === trimmedUpper
+          ) {
+            resolvedReason = `${item.codigo} - ${item.descricao}`
+            isReasonValid = true
+            break
+          }
         }
       }
     }
@@ -407,17 +413,10 @@ export async function precheckExclusionsImportCsv(
     if (fileKey && seenInFile.has(fileKey)) {
       status = 'file_duplicate'
       conflictingRowIndex = seenInFile.get(fileKey)
-      conflictReason = `Associado repetido no arquivo na linha ${conflictingRowIndex}`
-    } else if (!matchedMember) {
-      status = 'db_duplicate' // Usamos db_duplicate para destacar que requer atenção
-      conflictReason = 'Associado não encontrado no sistema por CPF nem Controle'
-    } else if (matchedMember.data_exclusao || matchedMember.motivo_exclusao) {
+      conflictReason = `Registro repetido no arquivo na linha ${conflictingRowIndex}`
+    } else if (!isReasonValid) {
       status = 'db_duplicate'
-      const displayMotivo =
-        matchedMember.motivo_exclusao && !/^\d{8}$/.test(matchedMember.motivo_exclusao.trim())
-          ? matchedMember.motivo_exclusao
-          : 'Motivo não informado'
-      conflictReason = `Associado já consta como excluído: "${displayMotivo}"`
+      conflictReason = `Motivo "${rawMotivo || 'vazio'}" não cadastrado na tabela de motivos de exclusão`
     }
 
     if (fileKey && !seenInFile.has(fileKey)) {
@@ -430,10 +429,11 @@ export async function precheckExclusionsImportCsv(
       conflictReason,
       conflictingRowIndex,
       matchedMember,
-      matchedReasonText: resolvedReason,
+      matchedReasonText: resolvedReason || rawMotivo.trim(),
       normalizedCpf: cleanCpf,
       normalizedControle: cleanCtrl,
       dataExclusaoFormatted: formattedDate,
+      motivoInvalido: !isReasonValid,
     })
   })
 
