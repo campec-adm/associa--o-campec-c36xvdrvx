@@ -1,9 +1,13 @@
 routerAdd('GET', '/backend/v1/adhesions/check-cpf', (e) => {
-  const rawCpf = e.requestInfo().query['cpf'] || ''
+  const reqInfo = e.requestInfo()
+  const rawCpf = (reqInfo.query && reqInfo.query['cpf']) || ''
   const cleanCpf = String(rawCpf).replace(/\D/g, '').trim()
 
   if (!cleanCpf || cleanCpf.length < 11) {
-    return e.json(400, { error: 'CPF inválido ou incompleto' })
+    return e.json(400, {
+      status: 'error',
+      error: 'CPF inválido ou incompleto. Informe os 11 dígitos do CPF.',
+    })
   }
 
   // 1. Verificar se há solicitação pendente para este CPF

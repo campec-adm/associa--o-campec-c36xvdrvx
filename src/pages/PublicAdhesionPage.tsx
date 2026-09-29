@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useRef, useCallback } from 'react'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -21,7 +21,6 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import {
-  Building2,
   ShieldCheck,
   Search,
   CheckCircle2,
@@ -36,6 +35,8 @@ import {
   Info,
   Calendar,
   Lock,
+  RefreshCw,
+  Sparkles,
 } from 'lucide-react'
 import { formatCpf, normalizeCpf, isValidCpf } from '@/lib/cpf'
 import { CATEGORIAS_OFICIAIS } from '@/lib/constants/categories'
@@ -48,11 +49,12 @@ import { DependentListManager } from '@/components/DependentListManager'
 import { fetchAddressByCep, formatCep, normalizeCep } from '@/services/viacep'
 
 export default function PublicAdhesionPage() {
-  // Estado da etapa de consulta de CPF
+  // Estado da etapa de consulta de CPF (1º campo da ficha)
   const [cpfInput, setCpfInput] = useState('')
   const [checkingCpf, setCheckingCpf] = useState(false)
   const [cpfChecked, setCpfChecked] = useState(false)
   const [cpfError, setCpfError] = useState<string | null>(null)
+  const lastCheckedCpfRef = useRef<string>('')
 
   // Mensagem amigável de solicitação pendente
   const [pendingNotice, setPendingNotice] = useState<{
@@ -202,149 +204,222 @@ export default function PublicAdhesionPage() {
     }
   }
 
-  // Consulta inicial do CPF
-  const handleCheckCpf = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setCpfError(null)
-    setPendingNotice(null)
+  // Executa a busca real de CPF (usada pelo onChange aos 11 dígitos, onBlur ou botão)
+  const executeCpfSearch = useCallback(
+    async (rawCpf: string, force = false) => {
+      const clean = normalizeCpf(rawCpf)
+      if (!clean) {
+        setCpfError(null)
+        setCpfChecked(false)
+        lastCheckedCpfRef.current = ''
+        return
+      }
 
-    const clean = normalizeCpf(cpfInput)
-    if (!clean) {
-      setCpfError('Por favor, informe o CPF.')
-      return
-    }
-    if (!isValidCpf(clean)) {
-      setCpfError('CPF inválido. Verifique os dígitos e tente novamente.')
-      return
-    }
-
-    setCheckingCpf(true)
-    try {
-      const res = await checkCpfAdhesion(clean)
-
-      if (res.status === 'pending_analysis') {
-        setPendingNotice({
-          message:
-            res.message ||
-            'Já existe uma ficha cadastral enviada com este CPF aguardando análise pela diretoria.',
-          created: res.created,
-          requestId: res.requestId,
-        })
+      if (clean.length < 11) {
+        setCpfError('Informe os 11 dígitos do CPF.')
         setCpfChecked(false)
         return
       }
 
-      if (res.status === 'existing_member' && res.member) {
-        setModo('recadastramento')
-        setOrigemCadastro('members')
-        const m = res.member
-        setNome(m.nome || '')
-        setDtanasc(m.dtanasc ? m.dtanasc.split('T')[0] : '')
-        setTelefone(m.telefone || '')
-        setEmail(m.email || '')
-        setCategoria(m.categoria || 6)
-        setCep(m.cep || '')
-        setEndereco(m.endereco || '')
-        setNumero(m.numero || '')
-        setCompl(m.compl || '')
-        setBairro(m.bairro || '')
-        setCidade(m.cidade || '')
-        setEstado(m.estado || 'SP')
-        setFormadesconto(m.formadesconto || 3)
-        setBanco(m.banco || '')
-        setAgencia(m.agencia || '')
-        setDgagen(m.dgagen || '')
-        setConta(m.conta || '')
-        setDgconta(m.dgconta || '')
-        setDireitoSeguroGravado(m.direito_seguro || 'S')
-        setDeclaraMaior70(false)
-
-        if (res.dependents && res.dependents.length > 0) {
-          setDependents(res.dependents)
-        } else {
-          setDependents([])
-        }
-      } else if (res.status === 'excluded_member' && res.member) {
-        // Encontrado em excluidos: carregar os dados cadastrais mas abrir como NOVA ADESÃO testando a regra dos 70 anos
-        setModo('adesao')
-        setOrigemCadastro('excluidos')
-        setDireitoSeguroGravado(null)
-        const m = res.member
-        setNome(m.nome || '')
-        setDtanasc(m.dtanasc ? m.dtanasc.split('T')[0] : '')
-        setBirthDateError(null)
-        setDeclaraMaior70(false)
-        setTelefone(m.telefone || '')
-        setEmail(m.email || '')
-        setCategoria(m.categoria || 6)
-        setCep(m.cep || '')
-        setEndereco(m.endereco || '')
-        setNumero(m.numero || '')
-        setCompl(m.compl || '')
-        setBairro(m.bairro || '')
-        setCidade(m.cidade || '')
-        setEstado(m.estado || 'SP')
-        setFormadesconto(m.formadesconto || 3)
-        setBanco(m.banco || '')
-        setAgencia(m.agencia || '')
-        setDgagen(m.dgagen || '')
-        setConta(m.conta || '')
-        setDgconta(m.dgconta || '')
-        setDependents([])
-
-        // Testar idade de 70 anos para o excluído que quer voltar
-        if (m.dtanasc) {
-          const parts = m.dtanasc.split('T')[0].split('-').map(Number)
-          if (parts.length === 3 && !parts.some(isNaN)) {
-            const [year, month, day] = parts
-            const today = new Date()
-            let age = today.getFullYear() - year
-            const currentMonth = today.getMonth() + 1
-            const currentDay = today.getDate()
-            if (currentMonth < month || (currentMonth === month && currentDay < day)) {
-              age--
-            }
-            if (age >= 70) {
-              setOpenModalCiencia70(true)
-            }
-          }
-        }
-      } else {
-        setModo('adesao')
-        setOrigemCadastro('novo')
-        setDireitoSeguroGravado(null)
-        // Limpar dados para nova adesão
-        setNome('')
-        setDtanasc('')
-        setBirthDateError(null)
-        setDeclaraMaior70(false)
-        setTelefone('')
-        setEmail('')
-        setCategoria(6)
-        setCep('')
-        setEndereco('')
-        setNumero('')
-        setCompl('')
-        setBairro('')
-        setCidade('')
-        setEstado('SP')
-        setFormadesconto(3)
-        setBanco('')
-        setAgencia('')
-        setDgagen('')
-        setConta('')
-        setDgconta('')
-        setDependents([])
+      if (!isValidCpf(clean)) {
+        setCpfError('CPF inválido. Verifique os dígitos digitados.')
+        setCpfChecked(false)
+        return
       }
 
-      setCpfChecked(true)
-    } catch (err: any) {
-      setCpfError(
-        err?.message || 'Erro ao consultar o CPF. Verifique sua conexão e tente novamente.',
-      )
-    } finally {
-      setCheckingCpf(false)
+      // Evita requisição repetida se já foi verificado e não foi forçado
+      if (!force && lastCheckedCpfRef.current === clean && cpfChecked) {
+        return
+      }
+
+      setCpfError(null)
+      setPendingNotice(null)
+      setCheckingCpf(true)
+      lastCheckedCpfRef.current = clean
+
+      try {
+        const res = await checkCpfAdhesion(clean)
+
+        if (res.status === 'pending_analysis') {
+          setPendingNotice({
+            message:
+              res.message ||
+              'Já existe uma ficha cadastral enviada com este CPF aguardando análise pela diretoria.',
+            created: res.created,
+            requestId: res.requestId,
+          })
+          setCpfChecked(false)
+          return
+        }
+
+        if (res.status === 'existing_member' && res.member) {
+          setModo('recadastramento')
+          setOrigemCadastro('members')
+          const m = res.member
+          setNome(m.nome || '')
+          setDtanasc(m.dtanasc ? m.dtanasc.split('T')[0] : '')
+          setTelefone(m.telefone || '')
+          setEmail(m.email || '')
+          setCategoria(m.categoria || 6)
+          setCep(m.cep || '')
+          setEndereco(m.endereco || '')
+          setNumero(m.numero || '')
+          setCompl(m.compl || '')
+          setBairro(m.bairro || '')
+          setCidade(m.cidade || '')
+          setEstado(m.estado || 'SP')
+          setFormadesconto(m.formadesconto || 3)
+          setBanco(m.banco || '')
+          setAgencia(m.agencia || '')
+          setDgagen(m.dgagen || '')
+          setConta(m.conta || '')
+          setDgconta(m.dgconta || '')
+          setDireitoSeguroGravado(m.direito_seguro || 'S')
+          setDeclaraMaior70(false)
+
+          if (res.dependents && res.dependents.length > 0) {
+            setDependents(res.dependents)
+          } else {
+            setDependents([])
+          }
+        } else if (res.status === 'excluded_member' && res.member) {
+          // Encontrado em excluidos: carregar os dados cadastrais mas abrir como NOVA ADESÃO com a regra dos 70 anos
+          setModo('adesao')
+          setOrigemCadastro('excluidos')
+          setDireitoSeguroGravado(null)
+          const m = res.member
+          setNome(m.nome || '')
+          setDtanasc(m.dtanasc ? m.dtanasc.split('T')[0] : '')
+          setBirthDateError(null)
+          setDeclaraMaior70(false)
+          setTelefone(m.telefone || '')
+          setEmail(m.email || '')
+          setCategoria(m.categoria || 6)
+          setCep(m.cep || '')
+          setEndereco(m.endereco || '')
+          setNumero(m.numero || '')
+          setCompl(m.compl || '')
+          setBairro(m.bairro || '')
+          setCidade(m.cidade || '')
+          setEstado(m.estado || 'SP')
+          setFormadesconto(m.formadesconto || 3)
+          setBanco(m.banco || '')
+          setAgencia(m.agencia || '')
+          setDgagen(m.dgagen || '')
+          setConta(m.conta || '')
+          setDgconta(m.dgconta || '')
+          setDependents([])
+
+          // Testar idade de 70 anos para o excluído
+          if (m.dtanasc) {
+            const parts = m.dtanasc.split('T')[0].split('-').map(Number)
+            if (parts.length === 3 && !parts.some(isNaN)) {
+              const [year, month, day] = parts
+              const today = new Date()
+              let age = today.getFullYear() - year
+              const currentMonth = today.getMonth() + 1
+              const currentDay = today.getDate()
+              if (currentMonth < month || (currentMonth === month && currentDay < day)) {
+                age--
+              }
+              if (age >= 70) {
+                setOpenModalCiencia70(true)
+              }
+            }
+          }
+        } else {
+          // CPF não encontrado: nova candidatura limpa
+          setModo('adesao')
+          setOrigemCadastro('novo')
+          setDireitoSeguroGravado(null)
+          setNome('')
+          setDtanasc('')
+          setBirthDateError(null)
+          setDeclaraMaior70(false)
+          setTelefone('')
+          setEmail('')
+          setCategoria(6)
+          setCep('')
+          setEndereco('')
+          setNumero('')
+          setCompl('')
+          setBairro('')
+          setCidade('')
+          setEstado('SP')
+          setFormadesconto(3)
+          setBanco('')
+          setAgencia('')
+          setDgagen('')
+          setConta('')
+          setDgconta('')
+          setDependents([])
+        }
+
+        setCpfChecked(true)
+      } catch (err: any) {
+        setCpfError(
+          err?.message || 'Erro ao consultar o CPF. Verifique sua conexão e tente novamente.',
+        )
+        setCpfChecked(false)
+      } finally {
+        setCheckingCpf(false)
+      }
+    },
+    [cpfChecked],
+  )
+
+  // Manipulador de digitação do CPF com busca automática ao completar 11 dígitos
+  const handleCpfChange = (value: string) => {
+    const clean = normalizeCpf(value)
+    setCpfInput(clean)
+    setPendingNotice(null)
+
+    // Se o usuário alterou o CPF, resetar status de checagem prévia
+    if (clean !== lastCheckedCpfRef.current) {
+      if (cpfChecked) setCpfChecked(false)
+      if (cpfError) setCpfError(null)
     }
+
+    // Disparo automático ao completar exatamente 11 dígitos válidos
+    if (clean.length === 11) {
+      if (isValidCpf(clean)) {
+        setCpfError(null)
+        executeCpfSearch(clean)
+      } else {
+        setCpfError('CPF inválido. Verifique os dígitos informados.')
+      }
+    }
+  }
+
+  // Manipulador onBlur: dispara a busca se tiver 11 dígitos e ainda não foi verificado
+  const handleCpfBlur = () => {
+    const clean = normalizeCpf(cpfInput)
+    if (!clean) {
+      setCpfError(null)
+      return
+    }
+    if (clean.length === 11) {
+      if (isValidCpf(clean)) {
+        if (clean !== lastCheckedCpfRef.current || !cpfChecked) {
+          executeCpfSearch(clean)
+        }
+      } else {
+        setCpfError('CPF inválido. Verifique os dígitos e tente novamente.')
+      }
+    } else {
+      setCpfError('Informe os 11 dígitos do CPF.')
+    }
+  }
+
+  // Consulta manual ao pressionar o botão ou Enter
+  const handleCheckCpf = (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
+    const clean = normalizeCpf(cpfInput)
+    if (!clean) {
+      setCpfError('Por favor, informe o CPF do titular.')
+      return
+    }
+    executeCpfSearch(clean, true)
   }
 
   // Manipulador de mudança na data de nascimento
@@ -678,120 +753,233 @@ export default function PublicAdhesionPage() {
 
       {/* Conteúdo Principal */}
       <main className="max-w-4xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
-        {/* Etapa 1: Consulta de CPF */}
-        <Card className="border-slate-200 shadow-sm bg-white">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base sm:text-lg text-slate-800 flex items-center gap-2">
-              <Search className="h-5 w-5 text-teal-600" />
-              1. Identificação Inicial por CPF
-            </CardTitle>
-            <CardDescription className="text-xs text-slate-500">
-              Informe seu CPF para verificarmos se você já possui cadastro em nossa base
-              (Atualização Cadastral) ou se é uma nova candidatura (Nova Adesão).
+        {/* Bloco 1: Primeiro campo do formulário — CPF do Titular em destaque com busca automática */}
+        <Card className="border-2 border-teal-600/30 shadow-md bg-white overflow-hidden">
+          <div className="h-1.5 bg-gradient-to-r from-[#0F3A4D] via-teal-600 to-[#E07B39]" />
+          <CardHeader className="pb-3 bg-gradient-to-b from-teal-50/50 to-transparent">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <CardTitle className="text-base sm:text-lg text-slate-800 flex items-center gap-2">
+                <Search className="h-5 w-5 text-teal-700 shrink-0" />
+                <span>1º Campo Obrigatório &bull; CPF do Titular</span>
+              </CardTitle>
+              <span className="inline-flex items-center gap-1.5 text-xs text-teal-800 bg-teal-100/70 border border-teal-200 px-2.5 py-1 rounded-full font-medium w-fit">
+                <Sparkles className="h-3.5 w-3.5 text-teal-600" />
+                Busca automática ao digitar 11 dígitos
+              </span>
+            </div>
+            <CardDescription className="text-xs text-slate-600 leading-relaxed">
+              O CPF é o <strong>primeiro dado a ser digitado</strong>. Ao completar os 11 dígitos ou
+              sair do campo, nosso sistema consulta automaticamente a base para carregar seus dados
+              (se já associado) ou liberar a ficha de nova adesão.
             </CardDescription>
           </CardHeader>
-          <CardContent>
-            <form onSubmit={handleCheckCpf} className="space-y-4">
-              <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-end">
-                <div className="w-full sm:w-72 space-y-1">
-                  <Label htmlFor="cpf" className="text-xs font-semibold text-slate-700">
-                    CPF do Titular <span className="text-red-500">*</span>
-                  </Label>
-                  <Input
-                    id="cpf"
-                    type="text"
-                    placeholder="000.000.000-00"
-                    value={formatCpf(cpfInput)}
-                    onChange={(e) => {
-                      setCpfInput(normalizeCpf(e.target.value))
-                      if (cpfChecked) setCpfChecked(false)
-                    }}
-                    maxLength={14}
-                    className="h-10 text-sm font-medium tracking-wide bg-slate-50 focus:bg-white"
-                    disabled={checkingCpf}
-                    required
-                  />
+          <CardContent className="pt-2 pb-5 space-y-4">
+            <form onSubmit={handleCheckCpf} className="space-y-3">
+              <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
+                <div className="flex-1 max-w-md space-y-1">
+                  <div className="flex items-center justify-between">
+                    <Label
+                      htmlFor="cpf-titular-adhesion"
+                      className="text-xs font-bold text-slate-800 flex items-center gap-1"
+                    >
+                      CPF do Titular <span className="text-red-500">*</span>
+                    </Label>
+                    {checkingCpf && (
+                      <span className="text-[11px] text-teal-700 font-semibold flex items-center gap-1 animate-pulse">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-600" />
+                        Consultando base de dados...
+                      </span>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <Input
+                      id="cpf-titular-adhesion"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="000.000.000-00"
+                      value={formatCpf(cpfInput)}
+                      onChange={(e) => handleCpfChange(e.target.value)}
+                      onBlur={handleCpfBlur}
+                      maxLength={14}
+                      autoFocus
+                      className={`h-11 text-base font-semibold tracking-wide pr-10 transition-colors ${
+                        cpfError
+                          ? 'border-red-500 bg-red-50/40 text-red-900 focus-visible:ring-red-400'
+                          : cpfChecked
+                            ? 'border-emerald-500 bg-emerald-50/20 text-slate-900 focus-visible:ring-emerald-400'
+                            : 'border-slate-300 bg-slate-50 focus:bg-white focus-visible:ring-teal-500'
+                      }`}
+                      disabled={checkingCpf}
+                      required
+                    />
+                    <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center pointer-events-none">
+                      {checkingCpf ? (
+                        <Loader2 className="h-5 w-5 animate-spin text-teal-600" />
+                      ) : cpfChecked ? (
+                        <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                      ) : cpfError ? (
+                        <AlertTriangle className="h-5 w-5 text-red-500" />
+                      ) : (
+                        <Search className="h-4 w-4 text-slate-400" />
+                      )}
+                    </div>
+                  </div>
+                  <span className="text-[11px] text-slate-500 block">
+                    Digite apenas números ou cole com pontuação. A validação é imediata.
+                  </span>
                 </div>
 
-                <Button
-                  type="submit"
-                  disabled={checkingCpf || normalizeCpf(cpfInput).length !== 11}
-                  className="w-full sm:w-auto h-10 bg-[#0F3A4D] hover:bg-teal-900 text-white font-medium gap-2 px-5"
-                >
-                  {checkingCpf ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Consultando base...
-                    </>
-                  ) : (
-                    <>
-                      <Search className="h-4 w-4" />
-                      Consultar CPF
-                    </>
+                <div className="flex gap-2">
+                  <Button
+                    type="submit"
+                    disabled={checkingCpf || normalizeCpf(cpfInput).length < 11}
+                    className="h-11 bg-[#0F3A4D] hover:bg-teal-900 text-white font-semibold gap-2 px-5 shadow-sm"
+                  >
+                    {checkingCpf ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>Consultando...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Search className="h-4 w-4" />
+                        <span>{cpfChecked ? 'Reconsultar' : 'Consultar CPF'}</span>
+                      </>
+                    )}
+                  </Button>
+
+                  {cpfChecked && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setCpfInput('')
+                        setCpfChecked(false)
+                        setCpfError(null)
+                        setPendingNotice(null)
+                        lastCheckedCpfRef.current = ''
+                      }}
+                      className="h-11 px-3 text-xs text-slate-600 hover:text-slate-900"
+                      title="Digitar outro CPF"
+                    >
+                      <RefreshCw className="h-4 w-4 mr-1" />
+                      Trocar CPF
+                    </Button>
                   )}
-                </Button>
+                </div>
               </div>
 
+              {/* Mensagem de Erro de CPF */}
               {cpfError && (
-                <div className="flex items-center gap-2 rounded-lg bg-red-50 border border-red-200 p-3 text-xs text-red-700">
-                  <AlertTriangle className="h-4 w-4 shrink-0 text-red-500" />
-                  <span>{cpfError}</span>
+                <div className="flex items-start gap-2.5 rounded-lg bg-red-50 border border-red-200 p-3 text-xs text-red-800">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-red-600 mt-0.5" />
+                  <div>
+                    <span className="font-semibold block">Atenção ao CPF:</span>
+                    <span>{cpfError}</span>
+                  </div>
                 </div>
               )}
 
-              {/* Aviso amigável caso haja ficha pendente na fila */}
+              {/* Mensagem de Ficha Já em Análise */}
               {pendingNotice && (
-                <div className="rounded-lg bg-amber-50 border border-amber-200 p-4 space-y-2">
-                  <div className="flex items-center gap-2 text-amber-800 font-semibold text-sm">
-                    <Clock className="h-5 w-5 text-amber-600" />
-                    Ficha já enviada e em análise
+                <div className="rounded-lg bg-amber-50 border border-amber-300 p-4 space-y-2 shadow-sm">
+                  <div className="flex items-center gap-2 text-amber-900 font-bold text-sm">
+                    <Clock className="h-5 w-5 text-amber-600 shrink-0" />
+                    Solicitação já enviada e em análise pela diretoria
                   </div>
-                  <p className="text-xs text-amber-700 leading-relaxed">{pendingNotice.message}</p>
+                  <p className="text-xs text-amber-800 leading-relaxed font-medium">
+                    {pendingNotice.message}
+                  </p>
                   {pendingNotice.created && (
-                    <p className="text-[11px] text-amber-600">
-                      Enviada em: {new Date(pendingNotice.created).toLocaleString('pt-BR')} &bull;
-                      Protocolo: {pendingNotice.requestId}
+                    <p className="text-[11px] text-amber-700 pt-1 border-t border-amber-200/60">
+                      Enviada em:{' '}
+                      <strong>{new Date(pendingNotice.created).toLocaleString('pt-BR')}</strong>{' '}
+                      &bull; Protocolo:{' '}
+                      <code className="bg-amber-100 px-1 py-0.5 rounded text-[11px] font-mono">
+                        {pendingNotice.requestId}
+                      </code>
                     </p>
                   )}
+                  <p className="text-[11px] text-amber-700">
+                    Aguarde a análise da diretoria ou entre em contato com a secretaria da
+                    associação se precisar retificar algum dado antes da aprovação.
+                  </p>
                 </div>
               )}
 
+              {/* Feedback pós-consulta com direcionamento de fluxo */}
               {cpfChecked && (
-                <div className="flex items-center gap-2 rounded-lg bg-teal-50 border border-teal-200 p-3 text-xs text-teal-800">
-                  <CheckCircle2 className="h-4 w-4 text-[#2E9E6B] shrink-0" />
-                  <div>
+                <div
+                  className={`flex items-start gap-3 rounded-lg p-3.5 text-xs border shadow-sm ${
+                    modo === 'recadastramento'
+                      ? 'bg-teal-50 border-teal-200 text-teal-900'
+                      : origemCadastro === 'excluidos'
+                        ? 'bg-amber-50 border-amber-300 text-amber-900'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                  }`}
+                >
+                  <CheckCircle2
+                    className={`h-5 w-5 shrink-0 mt-0.5 ${
+                      modo === 'recadastramento'
+                        ? 'text-teal-700'
+                        : origemCadastro === 'excluidos'
+                          ? 'text-amber-700'
+                          : 'text-emerald-700'
+                    }`}
+                  />
+                  <div className="space-y-1">
                     {modo === 'recadastramento' ? (
-                      <span>
-                        <strong>Associado ativo identificado!</strong> O formulário entrou em modo
-                        de{' '}
-                        <Badge className="bg-teal-700 text-white text-[10px] uppercase font-bold ml-1">
-                          Atualização Cadastral
-                        </Badge>
-                        . Os dados salvos foram carregados para sua conferência e atualização. Seu
-                        direito adquirido ao seguro é preservado integralmente.
-                      </span>
+                      <>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <strong className="text-sm text-teal-950">
+                            Associado ativo localizado no sistema!
+                          </strong>
+                          <Badge className="bg-teal-700 text-white text-[10px] uppercase font-bold">
+                            Modo: Atualização Cadastral
+                          </Badge>
+                        </div>
+                        <p className="leading-relaxed">
+                          Seus dados cadastrais foram pré-carregados automaticamente abaixo para
+                          conferência e atualização.{' '}
+                          <strong>
+                            Seu direito adquirido ao seguro de vida é preservado integralmente
+                          </strong>{' '}
+                          (sem aplicação de nova regra de idade).
+                        </p>
+                      </>
                     ) : origemCadastro === 'excluidos' ? (
-                      <span>
-                        <strong>
-                          Cadastro anterior localizado na base de associados inativos/excluídos!
-                        </strong>{' '}
-                        Seus dados foram pré-preenchidos para facilitar o envio, mas a solicitação
-                        será aberta como{' '}
-                        <Badge className="bg-[#E07B39] text-white text-[10px] uppercase font-bold ml-1">
-                          Nova Adesão
-                        </Badge>
-                        , com aplicação da regra de idade do seguro (70 anos) e sujeita à aprovação
-                        da diretoria.
-                      </span>
+                      <>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <strong className="text-sm text-amber-950">
+                            Registro anterior encontrado na base de inativos/excluídos!
+                          </strong>
+                          <Badge className="bg-[#E07B39] text-white text-[10px] uppercase font-bold">
+                            Modo: Nova Adesão (Reingresso)
+                          </Badge>
+                        </div>
+                        <p className="leading-relaxed">
+                          Seus dados foram recuperados para agilizar o preenchimento, mas por se
+                          tratar de reingresso, esta solicitação é processada como{' '}
+                          <strong>Nova Adesão</strong>, sujeita à aprovação da diretoria e com{' '}
+                          <strong>aplicação da regra do seguro de vida (limite de 70 anos)</strong>.
+                        </p>
+                      </>
                     ) : (
-                      <span>
-                        <strong>CPF não cadastrado.</strong> Você está no modo de{' '}
-                        <Badge className="bg-[#E07B39] text-white text-[10px] uppercase font-bold ml-1">
-                          Nova Adesão
-                        </Badge>
-                        . Preencha o formulário completo abaixo para solicitar seu ingresso na
-                        associação.
-                      </span>
+                      <>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <strong className="text-sm text-emerald-950">
+                            CPF válido e liberado para cadastro!
+                          </strong>
+                          <Badge className="bg-[#0F3A4D] text-white text-[10px] uppercase font-bold">
+                            Modo: Nova Adesão
+                          </Badge>
+                        </div>
+                        <p className="leading-relaxed">
+                          Nenhum cadastro anterior ativo foi encontrado para este CPF. Prossiga
+                          preenchendo a ficha completa abaixo para submeter sua proposta de adesão à
+                          associação.
+                        </p>
+                      </>
                     )}
                   </div>
                 </div>
@@ -837,8 +1025,8 @@ export default function PublicAdhesionPage() {
                     </Badge>
                   </div>
                   <p className="text-xs text-slate-500">
-                    CPF: <strong>{formatCpf(cpfInput)}</strong> &bull; Data de preenchimento:{' '}
-                    <strong>{currentDateString}</strong>
+                    CPF Verificado: <strong>{formatCpf(cpfInput)}</strong> &bull; Data de
+                    preenchimento: <strong>{currentDateString}</strong>
                   </p>
                 </div>
               </div>
@@ -852,11 +1040,32 @@ export default function PublicAdhesionPage() {
                   Dados Pessoais do Titular
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500">
-                  Preencha com seus dados pessoais oficiais e atualizados.
+                  Preencha os dados pessoais complementares (o CPF do titular já foi validado e
+                  fixado no topo).
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-4 space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                  {/* CPF do Titular (espelhado e fixado da busca inicial) */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                        CPF do Titular
+                        <Lock className="h-3 w-3 text-slate-400" />
+                      </Label>
+                      <span className="text-[10px] text-teal-700 font-semibold">
+                        Validado no topo
+                      </span>
+                    </div>
+                    <Input
+                      type="text"
+                      value={formatCpf(cpfInput)}
+                      disabled
+                      readOnly
+                      className="h-9 text-xs font-semibold bg-slate-100 text-slate-800 cursor-not-allowed border-slate-200"
+                    />
+                  </div>
+
                   {/* Nome Completo */}
                   <div className="sm:col-span-2 space-y-1">
                     <Label className="text-xs font-semibold text-slate-700">
