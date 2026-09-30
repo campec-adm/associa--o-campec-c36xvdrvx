@@ -253,11 +253,9 @@ export default function MembersPage() {
           </Button>
 
           <Button
-            onClick={() => {
-              setSelectedMember(null)
-              setMemberModalOpen(true)
-            }}
+            onClick={() => navigate('/adesao')}
             className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-2 h-10 shadow-sm text-xs"
+            title="Cadastrar novo associado pela ficha oficial de adesão"
           >
             <UserPlus className="h-4 w-4" />
             Novo Associado
@@ -702,10 +700,13 @@ export default function MembersPage() {
         onSuccess={fetchMembers}
       />
 
-      {/* Modal Novo / Editar Associado */}
+      {/* Modal Editar Associado (Criação redireciona para ficha oficial /adesao) */}
       <MemberModal
-        open={memberModalOpen}
-        onOpenChange={setMemberModalOpen}
+        open={memberModalOpen && !!selectedMember}
+        onOpenChange={(open) => {
+          setMemberModalOpen(open)
+          if (!open) setSelectedMember(null)
+        }}
         memberToEdit={selectedMember}
         onSuccess={fetchMembers}
       />

@@ -223,6 +223,15 @@ export const MemberModal: React.FC<MemberModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!memberToEdit) {
+      toast({
+        title: 'Criação não permitida por este formulário',
+        description:
+          'Novos associados devem ser cadastrados pela ficha oficial de adesão (/adesao).',
+        variant: 'destructive',
+      })
+      return
+    }
     if (!formData.nome?.trim()) {
       toast({
         title: 'Campo obrigatório',
@@ -369,12 +378,12 @@ export const MemberModal: React.FC<MemberModalProps> = ({
         await updateMember(memberToEdit.id, payload)
         toast({ title: 'Sucesso', description: 'Associado atualizado com sucesso!' })
       } else {
+        // Salvaguarda: novos associados devem entrar apenas via ficha pública de adesão (/adesao)
         payload.usuario_inclusao = currentUserName
         payload.data_inclusao = new Date().toISOString()
         await createMember(payload)
         toast({ title: 'Sucesso', description: 'Novo associado cadastrado com sucesso!' })
       }
-
       onSuccess()
       onOpenChange(false)
     } catch (err: unknown) {
@@ -393,7 +402,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
       <DialogContent className="max-w-[760px] max-h-[90vh] overflow-y-auto rounded-xl border-t-4 border-t-[#2E9E6B] p-6 shadow-2xl">
         <DialogHeader>
           <DialogTitle className="text-xl font-bold text-[#0F3A4D]">
-            {memberToEdit ? 'Editar Associado' : 'Novo Associado'}
+            {memberToEdit ? 'Editar Associado' : 'Editar Associado'}
           </DialogTitle>
         </DialogHeader>
 
