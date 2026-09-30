@@ -102,3 +102,29 @@ export async function ignoreUnmatchedAsaasPayment(id: string) {
     status: 'ignorado',
   })
 }
+
+export interface SyncAsaasResult {
+  success: boolean
+  total_consultados: number
+  baixas_aplicadas: number
+  ja_estavam_pagos: number
+  na_fila_nao_conciliados: number
+  detalhes?: Array<{
+    asaasPaymentId: string
+    paymentId?: string
+    status: 'baixado' | 'already_paid' | 'unmatched'
+    memberId?: string
+    memberNome?: string
+    mesReferencia?: string
+    valor?: number
+    motivo?: string
+    cliente?: string
+  }>
+}
+
+export async function syncAsaasPayments(days = 60): Promise<SyncAsaasResult> {
+  return await pb.send<SyncAsaasResult>('/backend/v1/asaas/sync', {
+    method: 'POST',
+    body: { days },
+  })
+}

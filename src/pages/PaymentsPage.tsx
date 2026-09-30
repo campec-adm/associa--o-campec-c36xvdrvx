@@ -15,6 +15,8 @@ import {
   Printer,
   Sparkles,
   Zap,
+  RefreshCw,
+  Info,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -43,6 +45,8 @@ import {
   getUnmatchedAsaasPayments,
   conciliarAsaasUnmatched,
   ignoreUnmatchedAsaasPayment,
+  syncAsaasPayments,
+  SyncAsaasResult,
 } from '@/services/payments'
 import { getAllMembersSimple } from '@/services/members'
 import {
@@ -102,6 +106,13 @@ export default function PaymentsPage() {
   const [targetMemberForMatch, setTargetMemberForMatch] = useState('')
   const [isConciliating, setIsConciliating] = useState(false)
 
+  // Estado Sincronização Asaas
+  const [confirmSyncModalOpen, setConfirmSyncModalOpen] = useState(false)
+  const [isSyncing, setIsSyncing] = useState(false)
+  const [syncDays, setSyncDays] = useState(60)
+  const [syncResultModalOpen, setSyncResultModalOpen] = useState(false)
+  const [syncResult, setSyncResult] = useState<SyncAsaasResult | null>(null)
+
   const fetchPaymentsList = useCallback(async () => {
     try {
       setLoading(true)
@@ -152,6 +163,40 @@ export default function PaymentsPage() {
   useRealtime('unmatched_asaas_payments', () => {
     fetchUnmatchedList()
   })
+
+  const handleOpenSyncConfirm = () => {
+    setConfirmSyncModalOpen(true)
+  }
+
+  const handleExecuteSync = async () => {
+    try {
+      setIsSyncing(true)
+      const res = await syncAsaasPayments(syncDays)
+      setSyncResult(res)
+      setConfirmSyncModalOpen(false)
+      setSyncResultModalOpen(true)
+
+      toast({
+        title: 'Sincronização Concluída',
+        description: `${res.total_consultados} consultados · ${res.baixas_aplicadas} baixas aplicadas · ${res.ja_estavam_pagos} já pagos · ${res.na_fila_nao_conciliados} na fila.`,
+      })
+
+      fetchPaymentsList()
+      fetchUnmatchedList()
+    } catch (err: unknown) {
+      console.error(err)
+      toast({
+        title: 'Falha na Sincronização Asaas',
+        description:
+          err instanceof Error
+            ? err.message
+            : 'Erro ao comunicar com o Asaas ou baixar cobranças. Verifique a chave de API.',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsSyncing(false)
+    }
+  }
 
   const handleGenerateBatch = async () => {
     try {
@@ -365,6 +410,17 @@ export default function PaymentsPage() {
             <CreditCard className="h-4 w-4 text-teal-600" />
             Portal Checkout / Pagamento Online
           </a>
+
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleOpenSyncConfirm}
+            disabled={isSyncing}
+            className="h-10 text-xs font-semibold bg-white text-blue-700 border-blue-300 hover:bg-blue-50 shadow-xs gap-2"
+          >
+            <RefreshCw className={`h-4 w-4 text-blue-600 ${isSyncing ? 'animate-spin' : ''}`} />
+            {isSyncing ? 'Sincronizando...' : 'Sincronizar com Asaas'}
+          </Button>
 
           <Button
             onClick={() => setGenerateModalOpen(true)}
@@ -810,6 +866,220 @@ export default function PaymentsPage() {
           </div>
         </div>
       </div>
+
+      {/* Modal: Confirmação de Sincronização com Asaas */}
+      <Dialog open={confirmSyncModalOpen} onOpenChange={setConfirmSyncModalOpen}>
+        <DialogContent className="max-w-[500px] rounded-xl border-t-4 border-t-blue-600 p-6 shadow-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-[#0F3A4D] flex items-center gap-2">
+              <RefreshCw className="h-5 w-5 text-blue-600" />
+              Sincronizar com Asaas
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Rede de segurança para puxar e conciliar pagamentos confirmados diretamente da API do
+              Asaas, mesmo se o webhook estiver instável.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 text-xs">
+            <div className="rounded-lg bg-blue-50/80 border border-blue-200 p-3.5 space-y-2 text-slate-700">
+              <p className="font-semibold text-blue-900">
+                Vou consultar os pagamentos confirmados no Asaas e baixar as mensalidades
+                correspondentes. Continuar?
+              </p>
+              <ul className="list-disc list-inside space-y-1 text-[11px] text-slate-600">
+                <li>Busca cobranças com status Recebido e Confirmado.</li>
+                <li>Casa automaticamente por ID de cobrança, referência e CPF do cliente.</li>
+                <li>Baixa a mensalidade do mês ou a pendente mais antiga do associado.</li>
+                <li>Cobranças não casadas irão para a fila de conferência manual.</li>
+                <li>Idempotente: nunca desfaz baixas manuais nem duplica pagamentos.</li>
+              </ul>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700 block">
+                Janela de busca recente (dias):
+              </label>
+              <Select
+                value={String(syncDays)}
+                onValueChange={(val) => setSyncDays(parseInt(val, 10))}
+              >
+                <SelectTrigger className="h-9 bg-white text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="30">Últimos 30 dias</SelectItem>
+                  <SelectItem value="60">Últimos 60 dias (Recomendado)</SelectItem>
+                  <SelectItem value="90">Últimos 90 dias</SelectItem>
+                  <SelectItem value="180">Últimos 180 dias (~6 meses)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <DialogFooter className="border-t border-slate-100 pt-3">
+            <Button
+              variant="outline"
+              onClick={() => setConfirmSyncModalOpen(false)}
+              disabled={isSyncing}
+            >
+              Cancelar
+            </Button>
+            <Button
+              onClick={handleExecuteSync}
+              disabled={isSyncing}
+              className="bg-blue-600 text-white hover:bg-blue-700 gap-2"
+            >
+              {isSyncing ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Consultando Asaas...
+                </>
+              ) : (
+                'Iniciar Sincronização'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal: Resumo da Sincronização Concluída */}
+      <Dialog open={syncResultModalOpen} onOpenChange={setSyncResultModalOpen}>
+        <DialogContent className="max-w-[620px] rounded-xl border-t-4 border-t-emerald-600 p-6 shadow-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-[#0F3A4D] flex items-center gap-2">
+              <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+              Resultado da Sincronização Asaas
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Resumo da conciliação executada com a API oficial do Asaas.
+            </DialogDescription>
+          </DialogHeader>
+
+          {syncResult && (
+            <div className="space-y-4 py-2 text-xs">
+              {/* Cards de Métricas */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-center">
+                  <span className="text-[10px] text-slate-500 block uppercase font-medium">
+                    Consultados
+                  </span>
+                  <span className="text-lg font-bold text-slate-800">
+                    {syncResult.total_consultados}
+                  </span>
+                </div>
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-center">
+                  <span className="text-[10px] text-emerald-700 block uppercase font-medium">
+                    Baixas Aplicadas
+                  </span>
+                  <span className="text-lg font-bold text-emerald-800">
+                    {syncResult.baixas_aplicadas}
+                  </span>
+                </div>
+                <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-center">
+                  <span className="text-[10px] text-blue-700 block uppercase font-medium">
+                    Já Estavam Pagos
+                  </span>
+                  <span className="text-lg font-bold text-blue-800">
+                    {syncResult.ja_estavam_pagos}
+                  </span>
+                </div>
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-center">
+                  <span className="text-[10px] text-amber-700 block uppercase font-medium">
+                    Não Conciliados
+                  </span>
+                  <span className="text-lg font-bold text-amber-800">
+                    {syncResult.na_fila_nao_conciliados}
+                  </span>
+                </div>
+              </div>
+
+              {/* Mensagem explicativa */}
+              <div className="rounded-lg bg-slate-100 p-3 text-slate-700 text-[11px] leading-relaxed">
+                <strong>Resumo do processamento:</strong> {syncResult.total_consultados} cobranças
+                foram avaliadas na API do Asaas. {syncResult.baixas_aplicadas} novas mensalidades
+                foram marcadas como pagas com sucesso. {syncResult.ja_estavam_pagos} já estavam
+                quitadas anteriormente e foram preservadas.
+                {syncResult.na_fila_nao_conciliados > 0 &&
+                  ` ${syncResult.na_fila_nao_conciliados} cobrança(s) foram enviadas para a fila de conferência manual.`}
+              </div>
+
+              {/* Lista detalhada das baixas aplicadas ou itens da fila */}
+              {syncResult.detalhes && syncResult.detalhes.length > 0 && (
+                <div className="space-y-1.5">
+                  <h4 className="font-semibold text-slate-800 text-xs">
+                    Detalhes dos Pagamentos Processados ({syncResult.detalhes.length}):
+                  </h4>
+                  <div className="max-h-52 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100 bg-white">
+                    {syncResult.detalhes.map((item, idx) => {
+                      const isBaixado = item.status === 'baixado'
+                      const isAlreadyPaid = item.status === 'already_paid'
+                      return (
+                        <div
+                          key={idx}
+                          className="p-2 text-[11px] flex items-center justify-between"
+                        >
+                          <div className="space-y-0.5 truncate max-w-[340px]">
+                            <div className="flex items-center gap-1.5 font-medium text-slate-800 truncate">
+                              <span className="font-mono text-[10px] text-slate-500">
+                                {item.asaasPaymentId}
+                              </span>
+                              {item.memberNome && <span>&bull; {item.memberNome}</span>}
+                              {item.cliente && !item.memberNome && (
+                                <span>&bull; {item.cliente}</span>
+                              )}
+                            </div>
+                            {item.mesReferencia && (
+                              <div className="text-[10px] text-slate-400 capitalize">
+                                Mês Ref:{' '}
+                                {new Date(item.mesReferencia).toLocaleDateString('pt-BR', {
+                                  month: 'short',
+                                  year: 'numeric',
+                                  timeZone: 'UTC',
+                                })}
+                              </div>
+                            )}
+                            {item.motivo && (
+                              <div className="text-[10px] text-amber-700 truncate">
+                                {item.motivo}
+                              </div>
+                            )}
+                          </div>
+                          <div>
+                            {isBaixado && (
+                              <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-none text-[10px]">
+                                Nova Baixa
+                              </Badge>
+                            )}
+                            {isAlreadyPaid && (
+                              <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100 border-none text-[10px]">
+                                Já Pago
+                              </Badge>
+                            )}
+                            {!isBaixado && !isAlreadyPaid && (
+                              <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 border-none text-[10px]">
+                                Fila Manual
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <DialogFooter className="border-t border-slate-100 pt-3">
+            <Button
+              className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D]"
+              onClick={() => setSyncResultModalOpen(false)}
+            >
+              Fechar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Modal: Vincular e Baixar Manualmente Pagamento do Asaas */}
       <Dialog open={manualMatchModalOpen} onOpenChange={setManualMatchModalOpen}>
