@@ -1,7 +1,8 @@
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { UploadCloud, Camera, Eye, Trash2, CheckCircle2, AlertCircle } from 'lucide-react'
+import { Camera, Eye, Trash2, CheckCircle2, AlertCircle } from 'lucide-react'
+import { CameraCaptureModal } from '@/components/CameraCaptureModal'
 
 interface DocumentPhotoUploadProps {
   label: string
@@ -11,68 +12,51 @@ interface DocumentPhotoUploadProps {
   onChange: (file: File | null) => void
   disabled?: boolean
   required?: boolean
+  facingMode?: 'user' | 'environment'
+  filePrefix?: string
 }
 
 export const DocumentPhotoUpload: React.FC<DocumentPhotoUploadProps> = ({
   label,
   description,
-  acceptPdf = false,
   file,
   onChange,
   disabled = false,
   required = false,
+  facingMode = 'environment',
+  filePrefix = 'foto_documento',
 }) => {
-  const inputRef = useRef<HTMLInputElement | null>(null)
-  const cameraInputRef = useRef<HTMLInputElement | null>(null)
+  const [cameraModalOpen, setCameraModalOpen] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const allowedTypes = acceptPdf
-    ? ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
-    : ['image/jpeg', 'image/png', 'image/webp']
-
-  const handleFileChange = (newFile: File | null) => {
-    setError(null)
-    if (!newFile) {
+  // Gerencia preview url sempre que o arquivo mudar
+  useEffect(() => {
+    if (!file) {
       setPreviewUrl(null)
-      onChange(null)
       return
     }
 
-    // Validação de tipo
-    if (!allowedTypes.includes(newFile.type)) {
-      setError(
-        acceptPdf
-          ? 'Formato inválido. Aceito: JPG, PNG, WEBP ou PDF.'
-          : 'Formato inválido. Aceito somente fotos (JPG, PNG, WEBP).',
-      )
-      return
-    }
-
-    // Validação de tamanho (máximo 10 MB)
-    const maxSizeBytes = 10 * 1024 * 1024
-    if (newFile.size > maxSizeBytes) {
-      setError('Arquivo muito pesado. O limite máximo é de 10 MB.')
-      return
-    }
-
-    onChange(newFile)
-
-    if (newFile.type.startsWith('image/')) {
-      const url = URL.createObjectURL(newFile)
+    if (file.type.startsWith('image/')) {
+      const url = URL.createObjectURL(file)
       setPreviewUrl(url)
+      return () => {
+        URL.revokeObjectURL(url)
+      }
     } else {
       setPreviewUrl(null)
     }
+  }, [file])
+
+  const handleCaptureFromCamera = (capturedFile: File) => {
+    setError(null)
+    onChange(capturedFile)
   }
 
   const handleRemove = (e: React.MouseEvent) => {
     e.stopPropagation()
     setError(null)
-    setPreviewUrl(null)
     onChange(null)
-    if (inputRef.current) inputRef.current.value = ''
-    if (cameraInputRef.current) cameraInputRef.current.value = ''
   }
 
   return (
@@ -83,65 +67,34 @@ export const DocumentPhotoUpload: React.FC<DocumentPhotoUploadProps> = ({
         </Label>
         {file && (
           <span className="flex items-center gap-1 text-xs font-medium text-[#2E9E6B]">
-            <CheckCircle2 className="h-3.5 w-3.5" /> Arquivo anexado
+            <CheckCircle2 className="h-3.5 w-3.5" /> Foto capturada
           </span>
         )}
       </div>
 
       {description && <p className="text-xs text-slate-500">{description}</p>}
 
-      {/* Hidden file inputs */}
-      <input
-        ref={inputRef}
-        type="file"
-        accept={allowedTypes.join(',')}
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0] || null
-          handleFileChange(f)
-        }}
-        disabled={disabled}
-      />
-
-      <input
-        ref={cameraInputRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0] || null
-          handleFileChange(f)
-        }}
-        disabled={disabled}
-      />
-
       {!file ? (
-        <div className="flex flex-col sm:flex-row gap-2">
-          {/* Card para upload de arquivo / galeria */}
-          <div
-            onClick={() => !disabled && inputRef.current?.click()}
-            className="flex-1 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-slate-300 bg-slate-50/50 p-4 text-center cursor-pointer hover:border-teal-500 hover:bg-teal-50/20 transition-all"
-          >
-            <UploadCloud className="h-6 w-6 text-slate-400" />
-            <div className="text-xs">
-              <span className="font-semibold text-teal-700">Escolher arquivo</span> da galeria ou
-              computador
-            </div>
-            <span className="text-[10px] text-slate-400">
-              {acceptPdf ? 'JPG, PNG ou PDF (máx. 10MB)' : 'JPG, PNG ou WEBP (máx. 10MB)'}
-            </span>
-          </div>
-
-          {/* Botão de câmera direta (útil no smartphone) */}
+        <div className="w-full">
+          {/* Botão exclusivo de Tirar Foto ao vivo com a câmera */}
           <button
             type="button"
-            onClick={() => !disabled && cameraInputRef.current?.click()}
-            className="flex sm:w-36 flex-col items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white p-4 text-center hover:bg-slate-50 hover:border-teal-400 transition-colors"
+            onClick={() => !disabled && setCameraModalOpen(true)}
+            disabled={disabled}
+            className="w-full group flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-teal-300 bg-teal-50/40 p-6 text-center cursor-pointer hover:border-teal-600 hover:bg-teal-50/80 transition-all focus:outline-none focus:ring-2 focus:ring-teal-500/40 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
           >
-            <Camera className="h-6 w-6 text-teal-600" />
-            <span className="text-xs font-medium text-slate-700">Tirar foto</span>
-            <span className="text-[10px] text-slate-400">Abrir câmera</span>
+            <div className="h-12 w-12 rounded-full bg-teal-600 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+              <Camera className="h-6 w-6" />
+            </div>
+            <div className="space-y-0.5">
+              <span className="text-sm font-bold text-teal-900 block">Tirar Foto com a Câmera</span>
+              <span className="text-xs text-slate-600">
+                Abre a câmera ao vivo (webcam ou celular) para fotografar na hora
+              </span>
+            </div>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 bg-teal-100/80 px-2.5 py-0.5 rounded-full">
+              Captura em tempo real &bull; Sem buscar arquivos
+            </span>
           </button>
         </div>
       ) : (
@@ -199,6 +152,19 @@ export const DocumentPhotoUpload: React.FC<DocumentPhotoUploadProps> = ({
           <span>{error}</span>
         </div>
       )}
+
+      {/* Modal de captura de foto em tempo real pela câmera */}
+      <CameraCaptureModal
+        open={cameraModalOpen}
+        onOpenChange={setCameraModalOpen}
+        onCapture={handleCaptureFromCamera}
+        title={label}
+        description={
+          description || 'Posicione a imagem em frente à câmera e clique em Capturar Foto.'
+        }
+        defaultFacingMode={facingMode}
+        fileNamePrefix={filePrefix}
+      />
     </div>
   )
 }

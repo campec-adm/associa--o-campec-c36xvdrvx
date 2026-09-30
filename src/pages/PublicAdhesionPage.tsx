@@ -580,12 +580,14 @@ export default function PublicAdhesionPage() {
     }
 
     if (!documentoFoto) {
-      setGeneralError('Por favor, anexe a foto ou PDF do seu documento oficial (RG ou CNH).')
+      setGeneralError('Por favor, tire a foto do seu documento oficial (RG ou CNH) com a câmera.')
       return
     }
 
     if (!selfieDocumento) {
-      setGeneralError('Por favor, anexe a foto do titular segurando o documento de identidade.')
+      setGeneralError(
+        'Por favor, tire a foto do titular segurando o documento de identidade com a câmera.',
+      )
       return
     }
 
@@ -1759,23 +1761,25 @@ export default function PublicAdhesionPage() {
                   {/* Foto do Documento */}
                   <DocumentPhotoUpload
                     label="1. Foto do Documento Oficial (RG ou CNH)"
-                    description="Frente e verso legíveis do documento. Aceita foto ou PDF (máx. 10MB)."
-                    acceptPdf={true}
+                    description="Posicione o documento (frente ou verso aberto) em local iluminado e tire a foto com a câmera."
                     file={documentoFoto}
                     onChange={setDocumentoFoto}
                     disabled={isSubmitting}
                     required
+                    facingMode="environment"
+                    filePrefix="documento_oficial"
                   />
 
                   {/* Selfie Segurando o Documento */}
                   <DocumentPhotoUpload
                     label="2. Foto do Candidato Segurando o Documento"
                     description="Selfie nítida segurando seu documento ao lado do rosto para validação biométrica."
-                    acceptPdf={false}
                     file={selfieDocumento}
                     onChange={setSelfieDocumento}
                     disabled={isSubmitting}
                     required
+                    facingMode="user"
+                    filePrefix="selfie_com_documento"
                   />
                 </div>
 
