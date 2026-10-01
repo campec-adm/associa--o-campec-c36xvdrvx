@@ -78,9 +78,14 @@ export function isRateLimitError(err: unknown): boolean {
 /**
  * Formata a mensagem amigável de erro para o relatório de falhas
  */
-export function formatImportErrorReason(err: unknown, attempts: number): string {
+export function formatImportErrorReason(
+  err: unknown,
+  attempts: number,
+  maxAttempts?: number,
+): string {
   if (isRateLimitError(err)) {
-    return `429 — limite de requisições excedido após ${attempts} tentativa(s)`
+    const maxInfo = maxAttempts ? ` de ${maxAttempts}` : ''
+    return `429 — limite de requisições excedido após ${attempts}${maxInfo} tentativa(s)`
   }
 
   if (err instanceof ClientResponseError) {

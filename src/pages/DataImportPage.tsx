@@ -92,7 +92,21 @@ export function DataImportPage() {
 
   // 7. Execução e Progresso
   const [isExecuting, setIsExecuting] = useState(false)
-  const [progressState, setProgressState] = useState({
+  const [progressState, setProgressState] = useState<{
+    processed: number
+    total: number
+    inserted: number
+    failed: number
+    ignored: number
+    percent: number
+    currentBatch: number
+    totalBatches: number
+    currentBatchSize?: number
+    speedLinesPerSec?: number
+    statusText?: string
+    lastProcessedLine?: number
+    consecutiveRateLimits?: number
+  }>({
     processed: 0,
     total: 0,
     inserted: 0,
@@ -101,8 +115,10 @@ export function DataImportPage() {
     percent: 0,
     currentBatch: 0,
     totalBatches: 0,
+    currentBatchSize: 500,
   })
   const [importResult, setImportResult] = useState<ImportExecutionResult | null>(null)
+  const [startFromLineInput, setStartFromLineInput] = useState<string>('')
   const [truncateExecutionLog, setTruncateExecutionLog] = useState<{
     executed: boolean
     deletedCount: number
@@ -149,6 +165,7 @@ export function DataImportPage() {
     setMappings({})
     setValidation(null)
     setImportResult(null)
+    setStartFromLineInput('')
     setShouldTruncate(false)
     setIsTruncateConfirmed(false)
     setCurrentStep(1)
@@ -231,8 +248,8 @@ export function DataImportPage() {
     setCurrentStep(3)
   }
 
-  // Executa o processo de importação
-  const handleStartImport = async () => {
+  // Executa o processo de importação (com suporte opcional a retomada a partir de linha específica)
+  const handleStartImport = async (overrideStartRowIndex?: number) => {
     if (shouldTruncate && !isTruncateConfirmed) {
       toast({
         title: 'Confirmação Necessária',
@@ -241,6 +258,18 @@ export function DataImportPage() {
       })
       setTruncateModalOpen(true)
       return
+    }
+
+    // Calcula índice de linha inicial (0-based dentro do array csvRows)
+    let startIndex = 0
+    if (overrideStartRowIndex !== undefined) {
+      startIndex = Math.max(0, Math.min(overrideStartRowIndex, csvRows.length))
+    } else if (startFromLineInput.trim()) {
+      const parsedLine = parseInt(startFromLineInput.trim(), 10)
+      if (!isNaN(parsedLine) && parsedLine >= 2) {
+        // Linha 2 do CSV equivale ao índice 0 do array de dados
+        startIndex = Math.max(0, Math.min(parsedLine - 2, csvRows.length))
+      }
     }
 
     setIsExecuting(true)
@@ -252,8 +281,8 @@ export function DataImportPage() {
     abortControllerRef.current = abortController
 
     try {
-      // 1. Se zerar estiver marcado, executa truncate antes da inserção
-      if (shouldTruncate && isTruncateConfirmed) {
+      // 1. Se zerar estiver marcado (apenas quando não estiver retomando do meio), executa truncate
+      if (shouldTruncate && isTruncateConfirmed && startIndex === 0) {
         toast({
           title: 'Zerando Coleção...',
           description: `Apagando registros existentes da coleção ${activeCollection.title}...`,
@@ -265,13 +294,14 @@ export function DataImportPage() {
         })
       }
 
-      // 2. Executa a carga em lotes
+      // 2. Executa a carga em lotes adaptativos
       const result = await executeImport({
         collectionDef: activeCollection,
         rows: csvRows,
         mappings,
         ignoreErrors: ignoreValidationErrors,
         batchSize: 500,
+        startRowIndex: startIndex,
         onProgress: (p) => setProgressState(p),
         signal: abortController.signal,
       })
@@ -280,9 +310,14 @@ export function DataImportPage() {
       await loadCounts()
 
       if (result.isCancelled) {
+        const resumeInfo = result.resumeFromCsvLine
+          ? ` Último lote/linha processada: ${result.lastLineProcessed ?? 'N/A'}. Retome a partir da linha ${result.resumeFromCsvLine}.`
+          : ''
         toast({
-          title: 'Importação Interrompida',
-          description: `Processamento parado pelo usuário. ${result.inserted} registros foram inseridos.`,
+          title: result.abortedByRateLimit
+            ? 'Limite do Servidor Atingido (429)'
+            : 'Importação Interrompida',
+          description: `${result.inserted} registros foram inseridos com sucesso.${resumeInfo}`,
           variant: 'destructive',
         })
       } else {
@@ -995,16 +1030,34 @@ export function DataImportPage() {
               Ajustar Mapeamento
             </Button>
 
-            <Button
-              onClick={handleStartImport}
-              disabled={validation.errorRowsCount > 0 && !ignoreValidationErrors}
-              className="bg-[#0F3A4D] hover:bg-[#0c2f3e] text-white text-xs font-semibold shadow-sm"
-            >
-              <FileCheck className="mr-1.5 h-4 w-4" />
-              {shouldTruncate && isTruncateConfirmed
-                ? 'Confirmar Zeramento & Importar Agora'
-                : 'Iniciar Importação Agora'}
-            </Button>
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-1.5 text-xs text-slate-600 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-lg">
+                <span className="text-[11px] font-medium text-slate-500">Iniciar da Linha:</span>
+                <input
+                  type="number"
+                  min="2"
+                  max={csvRows.length + 1}
+                  placeholder="2 (início)"
+                  value={startFromLineInput}
+                  onChange={(e) => setStartFromLineInput(e.target.value)}
+                  className="w-20 px-2 py-0.5 text-xs font-mono border rounded bg-white text-slate-800"
+                  title="Permite retomar a importação a partir de uma linha do arquivo CSV caso tenha sido interrompido"
+                />
+              </div>
+
+              <Button
+                onClick={() => handleStartImport()}
+                disabled={validation.errorRowsCount > 0 && !ignoreValidationErrors}
+                className="bg-[#0F3A4D] hover:bg-[#0c2f3e] text-white text-xs font-semibold shadow-sm"
+              >
+                <FileCheck className="mr-1.5 h-4 w-4" />
+                {shouldTruncate && isTruncateConfirmed
+                  ? 'Confirmar Zeramento & Importar Agora'
+                  : startFromLineInput.trim()
+                    ? `Retomar da Linha ${startFromLineInput.trim()}`
+                    : 'Iniciar Importação Agora'}
+              </Button>
+            </div>
           </div>
         </div>
       )}
@@ -1046,22 +1099,50 @@ export function DataImportPage() {
               </div>
               <CardDescription className="text-xs text-slate-500">
                 {isExecuting
-                  ? `Processando lote ${progressState.currentBatch} de ${progressState.totalBatches || 1} (lotes de ~500)...`
+                  ? `Processando lote ${progressState.currentBatch} de ${progressState.totalBatches || 1} (lote atual adaptativo: ${progressState.currentBatchSize ?? 500} reg.)...`
                   : 'O processamento foi concluído. Confira os totais e o relatório de falhas abaixo.'}
               </CardDescription>
             </CardHeader>
 
             <CardContent className="space-y-6">
-              {/* Barra de Progresso */}
+              {/* Barra de Progresso e Status em Tempo Real */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs text-slate-600">
-                  <span>Progresso Geral: {progressState.percent}%</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-slate-800">
+                      Progresso Geral: {progressState.percent}%
+                    </span>
+                    {progressState.speedLinesPerSec !== undefined &&
+                      progressState.speedLinesPerSec > 0 && (
+                        <Badge variant="outline" className="text-[10px] font-mono text-slate-600">
+                          {progressState.speedLinesPerSec} lin/s
+                        </Badge>
+                      )}
+                    {progressState.currentBatchSize && (
+                      <Badge
+                        variant="secondary"
+                        className={`text-[10px] font-mono ${
+                          progressState.currentBatchSize < 500
+                            ? 'bg-amber-100 text-amber-800 font-bold border border-amber-300'
+                            : 'text-slate-600'
+                        }`}
+                      >
+                        Lote: {progressState.currentBatchSize} reg.
+                      </Badge>
+                    )}
+                  </div>
                   <span>
                     {progressState.processed.toLocaleString('pt-BR')} de{' '}
                     {progressState.total.toLocaleString('pt-BR')} linhas
                   </span>
                 </div>
                 <Progress value={progressState.percent} className="h-2.5 bg-slate-100" />
+                {progressState.statusText && (
+                  <div className="text-xs text-amber-800 bg-amber-50/80 border border-amber-200/80 px-3 py-1.5 rounded-lg flex items-center gap-2 animate-pulse">
+                    <Info className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                    <span>{progressState.statusText}</span>
+                  </div>
+                )}
               </div>
 
               {/* Indicadores dos Contadores */}
@@ -1104,6 +1185,66 @@ export function DataImportPage() {
                   </div>
                 </div>
               </div>
+
+              {/* Banner de Retomada Inteligente em caso de interrupção ou 429 */}
+              {!isExecuting &&
+                importResult &&
+                (importResult.isCancelled || importResult.abortedByRateLimit) && (
+                  <div className="p-4 rounded-xl border border-amber-300 bg-amber-50/80 text-amber-950 space-y-3">
+                    <div className="flex items-start gap-3">
+                      <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                      <div className="space-y-1">
+                        <div className="font-bold text-sm text-amber-900 flex items-center gap-2">
+                          <span>
+                            {importResult.abortedByRateLimit
+                              ? 'Importação Pausada por Limite de Requisições do Servidor (429)'
+                              : 'Importação Interrompida'}
+                          </span>
+                          {importResult.resumeFromCsvLine && (
+                            <Badge className="bg-amber-600 text-white text-[10px]">
+                              Retomada Pronta: Linha {importResult.resumeFromCsvLine}
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="text-xs text-amber-900">
+                          Foram gravados com sucesso{' '}
+                          <strong>{importResult.inserted.toLocaleString('pt-BR')} registros</strong>
+                          . O último lote processou até a linha{' '}
+                          <strong>{importResult.lastLineProcessed ?? 'N/A'}</strong> do arquivo CSV.
+                        </p>
+                        {importResult.resumeFromCsvLine && (
+                          <p className="text-xs text-amber-800">
+                            Para continuar sem duplicar nenhum registro já salvo, você pode clicar
+                            no botão{' '}
+                            <strong>
+                              &quot;Retomar da Linha {importResult.resumeFromCsvLine}&quot;
+                            </strong>{' '}
+                            abaixo. O importador continuará diretamente de onde parou utilizando
+                            ritmo adaptado e pausas generosas.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {importResult.resumeFromCsvLine && (
+                      <div className="pt-2 flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            if (importResult.resumeFromCsvLine) {
+                              setStartFromLineInput(String(importResult.resumeFromCsvLine))
+                              handleStartImport(importResult.resumeFromCsvLine - 2)
+                            }
+                          }}
+                          className="bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold shadow-sm"
+                        >
+                          <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                          Retomar da Linha {importResult.resumeFromCsvLine} Agora
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
 
               {/* Ações pós-conclusão */}
               {!isExecuting && importResult && (

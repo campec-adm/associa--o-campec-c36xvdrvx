@@ -702,23 +702,34 @@ export async function truncateCollectionApi(
 // EXECUÇÃO EM LOTES DA IMPORTAÇÃO
 // ==========================================
 
+export interface ImportExecutionProgress {
+  processed: number
+  total: number
+  inserted: number
+  failed: number
+  ignored: number
+  percent: number
+  currentBatch: number
+  totalBatches: number
+  currentBatchSize: number
+  speedLinesPerSec?: number
+  statusText?: string
+  lastProcessedLine?: number
+  consecutiveRateLimits?: number
+}
+
 export interface ImportExecutionOptions {
   collectionDef: ImportCollectionDefinition
   rows: Record<string, string>[]
   mappings: Record<string, string>
   ignoreErrors: boolean
   batchSize?: number
-  onProgress?: (progress: {
-    processed: number
-    total: number
-    inserted: number
-    failed: number
-    ignored: number
-    percent: number
-    currentBatch: number
-    totalBatches: number
-  }) => void
+  onProgress?: (progress: ImportExecutionProgress) => void
   signal?: AbortSignal
+  /**
+   * Índice inicial baseado em 0 (opcional, para retomar a partir de uma linha específica do CSV)
+   */
+  startRowIndex?: number
 }
 
 export interface ImportExecutionResult {
@@ -733,6 +744,22 @@ export interface ImportExecutionResult {
     rawRow: Record<string, string>
   }[]
   isCancelled: boolean
+  /**
+   * Linha física do arquivo CSV onde o processamento parou (1-based, incluindo cabeçalho = linha 1)
+   */
+  lastLineProcessed?: number
+  /**
+   * Linha física do arquivo CSV recomendada para retomar (1-based, próxima linha a ser gravada)
+   */
+  resumeFromCsvLine?: number
+  /**
+   * Se o término ocorreu por esgotamento de tentativas de 429
+   */
+  abortedByRateLimit?: boolean
+  /**
+   * Tamanho final do lote adaptado
+   */
+  finalBatchSize?: number
 }
 
 /**
@@ -808,7 +835,11 @@ export function buildRecordPayload(
 }
 
 /**
- * Executa a carga dos registros em lotes configuráveis (batch de ~500)
+ * Executa a carga dos registros com:
+ * - Lotes adaptativos (redução automática perante 429 repetido, de 500 até min 50)
+ * - Até 6 tentativas com backoff exponencial generoso (2s até >30s)
+ * - Pausas dinâmicas entre lotes
+ * - Retomada inteligente: relata a linha exata onde parou e a linha de retomada do CSV
  */
 export async function executeImport(
   options: ImportExecutionOptions,
@@ -818,9 +849,10 @@ export async function executeImport(
     rows,
     mappings,
     ignoreErrors,
-    batchSize = 500,
+    batchSize: initialBatchSize = 500,
     onProgress,
     signal,
+    startRowIndex = 0,
   } = options
 
   const total = rows.length
@@ -835,11 +867,31 @@ export async function executeImport(
   }[] = []
 
   let isCancelled = false
-  const totalBatches = Math.ceil(total / batchSize)
+  let abortedByRateLimit = false
+  let lastProcessedLine: number | undefined = undefined
+  let resumeFromCsvLine: number | undefined = undefined
 
-  const updateProgress = (processedCount: number, currentBatch: number) => {
+  // Parâmetros adaptativos
+  const MIN_BATCH_SIZE = 50
+  let currentBatchSize = Math.max(initialBatchSize, MIN_BATCH_SIZE)
+  let batchPauseMs = 150
+  let consecutiveRateLimits = 0
+  let consecutiveSuccessfulBatches = 0
+  const MAX_RETRIES_PER_ROW = 6
+
+  const startTime = Date.now()
+
+  const updateProgress = (
+    processedCount: number,
+    currentBatch: number,
+    totalBatchesEstimate: number,
+    statusText?: string,
+  ) => {
     if (!onProgress) return
-    const percent = total > 0 ? Math.round((processedCount / total) * 100) : 100
+    const elapsedSeconds = Math.max((Date.now() - startTime) / 1000, 0.1)
+    const speed = Math.round((processedCount / elapsedSeconds) * 10) / 10
+    const percent = total > 0 ? Math.min(100, Math.round((processedCount / total) * 100)) : 100
+
     onProgress({
       processed: processedCount,
       total,
@@ -848,31 +900,44 @@ export async function executeImport(
       ignored,
       percent,
       currentBatch,
-      totalBatches,
+      totalBatches: totalBatchesEstimate,
+      currentBatchSize,
+      speedLinesPerSec: speed,
+      statusText,
+      lastProcessedLine,
+      consecutiveRateLimits,
     })
   }
 
-  let processedCount = 0
-  updateProgress(0, 0)
+  let processedCount = Math.min(startRowIndex, total)
+  let cursor = startRowIndex
+  let batchIdx = 0
 
-  for (let batchIdx = 0; batchIdx < totalBatches; batchIdx++) {
+  updateProgress(processedCount, 0, Math.ceil(total / currentBatchSize), 'Iniciando importação...')
+
+  while (cursor < total) {
     if (signal?.aborted) {
       isCancelled = true
       break
     }
 
-    const start = batchIdx * batchSize
-    const end = Math.min(start + batchSize, total)
+    batchIdx++
+    const start = cursor
+    const end = Math.min(start + currentBatchSize, total)
     const batchRows = rows.slice(start, end)
+    const estimatedTotalBatches = batchIdx + Math.ceil((total - end) / currentBatchSize)
+
+    let batchHadRateLimit = false
 
     for (let rIdx = 0; rIdx < batchRows.length; rIdx++) {
       if (signal?.aborted) {
         isCancelled = true
+        resumeFromCsvLine = start + rIdx + 2
         break
       }
 
       const row = batchRows[rIdx]
-      const lineIndex = start + rIdx + 2 // 1-based data row
+      const lineIndex = start + rIdx + 2 // 1-based data row (linha 1 é cabeçalho)
       const nameOrKey =
         row[mappings['nome'] || ''] ||
         row[mappings['cpf'] || ''] ||
@@ -890,33 +955,93 @@ export async function executeImport(
           }
         }
 
-        // Tentativas com backoff em caso de 429
+        // Tentativas com backoff exponencial generoso contra 429
+        // Tentativa 1: falha -> espera ~2.0s
+        // Tentativa 2: falha -> espera ~4.0s
+        // Tentativa 3: falha -> espera ~8.0s
+        // Tentativa 4: falha -> espera ~16.0s
+        // Tentativa 5: falha -> espera ~32.0s
+        // Tentativa 6: se falhar, esgota
         let attempts = 0
         let success = false
         let lastErr: unknown = null
 
-        while (attempts < 3 && !success) {
+        while (attempts < MAX_RETRIES_PER_ROW && !success) {
           if (signal?.aborted) {
             isCancelled = true
+            resumeFromCsvLine = lineIndex
             break
           }
+
           attempts++
           try {
             await pb.collection(collectionDef.collectionName).create(payload, { requestKey: null })
             inserted++
             success = true
+            lastProcessedLine = lineIndex
+            resumeFromCsvLine = lineIndex + 1
           } catch (err) {
             lastErr = err
-            if (isRateLimitError(err) && attempts < 3) {
-              await delay(800 * attempts, signal)
-              continue
+
+            if (signal?.aborted) {
+              isCancelled = true
+              resumeFromCsvLine = lineIndex
+              break
             }
+
+            if (isRateLimitError(err)) {
+              batchHadRateLimit = true
+              consecutiveRateLimits++
+
+              // Redução preventiva do ritmo assim que 429 é detectado
+              if (currentBatchSize > MIN_BATCH_SIZE) {
+                const prevSize = currentBatchSize
+                currentBatchSize = Math.max(MIN_BATCH_SIZE, Math.floor(currentBatchSize / 2))
+                batchPauseMs = Math.min(2500, Math.max(400, batchPauseMs * 2))
+                console.info(
+                  `[Importador] Rate limit 429 detectado: ajustando lote de ${prevSize} para ${currentBatchSize} e intervalo entre lotes para ${batchPauseMs}ms`,
+                )
+              } else {
+                batchPauseMs = Math.min(3000, batchPauseMs + 300)
+              }
+
+              if (attempts < MAX_RETRIES_PER_ROW) {
+                // Backoff exponencial generoso: 2s, 4s, 8s, 16s, 32s (+ jitter)
+                const baseWait = Math.min(32000, 2000 * Math.pow(2, attempts - 1))
+                const jitter = Math.floor(Math.random() * 800)
+                const waitMs = baseWait + jitter
+
+                const waitSec = (waitMs / 1000).toFixed(1)
+                updateProgress(
+                  processedCount,
+                  batchIdx,
+                  estimatedTotalBatches,
+                  `Limite de requisições (429) na linha ${lineIndex}. Aguardando ${waitSec}s (tentativa ${attempts}/${MAX_RETRIES_PER_ROW}) com ritmo reduzido (lote de ${currentBatchSize})...`,
+                )
+
+                try {
+                  await delay(waitMs, signal)
+                } catch {
+                  isCancelled = true
+                  resumeFromCsvLine = lineIndex
+                  break
+                }
+                continue
+              }
+            }
+
+            // Para outros tipos de erro (400, validação, etc.), não faz sentido repetir 6x
             break
           }
         }
 
+        if (isCancelled) {
+          break
+        }
+
         if (!success && lastErr) {
-          const reason = formatImportErrorReason(lastErr, attempts)
+          const is429 = isRateLimitError(lastErr)
+          const reason = formatImportErrorReason(lastErr, attempts, MAX_RETRIES_PER_ROW)
           failed++
           failures.push({
             lineIndex,
@@ -925,11 +1050,28 @@ export async function executeImport(
             rawRow: row,
           })
 
+          if (is429) {
+            abortedByRateLimit = true
+            isCancelled = true
+            resumeFromCsvLine = lineIndex
+
+            const errorMsg = `O servidor continuou limitando requisições após ${MAX_RETRIES_PER_ROW} tentativas generosas. ${inserted} registro(s) já foram gravados com sucesso. Importação interrompida na linha ${lineIndex} do CSV. Você pode retomar a partir da linha ${lineIndex} ou reduzir o lote.`
+            if (!ignoreErrors) {
+              throw new Error(errorMsg)
+            } else {
+              // Mesmo com ignoreErrors, 429 contínuo indica que o servidor está bloqueando a carga inteira
+              break
+            }
+          }
+
           if (!ignoreErrors) {
+            resumeFromCsvLine = lineIndex
             throw new Error(`Erro na linha ${lineIndex} (${nameOrKey}): ${reason}`)
           }
         }
       } catch (err) {
+        if (isCancelled) break
+
         failed++
         const reason = err instanceof Error ? err.message : String(err)
         failures.push({
@@ -941,26 +1083,73 @@ export async function executeImport(
 
         if (!ignoreErrors) {
           isCancelled = true
-          break
+          resumeFromCsvLine = lineIndex
+          throw err
         }
       }
 
       processedCount++
-      // Notifica progresso a cada 10 itens ou no final do bloco
+      // Notifica progresso com status de ritmo adaptativo
       if (processedCount % 10 === 0 || processedCount === total) {
-        updateProgress(processedCount, batchIdx + 1)
+        updateProgress(
+          processedCount,
+          batchIdx,
+          estimatedTotalBatches,
+          batchHadRateLimit
+            ? `Ritmo adaptado: lotes de ${currentBatchSize} reg. com pausa de ${batchPauseMs}ms`
+            : undefined,
+        )
       }
     }
 
-    if (isCancelled) break
+    if (isCancelled) {
+      break
+    }
 
-    // Pequena pausa entre lotes para respirar a conexão
-    if (batchIdx < totalBatches - 1) {
-      await delay(150, signal)
+    // Gerenciamento dinâmico de ritmo pós-lote
+    if (!batchHadRateLimit) {
+      consecutiveSuccessfulBatches++
+      consecutiveRateLimits = 0
+
+      // Se passou 3 lotes seguidos sem nenhum 429, pode gradualmente voltar a aumentar o lote e reduzir a pausa
+      if (consecutiveSuccessfulBatches >= 3 && currentBatchSize < initialBatchSize) {
+        const nextSize = Math.min(initialBatchSize, currentBatchSize + 50)
+        batchPauseMs = Math.max(150, Math.floor(batchPauseMs * 0.75))
+        console.info(
+          `[Importador] Conexão estável: restaurando lote para ${nextSize} (pausa: ${batchPauseMs}ms)`,
+        )
+        currentBatchSize = nextSize
+        consecutiveSuccessfulBatches = 0
+      }
+    } else {
+      consecutiveSuccessfulBatches = 0
+    }
+
+    // Avança o cursor para o próximo bloco baseado no batchSize adaptado
+    cursor = end
+
+    // Pausa adaptativa entre lotes para respirar a conexão
+    if (cursor < total) {
+      try {
+        await delay(batchPauseMs, signal)
+      } catch {
+        isCancelled = true
+        resumeFromCsvLine = cursor + 2
+        break
+      }
     }
   }
 
-  updateProgress(processedCount, totalBatches)
+  updateProgress(
+    processedCount,
+    batchIdx,
+    batchIdx,
+    isCancelled
+      ? abortedByRateLimit
+        ? `Importação pausada por limite de requisições. Retome a partir da linha ${resumeFromCsvLine ?? lastProcessedLine ?? 2}.`
+        : 'Importação interrompida.'
+      : 'Importação concluída com sucesso.',
+  )
 
   return {
     total,
@@ -969,6 +1158,10 @@ export async function executeImport(
     ignored,
     failures,
     isCancelled,
+    lastLineProcessed: lastProcessedLine,
+    resumeFromCsvLine,
+    abortedByRateLimit,
+    finalBatchSize: currentBatchSize,
   }
 }
 
