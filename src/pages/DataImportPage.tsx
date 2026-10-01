@@ -1,0 +1,1259 @@
+import React, { useState, useEffect, useRef, useMemo } from 'react'
+import {
+  UploadCloud,
+  FileSpreadsheet,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle,
+  RefreshCw,
+  Trash2,
+  ShieldAlert,
+  ArrowRight,
+  ArrowLeft,
+  Download,
+  Database,
+  Layers,
+  Sparkles,
+  Info,
+  Check,
+  Ban,
+  FileCheck,
+} from 'lucide-react'
+import pb from '@/lib/pocketbase/client'
+import { useToast } from '@/hooks/use-toast'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
+import { Label } from '@/components/ui/label'
+import { Progress } from '@/components/ui/progress'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import {
+  IMPORTABLE_COLLECTIONS,
+  ImportCollectionDefinition,
+  parseCsvText,
+  autoMapColumns,
+  validateImportRows,
+  executeImport,
+  truncateCollectionApi,
+  downloadImportFailuresCsv,
+  ValidationSummary,
+  ImportExecutionResult,
+} from '@/services/dataImport'
+
+export function DataImportPage() {
+  const { toast } = useToast()
+
+  // 1. Estado da Coleção Selecionada
+  const [selectedColId, setSelectedColId] = useState<string>('members')
+  const [collectionCounts, setCollectionCounts] = useState<Record<string, number>>({})
+  const [isLoadingCounts, setIsLoadingCounts] = useState(false)
+
+  // 2. Opção de Zerar antes de importar
+  const [shouldTruncate, setShouldTruncate] = useState(false)
+  const [truncateModalOpen, setTruncateModalOpen] = useState(false)
+  const [truncateConfirmInput, setTruncateConfirmInput] = useState('')
+  const [isTruncateConfirmed, setIsTruncateConfirmed] = useState(false)
+
+  // 3. Etapas do fluxo (1: Seleção/Upload, 2: Mapeamento & Pré-visualização, 3: Validação, 4: Execução & Relatório)
+  const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1)
+
+  // 4. Arquivo CSV carregado
+  const [fileName, setFileName] = useState('')
+  const [fileSize, setFileSize] = useState<number>(0)
+  const [csvHeaders, setCsvHeaders] = useState<string[]>([])
+  const [csvRows, setCsvRows] = useState<Record<string, string>[]>([])
+  const [csvDelimiter, setCsvDelimiter] = useState<string>(';')
+
+  // 5. Mapeamento de Colunas (Campo do Sistema -> Coluna do CSV)
+  const [mappings, setMappings] = useState<Record<string, string>>({})
+
+  // 6. Resultado da Validação Prévia
+  const [validation, setValidation] = useState<ValidationSummary | null>(null)
+  const [ignoreValidationErrors, setIgnoreValidationErrors] = useState<boolean>(true)
+  const [previewErrorFilter, setPreviewErrorFilter] = useState<'all' | 'errors' | 'warnings'>('all')
+
+  // 7. Execução e Progresso
+  const [isExecuting, setIsExecuting] = useState(false)
+  const [progressState, setProgressState] = useState({
+    processed: 0,
+    total: 0,
+    inserted: 0,
+    failed: 0,
+    ignored: 0,
+    percent: 0,
+    currentBatch: 0,
+    totalBatches: 0,
+  })
+  const [importResult, setImportResult] = useState<ImportExecutionResult | null>(null)
+  const [truncateExecutionLog, setTruncateExecutionLog] = useState<{
+    executed: boolean
+    deletedCount: number
+  }>({ executed: false, deletedCount: 0 })
+
+  const abortControllerRef = useRef<AbortController | null>(null)
+
+  const activeCollection: ImportCollectionDefinition = useMemo(() => {
+    return IMPORTABLE_COLLECTIONS.find((c) => c.id === selectedColId) || IMPORTABLE_COLLECTIONS[0]
+  }, [selectedColId])
+
+  // Carrega contagens de registros das coleções
+  const loadCounts = async () => {
+    setIsLoadingCounts(true)
+    const countsMap: Record<string, number> = {}
+    try {
+      await Promise.all(
+        IMPORTABLE_COLLECTIONS.map(async (col) => {
+          try {
+            const res = await pb.collection(col.collectionName).getList(1, 1, { requestKey: null })
+            countsMap[col.id] = res.totalItems
+          } catch {
+            countsMap[col.id] = 0
+          }
+        }),
+      )
+      setCollectionCounts(countsMap)
+    } finally {
+      setIsLoadingCounts(false)
+    }
+  }
+
+  useEffect(() => {
+    loadCounts()
+  }, [])
+
+  // Limpa estados ao trocar de coleção no passo 1
+  const handleSelectCollection = (colId: string) => {
+    setSelectedColId(colId)
+    setFileName('')
+    setFileSize(0)
+    setCsvHeaders([])
+    setCsvRows([])
+    setMappings({})
+    setValidation(null)
+    setImportResult(null)
+    setShouldTruncate(false)
+    setIsTruncateConfirmed(false)
+    setCurrentStep(1)
+  }
+
+  // Upload e Parse do CSV
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    setFileName(file.name)
+    setFileSize(file.size)
+
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      try {
+        const text = event.target?.result as string
+        const parsed = parseCsvText(text)
+        setCsvHeaders(parsed.headers)
+        setCsvRows(parsed.rows)
+        setCsvDelimiter(parsed.delimiter)
+
+        // Mapeamento automático inicial
+        const auto = autoMapColumns(activeCollection, parsed.headers)
+        setMappings(auto)
+
+        toast({
+          title: 'Arquivo CSV carregado',
+          description: `${parsed.rows.length.toLocaleString('pt-BR')} linhas identificadas (separador "${parsed.delimiter}").`,
+        })
+
+        setCurrentStep(2)
+      } catch (err: unknown) {
+        toast({
+          title: 'Falha ao processar CSV',
+          description: err instanceof Error ? err.message : 'Arquivo corrompido ou vazio.',
+          variant: 'destructive',
+        })
+      }
+    }
+    reader.readAsText(file, 'utf-8')
+  }
+
+  // Altera mapeamento de um campo específico
+  const handleMappingSelect = (fieldKey: string, csvColName: string) => {
+    setMappings((prev) => ({
+      ...prev,
+      [fieldKey]: csvColName === '__none__' ? '' : csvColName,
+    }))
+  }
+
+  // Aplica auto-mapeamento
+  const handleResetAutoMapping = () => {
+    const auto = autoMapColumns(activeCollection, csvHeaders)
+    setMappings(auto)
+    toast({
+      title: 'Mapeamento Automático Aplicado',
+      description: 'Campos associados automaticamente por similaridade de nome.',
+    })
+  }
+
+  // Avança para o Passo 3 (Validação Prévia)
+  const handleGoToValidation = () => {
+    // Checa campos obrigatórios mapeados
+    const missingRequired = activeCollection.fields
+      .filter((f) => f.required && !mappings[f.key])
+      .map((f) => f.label)
+
+    if (missingRequired.length > 0) {
+      toast({
+        title: 'Mapeamento Incompleto',
+        description: `Os seguintes campos obrigatórios precisam estar mapeados: ${missingRequired.join(', ')}`,
+        variant: 'destructive',
+      })
+      return
+    }
+
+    const valSummary = validateImportRows(activeCollection, csvRows, mappings)
+    setValidation(valSummary)
+    setCurrentStep(3)
+  }
+
+  // Executa o processo de importação
+  const handleStartImport = async () => {
+    if (shouldTruncate && !isTruncateConfirmed) {
+      toast({
+        title: 'Confirmação Necessária',
+        description: 'Você marcou a opção de zerar a coleção, mas ainda não confirmou com "ZERAR".',
+        variant: 'destructive',
+      })
+      setTruncateModalOpen(true)
+      return
+    }
+
+    setIsExecuting(true)
+    setCurrentStep(4)
+    setImportResult(null)
+    setTruncateExecutionLog({ executed: false, deletedCount: 0 })
+
+    const abortController = new AbortController()
+    abortControllerRef.current = abortController
+
+    try {
+      // 1. Se zerar estiver marcado, executa truncate antes da inserção
+      if (shouldTruncate && isTruncateConfirmed) {
+        toast({
+          title: 'Zerando Coleção...',
+          description: `Apagando registros existentes da coleção ${activeCollection.title}...`,
+        })
+        const truncRes = await truncateCollectionApi(activeCollection.collectionName, 'ZERAR')
+        setTruncateExecutionLog({
+          executed: true,
+          deletedCount: truncRes.deletedCount,
+        })
+      }
+
+      // 2. Executa a carga em lotes
+      const result = await executeImport({
+        collectionDef: activeCollection,
+        rows: csvRows,
+        mappings,
+        ignoreErrors: ignoreValidationErrors,
+        batchSize: 500,
+        onProgress: (p) => setProgressState(p),
+        signal: abortController.signal,
+      })
+
+      setImportResult(result)
+      await loadCounts()
+
+      if (result.isCancelled) {
+        toast({
+          title: 'Importação Interrompida',
+          description: `Processamento parado pelo usuário. ${result.inserted} registros foram inseridos.`,
+          variant: 'destructive',
+        })
+      } else {
+        toast({
+          title: 'Importação Finalizada!',
+          description: `${result.inserted.toLocaleString('pt-BR')} registros importados na coleção ${activeCollection.title}.`,
+        })
+      }
+    } catch (err: unknown) {
+      toast({
+        title: 'Erro durante a importação',
+        description: err instanceof Error ? err.message : 'Falha na comunicação com o banco.',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsExecuting(false)
+      abortControllerRef.current = null
+    }
+  }
+
+  // Cancela a importação em andamento
+  const handleCancelImport = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort()
+      toast({
+        title: 'Cancelando importação...',
+        description: 'Aguarde o encerramento do lote em execução.',
+      })
+    }
+  }
+
+  // Confirmação forte de zeramento
+  const handleConfirmTruncateModal = () => {
+    if (truncateConfirmInput.trim() !== 'ZERAR') {
+      toast({
+        title: 'Texto Incorreto',
+        description: 'Digite exatamente ZERAR para confirmar a exclusão total da coleção.',
+        variant: 'destructive',
+      })
+      return
+    }
+    setIsTruncateConfirmed(true)
+    setTruncateModalOpen(false)
+    setTruncateConfirmInput('')
+    toast({
+      title: 'Zeramento Confirmado',
+      description: `A coleção ${activeCollection.title} será completamente esvaziada antes de iniciar a importação.`,
+    })
+  }
+
+  // Filtragem dos erros para tabela da validação
+  const filteredValidationErrors = useMemo(() => {
+    if (!validation) return []
+    if (previewErrorFilter === 'all') return validation.errors
+    if (previewErrorFilter === 'errors')
+      return validation.errors.filter((e) => e.severity === 'error')
+    return validation.errors.filter((e) => e.severity === 'warning')
+  }, [validation, previewErrorFilter])
+
+  return (
+    <div className="space-y-6 pb-12">
+      {/* Cabeçalho da Página */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+              Importação de Dados
+            </h1>
+            <Badge
+              variant="outline"
+              className="border-amber-400 bg-amber-50 text-amber-800 font-semibold text-xs"
+            >
+              <ShieldAlert className="mr-1 h-3 w-3" /> Acesso Administrador
+            </Badge>
+          </div>
+          <p className="text-sm text-slate-600 mt-1">
+            Carga em massa e atualização de bases operacionais via arquivos CSV com mapeamento
+            inteligente, validação de CPF, suporte a formatos brasileiros e opção de zeramento
+            seguro.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={loadCounts}
+            disabled={isLoadingCounts || isExecuting}
+            className="text-xs"
+          >
+            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${isLoadingCounts ? 'animate-spin' : ''}`} />
+            Recarregar Registros
+          </Button>
+        </div>
+      </div>
+
+      {/* Stepper / Indicador de Etapas */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        {[
+          { num: 1, label: '1. Coleção & Arquivo', desc: 'Destino, CSV e zeramento' },
+          { num: 2, label: '2. Mapeamento & Prévia', desc: 'Associação de colunas' },
+          { num: 3, label: '3. Validação Prévia', desc: 'Conferência de CPFs e datas' },
+          { num: 4, label: '4. Execução & Relatório', desc: 'Processamento em lotes' },
+        ].map((s) => {
+          const isActive = currentStep === s.num
+          const isPassed = currentStep > s.num
+          return (
+            <div
+              key={s.num}
+              className={`p-3 rounded-xl border transition-all ${
+                isActive
+                  ? 'bg-teal-50/70 border-teal-600 shadow-sm ring-1 ring-teal-600/30'
+                  : isPassed
+                    ? 'bg-slate-50 border-slate-300 text-slate-700'
+                    : 'bg-white border-slate-200 text-slate-400'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                    isActive
+                      ? 'bg-[#0F3A4D] text-white'
+                      : isPassed
+                        ? 'bg-[#2E9E6B] text-white'
+                        : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  {isPassed ? <Check className="h-3.5 w-3.5" /> : s.num}
+                </span>
+                <div className="truncate">
+                  <div
+                    className={`text-xs font-bold ${isActive ? 'text-[#0F3A4D]' : 'text-slate-800'}`}
+                  >
+                    {s.label}
+                  </div>
+                  <div className="text-[11px] text-slate-500 truncate">{s.desc}</div>
+                </div>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+
+      {/* ========================================================= */}
+      {/* ETAPA 1: SELEÇÃO DA COLEÇÃO, OPÇÃO DE ZERAR E UPLOAD CSV */}
+      {/* ========================================================= */}
+      {currentStep === 1 && (
+        <div className="space-y-6">
+          {/* Card Seletor de Coleção */}
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Database className="h-4 w-4 text-[#0F3A4D]" />
+                1. Selecione a Coleção de Destino
+              </CardTitle>
+              <CardDescription className="text-xs text-slate-500">
+                Escolha qual base operacional você deseja carregar ou atualizar. Apenas tabelas
+                operacionais autorizadas estão disponíveis.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {IMPORTABLE_COLLECTIONS.map((col) => {
+                  const isSelected = selectedColId === col.id
+                  const count = collectionCounts[col.id] ?? 0
+                  return (
+                    <button
+                      type="button"
+                      key={col.id}
+                      onClick={() => handleSelectCollection(col.id)}
+                      className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
+                        isSelected
+                          ? 'border-teal-600 bg-teal-50/50 ring-2 ring-teal-500/20 shadow-sm'
+                          : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/80'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="font-bold text-sm text-slate-900">{col.title}</div>
+                        <Badge
+                          variant="secondary"
+                          className={`text-[10px] ${
+                            count > 0
+                              ? 'bg-teal-100/70 text-teal-800 font-semibold'
+                              : 'bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          {count.toLocaleString('pt-BR')} reg.
+                        </Badge>
+                      </div>
+                      <div className="text-xs text-slate-500 mt-1 line-clamp-2">
+                        {col.description}
+                      </div>
+                      <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-mono text-slate-500">
+                        <Layers className="h-3 w-3 text-slate-400" />
+                        <code>{col.collectionName}</code>
+                        <span className="text-slate-300">•</span>
+                        <span>{col.fields.length} campos</span>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {/* Informações da Coleção Selecionada */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Info className="h-4 w-4 text-[#0F3A4D] shrink-0" />
+                  <span>
+                    Coleção ativa: <strong>{activeCollection.title}</strong> (
+                    <code>{activeCollection.collectionName}</code>). Contém atualmente{' '}
+                    <strong>
+                      {(collectionCounts[activeCollection.id] ?? 0).toLocaleString('pt-BR')}
+                    </strong>{' '}
+                    registros.
+                  </span>
+                </div>
+                {activeCollection.isPersonCollection && (
+                  <Badge
+                    variant="outline"
+                    className="border-teal-400 bg-teal-50 text-teal-800 text-[10px] shrink-0"
+                  >
+                    Validação estrita de CPF ativa
+                  </Badge>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Opção Destrutiva de Zerar Coleção */}
+          <Card
+            className={`border transition-all ${
+              shouldTruncate
+                ? 'border-amber-400 bg-amber-50/30 ring-2 ring-amber-400/20'
+                : 'border-slate-200'
+            }`}
+          >
+            <CardContent className="p-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Trash2
+                      className={`h-4 w-4 ${shouldTruncate ? 'text-amber-600' : 'text-slate-400'}`}
+                    />
+                    <Label
+                      htmlFor="switch-truncate"
+                      className="font-bold text-sm text-slate-900 cursor-pointer"
+                    >
+                      Zerar coleção antes de importar (Limpeza Total)
+                    </Label>
+                    {isTruncateConfirmed && (
+                      <Badge className="bg-amber-600 text-white text-[10px]">
+                        ZERAR Confirmado
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-600 max-w-2xl">
+                    Se você pretende atualizar toda a base do zero, esta opção exclui{' '}
+                    <strong>
+                      todos os{' '}
+                      {(collectionCounts[activeCollection.id] ?? 0).toLocaleString('pt-BR')}{' '}
+                      registros
+                    </strong>{' '}
+                    da coleção <strong>{activeCollection.title}</strong> antes de inserir as novas
+                    linhas do CSV. Requer confirmação digitando <strong>ZERAR</strong>.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3 shrink-0">
+                  <Switch
+                    id="switch-truncate"
+                    checked={shouldTruncate}
+                    onCheckedChange={(checked) => {
+                      setShouldTruncate(checked)
+                      if (checked) {
+                        setTruncateModalOpen(true)
+                      } else {
+                        setIsTruncateConfirmed(false)
+                      }
+                    }}
+                  />
+                  {shouldTruncate && !isTruncateConfirmed && (
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      onClick={() => setTruncateModalOpen(true)}
+                      className="text-xs"
+                    >
+                      Confirmar ZERAR
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Upload do Arquivo CSV */}
+          <Card className="border-dashed border-2 border-slate-300 hover:border-teal-500 bg-white transition-all shadow-sm">
+            <CardContent className="p-8">
+              <div className="flex flex-col items-center justify-center text-center space-y-4">
+                <div className="rounded-full bg-teal-50 p-4 text-[#0F3A4D] ring-8 ring-teal-50/50">
+                  <UploadCloud className="h-8 w-8" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-base font-bold text-slate-900">
+                    Selecione ou arraste o arquivo CSV da coleção {activeCollection.title}
+                  </h3>
+                  <p className="text-xs text-slate-500 max-w-md">
+                    Aceita arquivos com separador ponto e vírgula (<code>;</code>) ou vírgula (
+                    <code>,</code>), com ou sem BOM UTF-8. Compatível com planilhas exportadas pelo
+                    módulo de Exportação.
+                  </p>
+                </div>
+
+                <div className="pt-2">
+                  <label className="cursor-pointer">
+                    <input
+                      type="file"
+                      accept=".csv,text/csv,text/plain"
+                      onChange={handleFileChange}
+                      className="hidden"
+                    />
+                    <Button
+                      type="button"
+                      asChild
+                      className="bg-[#0F3A4D] hover:bg-[#0c2f3e] text-white shadow-sm cursor-pointer"
+                    >
+                      <span>
+                        <FileSpreadsheet className="mr-2 h-4 w-4" />
+                        Escolher Arquivo CSV
+                      </span>
+                    </Button>
+                  </label>
+                </div>
+
+                <div className="text-[11px] text-slate-400 flex items-center gap-3 pt-2">
+                  <span>✓ Detecção automática de colunas</span>
+                  <span>•</span>
+                  <span>✓ Sanitização de CPF e valores</span>
+                  <span>•</span>
+                  <span>✓ Lotes de 500 registros</span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* ETAPA 2: MAPEAMENTO DE COLUNAS & PRÉ-VISUALIZAÇÃO         */}
+      {/* ========================================================= */}
+      {currentStep === 2 && (
+        <div className="space-y-6">
+          {/* Card Resumo do Arquivo */}
+          <Card className="border-slate-200 bg-white shadow-sm">
+            <CardContent className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="rounded-lg bg-teal-100 p-2.5 text-[#0F3A4D]">
+                  <FileSpreadsheet className="h-6 w-6" />
+                </div>
+                <div>
+                  <div className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                    <span>{fileName}</span>
+                    <Badge variant="secondary" className="text-[10px]">
+                      {(fileSize / 1024).toFixed(1)} KB
+                    </Badge>
+                  </div>
+                  <div className="text-xs text-slate-500 mt-0.5">
+                    <strong>{csvRows.length.toLocaleString('pt-BR')}</strong> linhas de dados
+                    identificadas • <strong>{csvHeaders.length}</strong> colunas no arquivo •
+                    Separador: <code>{csvDelimiter === '\t' ? 'TAB' : csvDelimiter}</code>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetAutoMapping}
+                  className="text-xs text-slate-700"
+                >
+                  <Sparkles className="mr-1.5 h-3.5 w-3.5 text-teal-600" />
+                  Reaplicar Mapeamento Automático
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setCurrentStep(1)}
+                  className="text-xs text-slate-600"
+                >
+                  <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
+                  Trocar Arquivo
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Grid de Associação de Colunas */}
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="pb-3">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <Layers className="h-4 w-4 text-[#0F3A4D]" />
+                    2. Mapeamento de Colunas ({activeCollection.title})
+                  </CardTitle>
+                  <CardDescription className="text-xs text-slate-500">
+                    Associe cada campo do sistema à coluna correspondente no seu arquivo CSV. Campos
+                    obrigatórios possuem asterisco (*).
+                  </CardDescription>
+                </div>
+                <div className="text-xs text-slate-600">
+                  Mapeados:{' '}
+                  <strong>
+                    {Object.values(mappings).filter(Boolean).length} de{' '}
+                    {activeCollection.fields.length}
+                  </strong>
+                </div>
+              </div>
+            </CardHeader>
+
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {activeCollection.fields.map((field) => {
+                  const mappedCol = mappings[field.key] || ''
+                  const isMapped = Boolean(mappedCol)
+                  return (
+                    <div
+                      key={field.key}
+                      className={`p-3 rounded-lg border text-xs space-y-1.5 transition-all ${
+                        field.required && !isMapped
+                          ? 'border-red-300 bg-red-50/40'
+                          : isMapped
+                            ? 'border-teal-200 bg-teal-50/30'
+                            : 'border-slate-200 bg-slate-50/40'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-bold text-slate-800 truncate">
+                          {field.label}
+                          {field.required && <span className="text-red-500 ml-0.5">*</span>}
+                        </span>
+                        <code className="text-[10px] text-slate-400">{field.key}</code>
+                      </div>
+
+                      <Select
+                        value={mappedCol || '__none__'}
+                        onValueChange={(val) => handleMappingSelect(field.key, val)}
+                      >
+                        <SelectTrigger className="h-8 text-xs bg-white">
+                          <SelectValue placeholder="Selecione coluna CSV..." />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-60">
+                          <SelectItem value="__none__" className="text-xs text-slate-400 italic">
+                            (Não importar este campo)
+                          </SelectItem>
+                          {csvHeaders.map((header) => (
+                            <SelectItem key={header} value={header} className="text-xs">
+                              {header}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+
+                      {isMapped && csvRows[0] && (
+                        <div className="text-[11px] text-slate-500 truncate pt-0.5">
+                          Exemplo (1ª linha):{' '}
+                          <span className="font-mono text-slate-700 font-medium">
+                            {csvRows[0][mappedCol] || '(vazio)'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+
+              {/* Botões de Ação */}
+              <div className="pt-4 flex items-center justify-between border-t border-slate-200">
+                <Button variant="outline" onClick={() => setCurrentStep(1)} className="text-xs">
+                  <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
+                  Voltar
+                </Button>
+
+                <Button
+                  onClick={handleGoToValidation}
+                  className="bg-[#0F3A4D] hover:bg-[#0c2f3e] text-white text-xs font-semibold shadow-sm"
+                >
+                  Avançar para Validação Prévia
+                  <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* ETAPA 3: VALIDAÇÃO PRÉVIA & CONFERÊNCIA ANTES DE IMPORTAR  */}
+      {/* ========================================================= */}
+      {currentStep === 3 && validation && (
+        <div className="space-y-6">
+          {/* Card Resumo da Validação */}
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+            <Card className="border-slate-200">
+              <CardContent className="p-4 flex items-center gap-3">
+                <div className="rounded-lg bg-slate-100 p-2.5 text-slate-700">
+                  <FileCheck className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="text-xs font-medium text-slate-500 uppercase">
+                    Total de Linhas
+                  </div>
+                  <div className="text-xl font-bold text-slate-900">
+                    {validation.totalRows.toLocaleString('pt-BR')}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="border-teal-200 bg-teal-50/40">
+              <CardContent className="p-4 flex items-center gap-3">
+                <div className="rounded-lg bg-teal-100 p-2.5 text-teal-700">
+                  <CheckCircle2 className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="text-xs font-medium text-teal-700 uppercase">Linhas Válidas</div>
+                  <div className="text-xl font-bold text-teal-900">
+                    {validation.validRowsCount.toLocaleString('pt-BR')}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="border-red-200 bg-red-50/40">
+              <CardContent className="p-4 flex items-center gap-3">
+                <div className="rounded-lg bg-red-100 p-2.5 text-red-700">
+                  <XCircle className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="text-xs font-medium text-red-700 uppercase">Linhas com Erro</div>
+                  <div className="text-xl font-bold text-red-900">
+                    {validation.errorRowsCount.toLocaleString('pt-BR')}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="border-amber-200 bg-amber-50/40">
+              <CardContent className="p-4 flex items-center gap-3">
+                <div className="rounded-lg bg-amber-100 p-2.5 text-amber-700">
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="text-xs font-medium text-amber-700 uppercase">
+                    Alertas / Avisos
+                  </div>
+                  <div className="text-xl font-bold text-amber-900">
+                    {validation.warningRowsCount.toLocaleString('pt-BR')}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Aviso se houver zeramento engatilhado */}
+          {shouldTruncate && isTruncateConfirmed && (
+            <div className="p-4 rounded-xl border border-amber-300 bg-amber-50/70 text-amber-950 flex items-start gap-3 text-xs">
+              <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <div className="font-bold flex items-center gap-2">
+                  <span>ATENÇÃO: Ação de Zeramento Ativada</span>
+                  <Badge className="bg-amber-600 text-white text-[10px]">Confirmação OK</Badge>
+                </div>
+                <p>
+                  Ao clicar em <strong>&quot;Iniciar Importação&quot;</strong>, todos os{' '}
+                  <strong>
+                    {(collectionCounts[activeCollection.id] ?? 0).toLocaleString('pt-BR')} registros
+                  </strong>{' '}
+                  da coleção <strong>{activeCollection.title}</strong> serão apagados do banco antes
+                  da inclusão das novas linhas.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Opção de Ignorar Linhas com Erro */}
+          <Card className="border-slate-200">
+            <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
+              <div className="space-y-0.5">
+                <Label
+                  htmlFor="switch-ignore-errors"
+                  className="font-bold text-slate-900 cursor-pointer"
+                >
+                  Ignorar linhas com erro e importar as válidas
+                </Label>
+                <p className="text-slate-500">
+                  Se ativado, as linhas com problemas de validação (ex.: CPF inválido) serão puladas
+                  e salvas em um relatório CSV para correção posterior, sem abortar toda a operação.
+                </p>
+              </div>
+              <Switch
+                id="switch-ignore-errors"
+                checked={ignoreValidationErrors}
+                onCheckedChange={setIgnoreValidationErrors}
+              />
+            </CardContent>
+          </Card>
+
+          {/* Lista Detalhada de Erros de Validação (se houver) */}
+          {validation.errors.length > 0 && (
+            <Card className="border-slate-200 shadow-sm">
+              <CardHeader className="pb-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                      <AlertTriangle className="h-4 w-4 text-amber-600" />
+                      Inconsistências Detectadas ({validation.errors.length})
+                    </CardTitle>
+                    <CardDescription className="text-xs text-slate-500">
+                      Revise os detalhes abaixo antes de autorizar a importação.
+                    </CardDescription>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant={previewErrorFilter === 'all' ? 'default' : 'outline'}
+                      onClick={() => setPreviewErrorFilter('all')}
+                      className="h-7 text-[11px]"
+                    >
+                      Todos ({validation.errors.length})
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant={previewErrorFilter === 'errors' ? 'default' : 'outline'}
+                      onClick={() => setPreviewErrorFilter('errors')}
+                      className="h-7 text-[11px]"
+                    >
+                      Somente Erros ({validation.errorRowsCount})
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant={previewErrorFilter === 'warnings' ? 'default' : 'outline'}
+                      onClick={() => setPreviewErrorFilter('warnings')}
+                      className="h-7 text-[11px]"
+                    >
+                      Avisos ({validation.warningRowsCount})
+                    </Button>
+                  </div>
+                </div>
+              </CardHeader>
+
+              <CardContent className="p-0">
+                <div className="max-h-72 overflow-y-auto border-t border-slate-200">
+                  <table className="w-full text-left text-xs">
+                    <thead className="sticky top-0 bg-slate-50 text-slate-600 border-b border-slate-200">
+                      <tr>
+                        <th className="py-2 px-3 font-semibold w-16">Linha</th>
+                        <th className="py-2 px-3 font-semibold w-24">Gravidade</th>
+                        <th className="py-2 px-3 font-semibold w-36">Campo</th>
+                        <th className="py-2 px-3 font-semibold">Mensagem</th>
+                        <th className="py-2 px-3 font-semibold">Valor Encontrado</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredValidationErrors.slice(0, 100).map((err, idx) => (
+                        <tr key={idx} className="hover:bg-slate-50/80">
+                          <td className="py-2 px-3 font-mono font-medium text-slate-700">
+                            #{err.lineIndex}
+                          </td>
+                          <td className="py-2 px-3">
+                            <Badge
+                              variant="outline"
+                              className={`text-[10px] font-semibold ${
+                                err.severity === 'error'
+                                  ? 'border-red-300 bg-red-50 text-red-700'
+                                  : 'border-amber-300 bg-amber-50 text-amber-800'
+                              }`}
+                            >
+                              {err.severity === 'error' ? 'Erro' : 'Aviso'}
+                            </Badge>
+                          </td>
+                          <td className="py-2 px-3 font-medium text-slate-800 truncate max-w-[140px]">
+                            {err.fieldLabel}
+                          </td>
+                          <td className="py-2 px-3 text-slate-700">{err.message}</td>
+                          <td className="py-2 px-3 font-mono text-slate-500 truncate max-w-[160px]">
+                            {err.value || '(em branco)'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {filteredValidationErrors.length > 100 && (
+                    <div className="p-2 text-center text-xs text-slate-500 bg-slate-50 border-t border-slate-200">
+                      Exibindo os primeiros 100 de {filteredValidationErrors.length} registros com
+                      inconsistência.
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Botões de Ação */}
+          <div className="flex items-center justify-between border-t border-slate-200 pt-4">
+            <Button variant="outline" onClick={() => setCurrentStep(2)} className="text-xs">
+              <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
+              Ajustar Mapeamento
+            </Button>
+
+            <Button
+              onClick={handleStartImport}
+              disabled={validation.errorRowsCount > 0 && !ignoreValidationErrors}
+              className="bg-[#0F3A4D] hover:bg-[#0c2f3e] text-white text-xs font-semibold shadow-sm"
+            >
+              <FileCheck className="mr-1.5 h-4 w-4" />
+              {shouldTruncate && isTruncateConfirmed
+                ? 'Confirmar Zeramento & Importar Agora'
+                : 'Iniciar Importação Agora'}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* ETAPA 4: EXECUÇÃO EM LOTES & RELATÓRIO FINAL              */}
+      {/* ========================================================= */}
+      {currentStep === 4 && (
+        <div className="space-y-6">
+          {/* Card de Progresso em Tempo Real */}
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  {isExecuting ? (
+                    <>
+                      <RefreshCw className="h-4 w-4 animate-spin text-teal-600" />
+                      Importação em Andamento ({activeCollection.title})
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="h-4 w-4 text-[#2E9E6B]" />
+                      Importação Finalizada ({activeCollection.title})
+                    </>
+                  )}
+                </CardTitle>
+
+                {isExecuting && (
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    onClick={handleCancelImport}
+                    className="text-xs"
+                  >
+                    <Ban className="mr-1.5 h-3.5 w-3.5" />
+                    Interromper Operação
+                  </Button>
+                )}
+              </div>
+              <CardDescription className="text-xs text-slate-500">
+                {isExecuting
+                  ? `Processando lote ${progressState.currentBatch} de ${progressState.totalBatches || 1} (lotes de ~500)...`
+                  : 'O processamento foi concluído. Confira os totais e o relatório de falhas abaixo.'}
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="space-y-6">
+              {/* Barra de Progresso */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs text-slate-600">
+                  <span>Progresso Geral: {progressState.percent}%</span>
+                  <span>
+                    {progressState.processed.toLocaleString('pt-BR')} de{' '}
+                    {progressState.total.toLocaleString('pt-BR')} linhas
+                  </span>
+                </div>
+                <Progress value={progressState.percent} className="h-2.5 bg-slate-100" />
+              </div>
+
+              {/* Indicadores dos Contadores */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3 rounded-lg bg-teal-50 border border-teal-200">
+                  <div className="text-[11px] font-semibold text-teal-700 uppercase">
+                    Importados com Sucesso
+                  </div>
+                  <div className="text-xl font-bold text-teal-900 mt-1">
+                    {progressState.inserted.toLocaleString('pt-BR')}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200">
+                  <div className="text-[11px] font-semibold text-red-700 uppercase">
+                    Linhas com Erro
+                  </div>
+                  <div className="text-xl font-bold text-red-900 mt-1">
+                    {progressState.failed.toLocaleString('pt-BR')}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                  <div className="text-[11px] font-semibold text-slate-600 uppercase">
+                    Linhas Ignoradas
+                  </div>
+                  <div className="text-xl font-bold text-slate-800 mt-1">
+                    {progressState.ignored.toLocaleString('pt-BR')}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200">
+                  <div className="text-[11px] font-semibold text-amber-700 uppercase">
+                    Registros Zerados
+                  </div>
+                  <div className="text-xl font-bold text-amber-900 mt-1">
+                    {truncateExecutionLog.executed
+                      ? truncateExecutionLog.deletedCount.toLocaleString('pt-BR')
+                      : '0'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Ações pós-conclusão */}
+              {!isExecuting && importResult && (
+                <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    {importResult.failures.length > 0 && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          downloadImportFailuresCsv(
+                            importResult.failures,
+                            activeCollection.collectionName,
+                          )
+                        }
+                        className="text-xs border-red-300 text-red-800 hover:bg-red-50"
+                      >
+                        <Download className="mr-1.5 h-3.5 w-3.5" />
+                        Baixar Relatório de Falhas CSV ({importResult.failures.length})
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleSelectCollection(selectedColId)}
+                      className="text-xs"
+                    >
+                      Nova Importação
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Tabela de Falhas na Execução (se houver) */}
+          {!isExecuting && importResult && importResult.failures.length > 0 && (
+            <Card className="border-red-200 shadow-sm">
+              <CardHeader className="pb-3 bg-red-50/40 rounded-t-xl">
+                <CardTitle className="text-sm font-bold text-red-900 flex items-center gap-2">
+                  <XCircle className="h-4 w-4 text-red-600" />
+                  Detalhes das Linhas Não Importadas ({importResult.failures.length})
+                </CardTitle>
+                <CardDescription className="text-xs text-red-700">
+                  As seguintes linhas falharam durante a inserção e foram ignoradas conforme a sua
+                  configuração.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="p-0">
+                <div className="max-h-72 overflow-y-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="sticky top-0 bg-slate-50 text-slate-600 border-b border-slate-200">
+                      <tr>
+                        <th className="py-2 px-3 font-semibold w-16">Linha</th>
+                        <th className="py-2 px-3 font-semibold w-48">Identificador</th>
+                        <th className="py-2 px-3 font-semibold">Motivo do Erro</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {importResult.failures.slice(0, 100).map((f, idx) => (
+                        <tr key={idx} className="hover:bg-slate-50/80">
+                          <td className="py-2 px-3 font-mono font-medium text-slate-700">
+                            #{f.lineIndex}
+                          </td>
+                          <td className="py-2 px-3 font-semibold text-slate-900 truncate max-w-[200px]">
+                            {f.nameOrKey}
+                          </td>
+                          <td className="py-2 px-3 text-red-700 font-medium">{f.reason}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {importResult.failures.length > 100 && (
+                    <div className="p-2 text-center text-xs text-slate-500 bg-slate-50 border-t border-slate-200">
+                      Exibindo as primeiras 100 de {importResult.failures.length} falhas. Baixe a
+                      planilha completa acima.
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* MODAL DE CONFIRMAÇÃO FORTE PARA ZERAR COLEÇÃO             */}
+      {/* ========================================================= */}
+      <AlertDialog open={truncateModalOpen} onOpenChange={setTruncateModalOpen}>
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogHeader>
+            <div className="mx-auto rounded-full bg-red-100 p-3 text-red-600 w-fit mb-2">
+              <AlertTriangle className="h-6 w-6" />
+            </div>
+            <AlertDialogTitle className="text-center text-lg font-bold text-slate-900">
+              Confirmar Limpeza Total da Base
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-center text-xs text-slate-600 space-y-2">
+              <p>
+                Você solicitou <strong>zerar todos os registros</strong> da coleção{' '}
+                <strong className="text-red-700 font-bold">{activeCollection.title}</strong> antes
+                de importar.
+              </p>
+              <p className="bg-red-50 text-red-900 p-2.5 rounded-lg border border-red-200 text-left font-medium">
+                Esta ação é irreversível. Todos os dados atuais desta coleção serão permanentemente
+                excluídos. Recomenda-se realizar uma exportação prévia na tela de Exportação de
+                Dados antes de prosseguir.
+              </p>
+              <p className="pt-1">
+                Para autorizar, digite a palavra{' '}
+                <strong className="text-red-600 font-mono">ZERAR</strong> abaixo:
+              </p>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <div className="py-2">
+            <Input
+              value={truncateConfirmInput}
+              onChange={(e) => setTruncateConfirmInput(e.target.value)}
+              placeholder="Digite ZERAR"
+              className="text-center font-mono font-bold tracking-widest uppercase border-red-300 focus-visible:ring-red-500"
+            />
+          </div>
+
+          <AlertDialogFooter className="sm:justify-between gap-2">
+            <AlertDialogCancel
+              onClick={() => {
+                setShouldTruncate(false)
+                setIsTruncateConfirmed(false)
+                setTruncateConfirmInput('')
+              }}
+              className="text-xs"
+            >
+              Cancelar e Manter Dados
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmTruncateModal}
+              disabled={truncateConfirmInput.trim() !== 'ZERAR'}
+              className="bg-red-600 hover:bg-red-700 text-white text-xs font-bold"
+            >
+              Confirmar e Ativar Zeramento
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  )
+}
+
+export default DataImportPage

@@ -24,6 +24,7 @@ import ExclusionReasonsPage from '@/pages/ExclusionReasonsPage'
 import ProfilesPage from '@/pages/ProfilesPage'
 import AdhesionsPage from '@/pages/AdhesionsPage'
 import DataExportPage from '@/pages/DataExportPage'
+import DataImportPage from '@/pages/DataImportPage'
 import PublicAdhesionPage from '@/pages/PublicAdhesionPage'
 import PublicCheckoutPage from '@/pages/PublicCheckoutPage'
 import NotFound from '@/pages/NotFound'
@@ -152,6 +153,22 @@ const App = () => (
               element={
                 <ProtectedRoute allowedPerfis={['admin']}>
                   <DataExportPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/retaguarda/importacao"
+              element={
+                <ProtectedRoute allowedPerfis={['admin']}>
+                  <DataImportPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/importacao"
+              element={
+                <ProtectedRoute allowedPerfis={['admin']}>
+                  <DataImportPage />
                 </ProtectedRoute>
               }
             />

@@ -24,6 +24,7 @@ import {
   ShieldAlert,
   UserX,
   DatabaseBackup,
+  UploadCloud,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { cn } from '@/lib/utils'
@@ -200,6 +201,12 @@ export default function Layout() {
           icon: DatabaseBackup,
           roles: ['admin'],
         },
+        {
+          to: '/retaguarda/importacao',
+          label: 'Importação de Dados',
+          icon: UploadCloud,
+          roles: ['admin'],
+        },
       ],
     },
   ]
@@ -246,6 +253,8 @@ export default function Layout() {
     if (path.startsWith('/motivos-exclusao')) return 'Motivos de Exclusão'
     if (path.startsWith('/perfis')) return 'Perfis de Usuário'
     if (path.startsWith('/exportacao')) return 'Exportação de Dados & Backup'
+    if (path.startsWith('/retaguarda/importacao') || path.startsWith('/importacao'))
+      return 'Importação de Dados & Carga de Bases'
     return 'Gestão de Associação'
   }
 
@@ -550,7 +559,7 @@ export default function Layout() {
         {/* Footer */}
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.56</span>
+            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.57</span>
             <div className="flex items-center gap-4">
               <span className="text-[#2E9E6B] font-medium">● Base conectada</span>
               <a href="#" className="hover:text-slate-700 hover:underline">
