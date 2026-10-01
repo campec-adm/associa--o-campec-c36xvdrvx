@@ -23,6 +23,7 @@ import UsersPage from '@/pages/UsersPage'
 import ExclusionReasonsPage from '@/pages/ExclusionReasonsPage'
 import ProfilesPage from '@/pages/ProfilesPage'
 import AdhesionsPage from '@/pages/AdhesionsPage'
+import DataExportPage from '@/pages/DataExportPage'
 import PublicAdhesionPage from '@/pages/PublicAdhesionPage'
 import PublicCheckoutPage from '@/pages/PublicCheckoutPage'
 import NotFound from '@/pages/NotFound'
@@ -121,7 +122,7 @@ const App = () => (
             {/* 5. Serviços & Agenda Semanal */}
             <Route path="/servicos" element={<ServicesPage />} />
 
-            {/* 6. Retaguarda (Somente Admin): Usuários e Motivos de Exclusão */}
+            {/* 6. Retaguarda (Somente Admin): Usuários, Motivos de Exclusão, Perfis e Exportação de Dados */}
             <Route
               path="/usuarios"
               element={
@@ -143,6 +144,14 @@ const App = () => (
               element={
                 <ProtectedRoute allowedPerfis={['admin']}>
                   <ProfilesPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/exportacao"
+              element={
+                <ProtectedRoute allowedPerfis={['admin']}>
+                  <DataExportPage />
                 </ProtectedRoute>
               }
             />

@@ -23,6 +23,7 @@ import {
   ChevronDown,
   ShieldAlert,
   UserX,
+  DatabaseBackup,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { cn } from '@/lib/utils'
@@ -193,6 +194,12 @@ export default function Layout() {
           icon: ShieldCheck,
           roles: ['admin'],
         },
+        {
+          to: '/exportacao',
+          label: 'Exportação de Dados',
+          icon: DatabaseBackup,
+          roles: ['admin'],
+        },
       ],
     },
   ]
@@ -238,6 +245,7 @@ export default function Layout() {
     if (path.startsWith('/usuarios')) return 'Administração de Usuários'
     if (path.startsWith('/motivos-exclusao')) return 'Motivos de Exclusão'
     if (path.startsWith('/perfis')) return 'Perfis de Usuário'
+    if (path.startsWith('/exportacao')) return 'Exportação de Dados & Backup'
     return 'Gestão de Associação'
   }
 
@@ -542,7 +550,7 @@ export default function Layout() {
         {/* Footer */}
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 1.0.0</span>
+            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.56</span>
             <div className="flex items-center gap-4">
               <span className="text-[#2E9E6B] font-medium">● Base conectada</span>
               <a href="#" className="hover:text-slate-700 hover:underline">
