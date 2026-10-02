@@ -21,6 +21,7 @@ export async function createUser(data: {
   member_id?: string
   member_cpf?: string
   member_nome?: string
+  service_id?: string
 }) {
   return await pb.collection('users').create<User>({
     ...data,

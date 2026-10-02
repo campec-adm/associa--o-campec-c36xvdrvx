@@ -101,6 +101,7 @@ export default function UsersPage() {
     member_id?: string
     member_cpf?: string
     member_nome?: string
+    service_id?: string
   }>({
     email: '',
     nome_completo: '',
@@ -110,6 +111,7 @@ export default function UsersPage() {
     member_id: '',
     member_cpf: '',
     member_nome: '',
+    service_id: '',
   })
   const [savingUser, setSavingUser] = useState(false)
 
@@ -266,6 +268,7 @@ export default function UsersPage() {
       member_id: '',
       member_cpf: '',
       member_nome: '',
+      service_id: '',
     })
     setMemberSearchQuery('')
     setMemberSearchResults([])
@@ -284,6 +287,7 @@ export default function UsersPage() {
       member_id: u.member_id || '',
       member_cpf: u.member_cpf || '',
       member_nome: u.member_nome || '',
+      service_id: u.service_id || '',
     })
     setMemberSearchQuery('')
     setMemberSearchResults([])
@@ -390,6 +394,7 @@ export default function UsersPage() {
           member_id: formData.member_id || '',
           member_cpf: formData.member_cpf ? normalizeCpf(formData.member_cpf) : '',
           member_nome: formData.member_nome || '',
+          service_id: formData.service_id || '',
         })
         toast({ title: 'Sucesso', description: 'Usuário atualizado com sucesso!' })
       } else {
@@ -398,6 +403,7 @@ export default function UsersPage() {
           nome_completo: cleanNome,
           perfil: formData.perfil,
           usuario_sistema: formData.usuario_sistema,
+          service_id: formData.service_id || '',
           password: formData.password || 'Skip@Pass',
           passwordConfirm: formData.password || 'Skip@Pass',
           member_id: formData.member_id || '',

@@ -19,6 +19,7 @@ import DocumentsPage from '@/pages/DocumentsPage'
 import PaymentsPage from '@/pages/PaymentsPage'
 import BenefitsPage from '@/pages/BenefitsPage'
 import ServicesPage from '@/pages/ServicesPage'
+import AgendaPage from '@/pages/AgendaPage'
 import UsersPage from '@/pages/UsersPage'
 import ExclusionReasonsPage from '@/pages/ExclusionReasonsPage'
 import ProfilesPage from '@/pages/ProfilesPage'
@@ -120,7 +121,8 @@ const App = () => (
               }
             />
 
-            {/* 5. Serviços & Agenda Semanal */}
+            {/* 5. Agenda de Serviços & Atendimentos */}
+            <Route path="/agenda" element={<AgendaPage />} />
             <Route path="/servicos" element={<ServicesPage />} />
 
             {/* 6. Retaguarda (Somente Admin): Usuários, Motivos de Exclusão, Perfis e Exportação de Dados */}

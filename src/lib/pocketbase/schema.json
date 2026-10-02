@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-01T20:43:38.734Z",
+  "generatedAt": "2026-10-02T15:09:51.650Z",
   "collections": [
     {
       "name": "users",
@@ -43,7 +43,7 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["admin", "analista", "atendente"]
+          "selectValues": ["admin", "analista", "atendente", "profissional"]
         },
         {
           "name": "usuario_sistema",
@@ -71,6 +71,12 @@
         },
         {
           "name": "member_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "service_id",
           "type": "text",
           "required": false,
           "system": false
@@ -435,6 +441,18 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "email",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "user_id",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -714,7 +732,7 @@
         {
           "name": "member",
           "type": "relation",
-          "required": true,
+          "required": false,
           "system": false,
           "collectionRef": "members"
         },
@@ -729,7 +747,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["agendado", "realizado", "cancelado"]
+          "selectValues": ["agendado", "realizado", "cancelado", "bloqueado"]
         },
         {
           "name": "observacao",
@@ -750,13 +768,76 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "tipo_cliente",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["associado", "nao_socio", "bloqueio"]
+        },
+        {
+          "name": "nome_cliente",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cpf_cliente",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "telefone_cliente",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "email_cliente",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "bloqueado",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "motivo_bloqueio",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "bloqueado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "email_enviado",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "email_log",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
         "CREATE INDEX idx_appointments_service ON appointments (service)",
         "CREATE INDEX idx_appointments_member ON appointments (member)",
         "CREATE INDEX idx_appointments_data_hora ON appointments (data_hora)",
-        "CREATE INDEX idx_appointments_status ON appointments (status)"
+        "CREATE INDEX idx_appointments_status ON appointments (status)",
+        "CREATE INDEX `idx_appointments_cpf_cliente` ON `appointments` (cpf_cliente)",
+        "CREATE INDEX `idx_appointments_bloqueado` ON `appointments` (bloqueado)"
       ]
     },
     {
@@ -1783,6 +1864,117 @@
         "CREATE INDEX idx_excluidos_nome ON excluidos (nome)",
         "CREATE INDEX idx_excluidos_motivo ON excluidos (motivo)",
         "CREATE INDEX idx_excluidos_data_exclusao ON excluidos (data_exclusao)"
+      ]
+    },
+    {
+      "name": "non_members",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "cpf",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "telefone",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "email",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_non_members_cpf ON non_members (cpf)",
+        "CREATE INDEX idx_non_members_nome ON non_members (nome)"
+      ]
+    },
+    {
+      "name": "professional_schedules",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "service",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "services"
+        },
+        {
+          "name": "dia_semana",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "horarios",
+          "type": "json",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "ativo",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_prof_sched_service ON professional_schedules (service)",
+        "CREATE INDEX idx_prof_sched_dia ON professional_schedules (service, dia_semana)"
       ]
     }
   ]

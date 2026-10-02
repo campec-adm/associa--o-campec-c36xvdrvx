@@ -272,13 +272,12 @@ export default function ServicesPage() {
             Gerenciar Profissionais
           </Button>
 
-          <Button
-            onClick={() => handleOpenAppointmentModal()}
-            className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-2 h-10 shadow-sm"
-          >
-            <Plus className="h-4 w-4" />
-            Novo Agendamento
-          </Button>
+          <a href="/agenda">
+            <Button className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-2 h-10 shadow-sm">
+              <CalendarDays className="h-4 w-4 text-[#2E9E6B]" />
+              Abrir Agenda Completa
+            </Button>
+          </a>
         </div>
       </div>
 

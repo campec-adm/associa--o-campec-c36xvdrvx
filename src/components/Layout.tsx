@@ -139,9 +139,16 @@ export default function Layout() {
     },
     {
       type: 'single',
-      to: '/servicos',
-      label: 'Serviços',
+      to: '/agenda',
+      label: 'Agenda de Serviços',
       icon: CalendarDays,
+      roles: ['admin', 'analista', 'atendente', 'profissional'],
+    },
+    {
+      type: 'single',
+      to: '/servicos',
+      label: 'Serviços & Convênios',
+      icon: Briefcase,
       roles: ['admin', 'analista', 'atendente'],
     },
     {
@@ -248,7 +255,8 @@ export default function Layout() {
     if (path.startsWith('/documentos')) return 'Arquivo de Documentos Digitalizados'
     if (path.startsWith('/mensalidades')) return 'Controle de Mensalidades'
     if (path.startsWith('/beneficios')) return 'Benefícios da Associação'
-    if (path.startsWith('/servicos')) return 'Agenda de Serviços & Profissionais'
+    if (path.startsWith('/agenda')) return 'Agenda Semanal de Atendimentos'
+    if (path.startsWith('/servicos')) return 'Serviços & Convênios Cadastrados'
     if (path.startsWith('/usuarios')) return 'Administração de Usuários'
     if (path.startsWith('/motivos-exclusao')) return 'Motivos de Exclusão'
     if (path.startsWith('/perfis')) return 'Perfis de Usuário'
@@ -278,6 +286,7 @@ export default function Layout() {
       admin: 'Administrador',
       analista: 'Analista',
       atendente: 'Atendente',
+      profissional: 'Profissional',
     }[perfil] || 'Usuário'
 
   const sidebarContent = (

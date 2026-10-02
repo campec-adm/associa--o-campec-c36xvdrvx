@@ -1,9 +1,9 @@
 export type VinculoType = 'associado' | 'funcionario' | 'diretoria'
-export type PerfilType = 'atendente' | 'analista' | 'admin' | (string & {})
+export type PerfilType = 'atendente' | 'analista' | 'admin' | 'profissional' | (string & {})
 export type PaymentStatus = 'pago' | 'pendente' | 'atrasado'
 export type PaymentMethod = 'holerite' | 'boleto' | 'debito' | 'cartao'
 export type ServiceType = 'advogado' | 'pilates' | 'massagista' | 'outros'
-export type AppointmentStatus = 'agendado' | 'realizado' | 'cancelado'
+export type AppointmentStatus = 'agendado' | 'realizado' | 'cancelado' | 'bloqueado'
 export type BenefitStatus = 'ativo' | 'inativo'
 
 export interface ExclusionReason {
@@ -35,6 +35,7 @@ export interface User {
   member_id?: string
   member_cpf?: string
   member_nome?: string
+  service_id?: string
   created: string
   updated: string
 }
@@ -177,17 +178,52 @@ export interface ServiceItem {
   descricao?: string
   dias_semana?: string
   horario?: string
+  email?: string
+  user_id?: string
   created: string
   updated: string
+}
+
+export interface NonMember {
+  id: string
+  cpf: string
+  nome: string
+  telefone?: string
+  email?: string
+  created: string
+  updated: string
+}
+
+export interface ProfessionalSchedule {
+  id: string
+  service: string
+  dia_semana: number // 0=Dom, 1=Seg, 2=Ter, 3=Qua, 4=Qui, 5=Sex, 6=Sáb
+  horarios: string[] // ex: ["09:00", "10:00", "11:00"]
+  ativo?: boolean
+  created: string
+  updated: string
+  expand?: {
+    service?: ServiceItem
+  }
 }
 
 export interface Appointment {
   id: string
   service: string
-  member: string
+  member?: string
   data_hora: string
   status: AppointmentStatus
   observacao?: string
+  tipo_cliente?: 'associado' | 'nao_socio' | 'bloqueio'
+  nome_cliente?: string
+  cpf_cliente?: string
+  telefone_cliente?: string
+  email_cliente?: string
+  bloqueado?: boolean
+  motivo_bloqueio?: string
+  bloqueado_por?: string
+  email_enviado?: boolean
+  email_log?: string
   created: string
   updated: string
   expand?: {

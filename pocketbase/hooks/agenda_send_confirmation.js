@@ -1,0 +1,221 @@
+routerAdd(
+  'POST',
+  '/backend/v1/agenda/send-confirmation',
+  (e) => {
+    const authRecord = e.auth
+    if (!authRecord) {
+      return e.json(401, { success: false, error: 'Acesso não autorizado.' })
+    }
+
+    const reqInfo = e.requestInfo()
+    const body = (reqInfo && reqInfo.body) || {}
+    const appointmentId = String(body.appointmentId || '').trim()
+
+    if (!appointmentId) {
+      return e.json(400, { success: false, error: 'appointmentId é obrigatório.' })
+    }
+
+    let appointment
+    try {
+      appointment = $app.findCollectionByNameOrId('appointments')
+      appointment = $app.findFirstRecordByData('appointments', 'id', appointmentId)
+    } catch (err) {
+      return e.json(404, { success: false, error: 'Agendamento não encontrado.' })
+    }
+
+    // Carregar serviço / profissional
+    let serviceRecord = null
+    const serviceId = appointment.getString('service')
+    if (serviceId) {
+      try {
+        serviceRecord = $app.findFirstRecordByData('services', 'id', serviceId)
+      } catch (_) {}
+    }
+
+    // Carregar membro se associado
+    let memberRecord = null
+    const memberId = appointment.getString('member')
+    if (memberId) {
+      try {
+        memberRecord = $app.findFirstRecordByData('members', 'id', memberId)
+      } catch (_) {}
+    }
+
+    const nomeAgendado =
+      appointment.getString('nome_cliente') ||
+      (memberRecord ? memberRecord.getString('nome') : '') ||
+      'Interessado'
+    const emailAgendado =
+      appointment.getString('email_cliente') ||
+      (memberRecord ? memberRecord.getString('email') : '') ||
+      ''
+    const profissionalNome = serviceRecord ? serviceRecord.getString('prestador') : 'Profissional'
+    const servicoTipo = serviceRecord ? serviceRecord.getString('tipo') : 'Atendimento'
+    const emailProfissional = serviceRecord ? serviceRecord.getString('email') : ''
+
+    const dataHoraIso = appointment.getString('data_hora') // ex: 2026-10-05 09:00:00.000Z ou 2026-10-05T09:00:00.000Z
+    const d = new Date(dataHoraIso)
+
+    // Formatar data e hora legível (Brasília UTC-3)
+    const pad = (n) => (n < 10 ? '0' + n : String(n))
+    const ano = d.getUTCFullYear()
+    const mes = pad(d.getUTCMonth() + 1)
+    const dia = pad(d.getUTCDate())
+    const hora = pad(d.getUTCHours())
+    const min = pad(d.getUTCMinutes())
+    const dataFormatada = dia + '/' + mes + '/' + ano
+    const horaFormatada = hora + ':' + min
+
+    // Calcular data final (1 hora de duração por padrão)
+    const dEnd = new Date(d.getTime() + 60 * 60 * 1000)
+    const anoEnd = dEnd.getUTCFullYear()
+    const mesEnd = pad(dEnd.getUTCMonth() + 1)
+    const diaEnd = pad(dEnd.getUTCDate())
+    const horaEnd = pad(dEnd.getUTCHours())
+    const minEnd = pad(dEnd.getUTCMinutes())
+
+    // Formato UTC iCalendar: YYYYMMDDTHHmmssZ
+    const dtStartUtc = String(ano) + mes + dia + 'T' + hora + min + '00Z'
+    const dtEndUtc = String(anoEnd) + mesEnd + diaEnd + 'T' + horaEnd + minEnd + '00Z'
+    const dtStamp =
+      String(new Date().getUTCFullYear()) +
+      pad(new Date().getUTCMonth() + 1) +
+      pad(new Date().getUTCDate()) +
+      'T' +
+      pad(new Date().getUTCHours()) +
+      pad(new Date().getUTCMinutes()) +
+      '00Z'
+
+    const uid = 'agenda-' + appointment.id + '@saccampec.org.br'
+    const summary = 'Atendimento ' + servicoTipo.toUpperCase() + ' - ' + profissionalNome
+    const description =
+      'Agendamento confirmado na Associação CAMPEC.\\nProfissional: ' +
+      profissionalNome +
+      '\\nPaciente/Interessado: ' +
+      nomeAgendado +
+      '\\nHorário: ' +
+      dataFormatada +
+      ' às ' +
+      horaFormatada +
+      'h.'
+    const location = 'Sede da CAMPEC - Associação Beneficente'
+
+    // Conteúdo .ics padrão RFC 5545
+    const icsContent = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//CAMPEC//Agenda de Servicos//PT-BR',
+      'CALSCALE:GREGORIAN',
+      'METHOD:REQUEST',
+      'BEGIN:VEVENT',
+      'UID:' + uid,
+      'DTSTAMP:' + dtStamp,
+      'DTSTART:' + dtStartUtc,
+      'DTEND:' + dtEndUtc,
+      'SUMMARY:' + summary,
+      'DESCRIPTION:' + description,
+      'LOCATION:' + location,
+      'STATUS:CONFIRMED',
+      'ORGANIZER;CN=SACCAMPEC:mailto:saccampec@gmail.com',
+      'SEQUENCE:0',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n')
+
+    if (!emailAgendado) {
+      return e.json(200, {
+        success: false,
+        warning: 'Agendamento sem e-mail informado para envio.',
+        icsContent: icsContent,
+      })
+    }
+
+    const htmlBody =
+      '<div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1f2937; max-width: 600px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">' +
+      '  <div style="background-color: #0F3A4D; color: #ffffff; padding: 20px; text-align: center;">' +
+      '    <h2 style="margin: 0; font-size: 20px;">CAMPEC - Confirmação de Agendamento</h2>' +
+      '    <p style="margin: 5px 0 0; font-size: 13px; color: #a7f3d0;">Associação dos Policiais Militares</p>' +
+      '  </div>' +
+      '  <div style="padding: 24px;">' +
+      '    <p>Olá, <strong>' +
+      nomeAgendado +
+      '</strong>!</p>' +
+      '    <p>Seu horário de atendimento foi agendado com sucesso na CAMPEC. Seguem os detalhes:</p>' +
+      '    <div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px; padding: 16px; margin: 20px 0;">' +
+      '      <p style="margin: 0 0 8px;"><strong>Serviço:</strong> ' +
+      servicoTipo.toUpperCase() +
+      '</p>' +
+      '      <p style="margin: 0 0 8px;"><strong>Profissional:</strong> ' +
+      profissionalNome +
+      '</p>' +
+      '      <p style="margin: 0 0 8px;"><strong>Data:</strong> ' +
+      dataFormatada +
+      '</p>' +
+      '      <p style="margin: 0 0 8px;"><strong>Horário:</strong> ' +
+      horaFormatada +
+      'h</p>' +
+      '      <p style="margin: 0;"><strong>Local:</strong> ' +
+      location +
+      '</p>' +
+      '    </div>' +
+      '    <p style="font-size: 13px; color: #4b5563;">' +
+      '      Um convite de calendário está anexado e incluído nesta mensagem. Você pode adicioná-lo diretamente ao seu <strong>Google Agenda</strong> ou <strong>Outlook</strong> clicando no arquivo de convite.' +
+      '    </p>' +
+      '    <div style="margin-top: 24px; padding-top: 16px; border-top: 1px solid #e5e7eb; font-size: 12px; color: #6b7280; text-align: center;">' +
+      '      Dúvidas ou remarcações: entre em contato pelo e-mail saccampec@gmail.com ou com a secretaria da associação.' +
+      '    </div>' +
+      '  </div>' +
+      '</div>'
+
+    let sendSuccess = false
+    let logMessage = ''
+
+    try {
+      const meta = $app.settings().meta
+      const senderAddress = meta.senderAddress || 'saccampec@gmail.com'
+      const senderName = meta.senderName || 'CAMPEC - Associação'
+
+      const mailMessage = new MailerMessage({
+        from: {
+          address: senderAddress,
+          name: senderName,
+        },
+        to: [{ address: emailAgendado }],
+        subject:
+          'Confirmação de Agendamento: ' + servicoTipo.toUpperCase() + ' - ' + profissionalNome,
+        html: htmlBody,
+      })
+
+      // Adicionar cópia (CC) para o profissional se informado
+      if (emailProfissional && emailProfissional.indexOf('@') > 0) {
+        mailMessage.cc = [{ address: emailProfissional }]
+      }
+
+      $app.newMailClient().send(mailMessage)
+      sendSuccess = true
+      logMessage =
+        'E-mail enviado para ' +
+        emailAgendado +
+        (emailProfissional ? ' (com cópia para ' + emailProfissional + ')' : '')
+    } catch (err) {
+      sendSuccess = false
+      logMessage = 'Erro no envio: ' + (err.message || String(err))
+      console.log('[Agenda Email Error]', logMessage)
+    }
+
+    // Atualizar registro com status do envio
+    try {
+      appointment.set('email_enviado', sendSuccess)
+      appointment.set('email_log', logMessage)
+      $app.save(appointment)
+    } catch (_) {}
+
+    return e.json(200, {
+      success: sendSuccess,
+      message: logMessage,
+      icsContent: icsContent,
+      filename: 'agendamento-' + appointment.id + '.ics',
+    })
+  },
+  $apis.requireAuth(),
+)
