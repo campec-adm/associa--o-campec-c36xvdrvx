@@ -36,7 +36,7 @@ export async function getMembers(
 export async function getAllMembersSimple() {
   return await pb.collection('members').getFullList<Member>({
     sort: 'nome',
-    fields: 'id,nome,cpf,vinculo,valormensal,categoria',
+    fields: 'id,nome,cpf,telefone,email,vinculo,valormensal,categoria',
   })
 }
 

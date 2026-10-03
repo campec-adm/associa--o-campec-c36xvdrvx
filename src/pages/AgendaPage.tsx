@@ -496,12 +496,13 @@ export default function AgendaPage() {
         })
 
         // Disparo automático de e-mail de confirmação em segundo plano com .ics
-        if (mem?.email) {
+        const emailDestino = mem?.email || created.email_cliente
+        if (emailDestino) {
           sendAppointmentConfirmationEmail(created.id).then((emailRes) => {
             if (emailRes.success) {
               toast({
                 title: 'E-mail enviado',
-                description: `Convite de calendário encaminhado para ${mem.email}.`,
+                description: `Convite de calendário encaminhado para ${emailDestino}.`,
               })
             }
           })
@@ -558,12 +559,13 @@ export default function AgendaPage() {
           description: `Cadastrado para ${nonMemberForm.nome}.`,
         })
 
-        if (nonMemberForm.email.trim()) {
+        const emailNaoSocio = nonMemberForm.email.trim() || created.email_cliente
+        if (emailNaoSocio) {
           sendAppointmentConfirmationEmail(created.id).then((emailRes) => {
             if (emailRes.success) {
               toast({
                 title: 'E-mail enviado',
-                description: `Convite de calendário encaminhado para ${nonMemberForm.email}.`,
+                description: `Convite de calendário encaminhado para ${emailNaoSocio}.`,
               })
             }
           })

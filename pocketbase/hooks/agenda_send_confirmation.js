@@ -35,20 +35,60 @@ routerAdd(
     // Carregar membro se associado
     let memberRecord = null
     const memberId = appointment.getString('member')
+    const cpfCliente = appointment.getString('cpf_cliente')
     if (memberId) {
       try {
         memberRecord = $app.findFirstRecordByData('members', 'id', memberId)
+      } catch (_) {}
+    }
+    // Fallback por CPF caso o ID não tenha retornado ou não esteja vinculado
+    if (!memberRecord && cpfCliente) {
+      try {
+        const cleanCpf = cpfCliente.replace(/\D/g, '')
+        memberRecord = $app.findFirstRecordByData('members', 'cpf', cleanCpf)
+      } catch (_) {}
+    }
+
+    // Se ainda não tiver e-mail ou telefone e for não-sócio, tentar buscar na non_members
+    let nonMemberRecord = null
+    if (cpfCliente) {
+      try {
+        const cleanCpf = cpfCliente.replace(/\D/g, '')
+        nonMemberRecord = $app.findFirstRecordByData('non_members', 'cpf', cleanCpf)
       } catch (_) {}
     }
 
     const nomeAgendado =
       appointment.getString('nome_cliente') ||
       (memberRecord ? memberRecord.getString('nome') : '') ||
+      (nonMemberRecord ? nonMemberRecord.getString('nome') : '') ||
       'Interessado'
     const emailAgendado =
       appointment.getString('email_cliente') ||
       (memberRecord ? memberRecord.getString('email') : '') ||
+      (nonMemberRecord ? nonMemberRecord.getString('email') : '') ||
       ''
+    const telefoneAgendado =
+      appointment.getString('telefone_cliente') ||
+      (memberRecord ? memberRecord.getString('telefone') : '') ||
+      (nonMemberRecord ? nonMemberRecord.getString('telefone') : '') ||
+      ''
+
+    // Se o agendamento não tinha salvo email_cliente ou telefone_cliente e agora encontramos, atualizar o registro
+    if (
+      (!appointment.getString('email_cliente') && emailAgendado) ||
+      (!appointment.getString('telefone_cliente') && telefoneAgendado)
+    ) {
+      try {
+        if (!appointment.getString('email_cliente') && emailAgendado) {
+          appointment.set('email_cliente', emailAgendado)
+        }
+        if (!appointment.getString('telefone_cliente') && telefoneAgendado) {
+          appointment.set('telefone_cliente', telefoneAgendado)
+        }
+        $app.save(appointment)
+      } catch (_) {}
+    }
     const profissionalNome = serviceRecord ? serviceRecord.getString('prestador') : 'Profissional'
     const servicoTipo = serviceRecord ? serviceRecord.getString('tipo') : 'Atendimento'
     const emailProfissional = serviceRecord ? serviceRecord.getString('email') : ''
