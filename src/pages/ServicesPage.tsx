@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import {
   CalendarDays,
   Plus,
@@ -138,26 +138,41 @@ export default function ServicesPage() {
     fetchData()
   })
 
-  // Dias da semana corrente calculados com base no weekOffset
-  const getDaysOfWeek = () => {
-    const today = new Date()
-    const curr = new Date(today)
-    // posiciona no início da semana corrente (Segunda-feira)
+  // Formatação de data local padronizada
+  const pad2 = (n: number) => String(n).padStart(2, '0')
+  const formatLocalDateStr = (d: Date) =>
+    `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+
+  // Dias da semana corrente calculados com base no weekOffset (Local date aware)
+  const weekDays = useMemo(() => {
+    const now = new Date()
+    const curr = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0)
     const day = curr.getDay()
-    const diff = curr.getDate() - day + (day === 0 ? -6 : 1) + weekOffset * 7
-    curr.setDate(diff)
+    const diff = (day === 0 ? -6 : 1 - day) + weekOffset * 7
+    curr.setDate(curr.getDate() + diff)
 
-    const weekDays = []
+    const days: Date[] = []
     for (let i = 0; i < 6; i++) {
-      // Segunda a Sábado
-      const d = new Date(curr)
-      d.setDate(curr.getDate() + i)
-      weekDays.push(d)
+      const d = new Date(curr.getFullYear(), curr.getMonth(), curr.getDate() + i, 12, 0, 0)
+      days.push(d)
     }
-    return weekDays
-  }
+    return days
+  }, [weekOffset])
 
-  const weekDays = getDaysOfWeek()
+  const weekRangeLabel = useMemo(() => {
+    if (weekDays.length < 6) return ''
+    const start = weekDays[0].toLocaleDateString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    })
+    const end = weekDays[5].toLocaleDateString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    })
+    return `Semana de ${start} a ${end}`
+  }, [weekDays])
 
   const handleOpenAppointmentModal = (serviceId?: string, dateStr?: string) => {
     setAppForm({
@@ -324,31 +339,36 @@ export default function ServicesPage() {
       {/* Week Navigation and Filters */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
         {/* Navigation */}
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setWeekOffset((w) => w - 1)}
-            className="h-9 gap-1 text-xs"
-          >
-            <ChevronLeft className="h-4 w-4" /> Semana Anterior
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setWeekOffset(0)}
-            className="h-9 text-xs"
-          >
-            Semana Atual
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setWeekOffset((w) => w + 1)}
-            className="h-9 gap-1 text-xs"
-          >
-            Próxima Semana <ChevronRight className="h-4 w-4" />
-          </Button>
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <span className="text-xs font-semibold text-[#0F3A4D] bg-slate-100/90 px-2.5 py-1 rounded-md border border-slate-200">
+            {weekRangeLabel}
+          </span>
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setWeekOffset((w) => w - 1)}
+              className="h-8 gap-1 text-xs"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" /> Anterior
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setWeekOffset(0)}
+              className={`h-8 text-xs ${weekOffset === 0 ? 'bg-teal-50 font-bold border-teal-300' : ''}`}
+            >
+              Semana Atual
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setWeekOffset((w) => w + 1)}
+              className="h-8 gap-1 text-xs"
+            >
+              Próxima <ChevronRight className="h-3.5 w-3.5" />
+            </Button>
+          </div>
         </div>
 
         {/* Filters */}
@@ -385,9 +405,9 @@ export default function ServicesPage() {
       {/* Weekly Grid Calendar */}
       <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
         {weekDays.map((d, index) => {
-          const dateStr = d.toISOString().substring(0, 10)
+          const dateStr = formatLocalDateStr(d)
           const dayName = d.toLocaleDateString('pt-BR', { weekday: 'short' })
-          const isToday = new Date().toISOString().substring(0, 10) === dateStr
+          const isToday = formatLocalDateStr(new Date()) === dateStr
 
           // Agendamentos para este dia
           const dayAppointments = appointments.filter((a) => {

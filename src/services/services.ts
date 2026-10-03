@@ -158,8 +158,103 @@ export async function createAppointment(data: {
   bloqueado_por?: string
   observacao?: string
 }) {
-  // Validação de conflito de horário por serviço:
-  const targetTime = new Date(data.data_hora).getTime()
+  const isBloqueio = data.bloqueado || data.status === 'bloqueado'
+
+  // Validação de data/hora no frontend
+  const d = new Date(data.data_hora)
+  if (isNaN(d.getTime())) {
+    throw new Error('Data e hora inválidas.')
+  }
+
+  // 1. Validar se o dia e horário constam na agenda do profissional (para agendamentos comuns)
+  if (!isBloqueio) {
+    // Buscar serviço
+    const serviceRec = await pb.collection('services').getOne<ServiceItem>(data.service)
+    const tipo = serviceRec.tipo
+    const prestador = serviceRec.prestador || 'Profissional'
+
+    const diaSemana = d.getUTCDay() // 0 = Dom, 1 = Seg, ... 6 = Sab
+    const pad = (n: number) => (n < 10 ? '0' + n : String(n))
+    const horaStr = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`
+
+    // Buscar configurações de agenda cadastradas
+    const schedules = await pb
+      .collection('professional_schedules')
+      .getFullList<ProfessionalSchedule>({
+        filter: `service = '${data.service}' && ativo = true`,
+      })
+
+    let allowedSlots: string[] = []
+    let hasExplicitSchedule = false
+
+    if (schedules && schedules.length > 0) {
+      for (const sc of schedules) {
+        if (sc.dia_semana === diaSemana) {
+          hasExplicitSchedule = true
+          if (Array.isArray(sc.horarios)) {
+            allowedSlots.push(...sc.horarios)
+          }
+        }
+      }
+
+      if (!hasExplicitSchedule) {
+        const diaNomesMap: Record<number, string> = {
+          1: '2ª',
+          2: '3ª',
+          3: '4ª',
+          4: '5ª',
+          5: '6ª',
+          6: 'Sábado',
+          0: 'Domingo',
+        }
+        const diasPermitidos = schedules
+          .map((s) => diaNomesMap[s.dia_semana] || `${s.dia_semana}`)
+          .filter((v, i, a) => a.indexOf(v) === i)
+          .join(', ')
+        throw new Error(
+          `O profissional (${prestador}) não atende no dia selecionado. Atendimento somente em: ${diasPermitidos}. Escolha um horário disponível na agenda dele.`,
+        )
+      }
+    } else {
+      // Regras padrão quando ainda não há registro em professional_schedules
+      if (tipo === 'advogado') {
+        if ([1, 3, 5].includes(diaSemana)) {
+          allowedSlots = ['09:00', '10:00', '11:00']
+        } else {
+          throw new Error(
+            'O profissional atende somente 2ª, 4ª e 6ª feiras das 09:00 às 11:00. Escolha um horário disponível na agenda dele.',
+          )
+        }
+      } else if (tipo === 'massagista') {
+        if ([1, 2, 3, 4, 5].includes(diaSemana)) {
+          allowedSlots = ['08:00', '09:00', '10:00', '11:00', '12:00']
+        } else {
+          throw new Error(
+            'O profissional atende somente em dias úteis pela manhã (08:00 às 12:00). Escolha um horário disponível na agenda dele.',
+          )
+        }
+      } else {
+        if ([1, 2, 3, 4, 5].includes(diaSemana)) {
+          allowedSlots = ['13:00', '14:00', '15:00', '16:00', '17:00']
+        } else {
+          throw new Error(
+            'O profissional atende somente em dias úteis pela tarde (13:00 às 17:00). Escolha um horário disponível na agenda dele.',
+          )
+        }
+      }
+    }
+
+    if (!allowedSlots.includes(horaStr)) {
+      const slotsStr =
+        allowedSlots.length > 0 ? allowedSlots.join(', ') : 'nenhum horário disponível'
+      throw new Error(
+        `O horário ${horaStr} não está disponível na agenda do profissional. Horários permitidos neste dia: ${slotsStr}. Escolha um horário disponível na agenda dele.`,
+      )
+    }
+  }
+
+  // 2. Validação de conflito de horário por serviço:
+  const targetTime = d.getTime()
   const minTime = new Date(targetTime - 25 * 60 * 1000).toISOString()
   const maxTime = new Date(targetTime + 25 * 60 * 1000).toISOString()
 

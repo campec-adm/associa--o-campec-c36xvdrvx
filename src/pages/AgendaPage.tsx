@@ -153,9 +153,10 @@ export default function AgendaPage() {
   const fetchData = useCallback(async () => {
     try {
       setLoading(true)
+      // Carregar agendamentos cobrindo com folga a semana em foco (ou geral)
       const [sRes, aRes, scRes, mRes] = await Promise.all([
         getServices(),
-        getAppointments(),
+        getAppointments(undefined, undefined, selectedServiceId || undefined),
         getProfessionalSchedules(),
         getAllMembersSimple(),
       ])
@@ -255,21 +256,25 @@ export default function AgendaPage() {
     }
   }, [appointments, adimplenciaCache])
 
-  // =================== CÁLCULO DOS DIAS DA SEMANA ===================
+  // =================== CÁLCULO DOS DIAS DA SEMANA (LOCAL DATE AWARE) ===================
+  const pad2 = (n: number) => String(n).padStart(2, '0')
+  const formatLocalDateStr = (d: Date) =>
+    `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+
   const weekDays = useMemo(() => {
-    const today = new Date()
-    const curr = new Date(today)
-    const day = curr.getDay()
-    // Segunda-feira como início da semana (0=Dom, 1=Seg...)
-    const diff = curr.getDate() - day + (day === 0 ? -6 : 1) + weekOffset * 7
-    curr.setDate(diff)
+    const now = new Date()
+    // Base zerada na data local do usuário
+    const curr = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0)
+    const day = curr.getDay() // 0 = Domingo, 1 = Segunda, ...
+    // Segunda-feira como início da semana
+    const diff = (day === 0 ? -6 : 1 - day) + weekOffset * 7
+    curr.setDate(curr.getDate() + diff)
 
     const days: { date: Date; dateStr: string; dayOfWeek: number; label: string }[] = []
     for (let i = 0; i < 6; i++) {
       // Segunda (1) a Sábado (6)
-      const d = new Date(curr)
-      d.setDate(curr.getDate() + i)
-      const dateStr = d.toISOString().substring(0, 10)
+      const d = new Date(curr.getFullYear(), curr.getMonth(), curr.getDate() + i, 12, 0, 0)
+      const dateStr = formatLocalDateStr(d)
       const dayOfWeek = d.getDay()
       const dayName = DIAS_SEMANA_NOMES[dayOfWeek]
       days.push({
@@ -281,6 +286,22 @@ export default function AgendaPage() {
     }
     return days
   }, [weekOffset])
+
+  // Rótulo claro da semana em foco (ex: "Semana de 06/10/2025 a 11/10/2025")
+  const weekRangeLabel = useMemo(() => {
+    if (weekDays.length < 6) return ''
+    const start = weekDays[0].date.toLocaleDateString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    })
+    const end = weekDays[5].date.toLocaleDateString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    })
+    return `Semana de ${start} a ${end}`
+  }, [weekDays])
 
   // Horários configurados para o serviço selecionado no dia da semana
   const getSlotsForDay = useCallback(
@@ -328,14 +349,20 @@ export default function AgendaPage() {
         appointments.find((a) => {
           if (a.service !== activeService.id) return false
           if (a.status === 'cancelado') return false
-          // Checar data e hora
-          const dStr = a.data_hora.substring(0, 10)
+
+          const raw = a.data_hora || ''
+          const dStr = raw.substring(0, 10)
           if (dStr !== dateStr) return false
 
-          const appDate = new Date(a.data_hora)
-          const appHour = String(appDate.getUTCHours()).padStart(2, '0')
-          const appMin = String(appDate.getUTCMinutes()).padStart(2, '0')
-          const aTime = `${appHour}:${appMin}`
+          // Extrair HH:mm independente se ISO T ou espaço
+          let aTime = ''
+          const tIdx = raw.indexOf('T') >= 0 ? raw.indexOf('T') : raw.indexOf(' ')
+          if (tIdx >= 0) {
+            aTime = raw.substring(tIdx + 1, tIdx + 6)
+          } else {
+            const appDate = new Date(raw)
+            aTime = `${String(appDate.getUTCHours()).padStart(2, '0')}:${String(appDate.getUTCMinutes()).padStart(2, '0')}`
+          }
 
           return aTime === timeStr
         }) || null
@@ -460,6 +487,26 @@ export default function AgendaPage() {
   const handleSaveAppointment = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!targetSlot || !activeService) return
+
+    // Validação frontend de compatibilidade de dia e horário
+    const selDay = weekDays.find((d) => d.dateStr === targetSlot.dateStr)
+    const allowedSlots = selDay ? getSlotsForDay(selDay.dayOfWeek) : []
+    if (allowedSlots.length === 0) {
+      toast({
+        title: 'Dia incompatível com a agenda',
+        description: `O profissional (${activeService.prestador}) não atende no dia selecionado. Escolha um horário disponível na agenda dele.`,
+        variant: 'destructive',
+      })
+      return
+    }
+    if (!allowedSlots.includes(targetSlot.timeStr)) {
+      toast({
+        title: 'Horário não disponível',
+        description: `O horário ${targetSlot.timeStr}h não consta na agenda do profissional. Horários permitidos neste dia: ${allowedSlots.join(', ')}.`,
+        variant: 'destructive',
+      })
+      return
+    }
 
     const fullIsoDate = `${targetSlot.dateStr}T${targetSlot.timeStr}:00.000Z`
 
@@ -798,8 +845,28 @@ export default function AgendaPage() {
           {isAdminOrAtendente && (
             <Button
               onClick={() => {
-                const todayStr = new Date().toISOString().substring(0, 10)
-                handleOpenAgendar(todayStr, '09:00')
+                // Encontrar o primeiro dia e horário disponível na semana em foco
+                let foundDate = ''
+                let foundTime = ''
+                for (const dItem of weekDays) {
+                  const slots = getSlotsForDay(dItem.dayOfWeek)
+                  for (const slotTime of slots) {
+                    const existingApp = findSlotAppointment(dItem.dateStr, slotTime)
+                    if (!existingApp) {
+                      foundDate = dItem.dateStr
+                      foundTime = slotTime
+                      break
+                    }
+                  }
+                  if (foundDate) break
+                }
+
+                if (foundDate && foundTime) {
+                  handleOpenAgendar(foundDate, foundTime)
+                } else if (weekDays[0]) {
+                  const firstSlots = getSlotsForDay(weekDays[0].dayOfWeek)
+                  handleOpenAgendar(weekDays[0].dateStr, firstSlots[0] || '09:00')
+                }
               }}
               className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-2 h-10 shadow-sm text-xs"
             >
@@ -847,32 +914,40 @@ export default function AgendaPage() {
             )}
           </div>
 
-          {/* Navegação Semanal */}
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setWeekOffset((w) => w - 1)}
-              className="h-8 gap-1 text-xs"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" /> Anterior
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setWeekOffset(0)}
-              className={`h-8 text-xs ${weekOffset === 0 ? 'bg-teal-50 font-bold border-teal-300' : ''}`}
-            >
-              Semana Atual
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setWeekOffset((w) => w + 1)}
-              className="h-8 gap-1 text-xs"
-            >
-              Próxima <ChevronRight className="h-3.5 w-3.5" />
-            </Button>
+          {/* Navegação Semanal com rótulo claro */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+            <span className="text-xs font-semibold text-[#0F3A4D] bg-slate-100/90 px-2.5 py-1 rounded-md border border-slate-200">
+              {weekRangeLabel}
+            </span>
+            <div className="flex items-center gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setWeekOffset((w) => w - 1)}
+                className="h-8 gap-1 text-xs"
+                title="Semana anterior"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" /> Anterior
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setWeekOffset(0)}
+                className={`h-8 text-xs ${weekOffset === 0 ? 'bg-teal-50 font-bold border-teal-300' : ''}`}
+                title="Voltar para a semana atual"
+              >
+                Semana Atual
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setWeekOffset((w) => w + 1)}
+                className="h-8 gap-1 text-xs"
+                title="Próxima semana"
+              >
+                Próxima <ChevronRight className="h-3.5 w-3.5" />
+              </Button>
+            </div>
           </div>
         </div>
 
@@ -1111,6 +1186,85 @@ export default function AgendaPage() {
                   {targetSlot?.dateStr.split('-').reverse().join('/')}
                 </span>
                 <span className="text-xs font-semibold text-[#2E9E6B]">{targetSlot?.timeStr}h</span>
+              </div>
+            </div>
+
+            {/* Seleção/Ajuste de Data e Horário dentro da agenda do profissional */}
+            <div className="grid grid-cols-2 gap-3 p-2 rounded-lg border border-slate-200 bg-slate-50">
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">
+                  Data do Atendimento *
+                </label>
+                <Select
+                  value={targetSlot?.dateStr || ''}
+                  onValueChange={(val) => {
+                    const selDay = weekDays.find((d) => d.dateStr === val)
+                    const daySlots = selDay ? getSlotsForDay(selDay.dayOfWeek) : []
+                    const newTime = daySlots.includes(targetSlot?.timeStr || '')
+                      ? targetSlot?.timeStr || ''
+                      : daySlots[0] || '09:00'
+                    setTargetSlot((prev) =>
+                      prev ? { ...prev, dateStr: val, timeStr: newTime } : null,
+                    )
+                  }}
+                >
+                  <SelectTrigger className="h-8 text-xs bg-white">
+                    <SelectValue placeholder="Selecione o dia" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {weekDays.map((d) => {
+                      const slots = getSlotsForDay(d.dayOfWeek)
+                      return (
+                        <SelectItem key={d.dateStr} value={d.dateStr} disabled={slots.length === 0}>
+                          {d.label.split('-')[0]} &bull; {d.dateStr.split('-').reverse().join('/')}{' '}
+                          {slots.length === 0 ? '(Sem escala)' : ''}
+                        </SelectItem>
+                      )
+                    })}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">
+                  Horário Disponível *
+                </label>
+                {(() => {
+                  const selDay = weekDays.find((d) => d.dateStr === targetSlot?.dateStr)
+                  const daySlots = selDay ? getSlotsForDay(selDay.dayOfWeek) : []
+                  if (daySlots.length === 0) {
+                    return (
+                      <div className="h-8 flex items-center px-2 text-[11px] text-amber-700 bg-amber-50 rounded border border-amber-200">
+                        Profissional não atende nesta data
+                      </div>
+                    )
+                  }
+                  return (
+                    <Select
+                      value={targetSlot?.timeStr || ''}
+                      onValueChange={(val) =>
+                        setTargetSlot((prev) => (prev ? { ...prev, timeStr: val } : null))
+                      }
+                    >
+                      <SelectTrigger className="h-8 text-xs bg-white">
+                        <SelectValue placeholder="Selecione o horário" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {daySlots.map((slot) => {
+                          const existingApp = targetSlot?.dateStr
+                            ? findSlotAppointment(targetSlot.dateStr, slot)
+                            : null
+                          const isOccupied = !!existingApp
+                          return (
+                            <SelectItem key={slot} value={slot} disabled={isOccupied}>
+                              {slot}h {isOccupied ? '(Ocupado / Bloqueado)' : '(Livre)'}
+                            </SelectItem>
+                          )
+                        })}
+                      </SelectContent>
+                    </Select>
+                  )
+                })()}
               </div>
             </div>
 
