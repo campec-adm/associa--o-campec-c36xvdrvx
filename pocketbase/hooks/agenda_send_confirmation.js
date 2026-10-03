@@ -15,9 +15,8 @@ routerAdd(
       return e.json(400, { success: false, error: 'appointmentId é obrigatório.' })
     }
 
-    let appointment
+    let appointment = null
     try {
-      appointment = $app.findCollectionByNameOrId('appointments')
       appointment = $app.findFirstRecordByData('appointments', 'id', appointmentId)
     } catch (err) {
       return e.json(404, { success: false, error: 'Agendamento não encontrado.' })
@@ -117,34 +116,41 @@ routerAdd(
     // Formato UTC iCalendar: YYYYMMDDTHHmmssZ
     const dtStartUtc = String(ano) + mes + dia + 'T' + hora + min + '00Z'
     const dtEndUtc = String(anoEnd) + mesEnd + diaEnd + 'T' + horaEnd + minEnd + '00Z'
+    const nowUtc = new Date()
     const dtStamp =
-      String(new Date().getUTCFullYear()) +
-      pad(new Date().getUTCMonth() + 1) +
-      pad(new Date().getUTCDate()) +
+      String(nowUtc.getUTCFullYear()) +
+      pad(nowUtc.getUTCMonth() + 1) +
+      pad(nowUtc.getUTCDate()) +
       'T' +
-      pad(new Date().getUTCHours()) +
-      pad(new Date().getUTCMinutes()) +
+      pad(nowUtc.getUTCHours()) +
+      pad(nowUtc.getUTCMinutes()) +
       '00Z'
 
     const uid = 'agenda-' + appointment.id + '@saccampec.org.br'
     const summary = 'Atendimento ' + servicoTipo.toUpperCase() + ' - ' + profissionalNome
     const description =
-      'Agendamento confirmado na Associação CAMPEC.\\nProfissional: ' +
+      'Agendamento confirmado na CAMPEC.\\nProfissional: ' +
       profissionalNome +
-      '\\nPaciente/Interessado: ' +
+      '\\nInteressado: ' +
       nomeAgendado +
-      '\\nHorário: ' +
+      '\\nData: ' +
       dataFormatada +
       ' às ' +
       horaFormatada +
       'h.'
     const location = 'Sede da CAMPEC - Associação Beneficente'
 
-    // Conteúdo .ics padrão RFC 5545
+    // Limpar campos para evitar caracteres que quebrem RFC 5545
+    const safeSummary = summary.replace(/[\r\n]+/g, ' ')
+    const safeLocation = location.replace(/[\r\n]+/g, ' ')
+    const safeAttendeeEmail = emailAgendado.replace(/[\r\n]+/g, '').trim()
+    const safeAttendeeName = nomeAgendado.replace(/[";\r\n]+/g, ' ').trim()
+
+    // Conteúdo .ics padrão RFC 5545 compatível com Google Agenda, Outlook e Apple Calendar
     const icsContent = [
       'BEGIN:VCALENDAR',
-      'VERSION:2.0',
       'PRODID:-//CAMPEC//Agenda de Servicos//PT-BR',
+      'VERSION:2.0',
       'CALSCALE:GREGORIAN',
       'METHOD:REQUEST',
       'BEGIN:VEVENT',
@@ -152,12 +158,17 @@ routerAdd(
       'DTSTAMP:' + dtStamp,
       'DTSTART:' + dtStartUtc,
       'DTEND:' + dtEndUtc,
-      'SUMMARY:' + summary,
+      'SUMMARY:' + safeSummary,
       'DESCRIPTION:' + description,
-      'LOCATION:' + location,
+      'LOCATION:' + safeLocation,
+      'ORGANIZER;CN=CAMPEC:mailto:saccampec@gmail.com',
+      'ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;CN=' +
+        safeAttendeeName +
+        ':mailto:' +
+        safeAttendeeEmail,
       'STATUS:CONFIRMED',
-      'ORGANIZER;CN=SACCAMPEC:mailto:saccampec@gmail.com',
       'SEQUENCE:0',
+      'TRANSP:OPAQUE',
       'END:VEVENT',
       'END:VCALENDAR',
     ].join('\r\n')
@@ -199,7 +210,7 @@ routerAdd(
       '</p>' +
       '    </div>' +
       '    <p style="font-size: 13px; color: #4b5563;">' +
-      '      Um convite de calendário está anexado e incluído nesta mensagem. Você pode adicioná-lo diretamente ao seu <strong>Google Agenda</strong> ou <strong>Outlook</strong> clicando no arquivo de convite.' +
+      '      Um convite de calendário está anexado nesta mensagem. Você pode adicioná-lo diretamente ao seu <strong>Google Agenda</strong> ou <strong>Outlook</strong> abrindo o arquivo de convite.' +
       '    </p>' +
       '    <div style="margin-top: 24px; padding-top: 16px; border-top: 1px solid #e5e7eb; font-size: 12px; color: #6b7280; text-align: center;">' +
       '      Dúvidas ou remarcações: entre em contato pelo e-mail saccampec@gmail.com ou com a secretaria da associação.' +
@@ -211,12 +222,20 @@ routerAdd(
     let logMessage = ''
     let attachmentFile = null
     let attachmentReader = null
+    let attachStatus = 'pending'
 
     try {
       const meta = $app.settings().meta
       const senderAddress = meta.senderAddress || 'saccampec@gmail.com'
       const senderName = meta.senderName || 'CAMPEC - Associação'
       const attachmentFileName = 'convite-agendamento.ics'
+
+      console.log(
+        '[Agenda Send] Iniciando preparo do e-mail para:',
+        emailAgendado,
+        'icsContent length:',
+        icsContent.length,
+      )
 
       const mailMessage = new MailerMessage({
         from: {
@@ -232,17 +251,50 @@ routerAdd(
 
       // Adicionar anexo .ics de calendário
       try {
+        console.log(
+          '[Agenda Attach] Tentando $filesystem.fileFromBytes com nome:',
+          attachmentFileName,
+        )
         attachmentFile = $filesystem.fileFromBytes(icsContent, attachmentFileName)
-        if (
-          attachmentFile &&
-          attachmentFile.reader &&
-          typeof attachmentFile.reader.open === 'function'
-        ) {
+        const isFileValid = Boolean(attachmentFile)
+        const fileNameVal = isFileValid ? attachmentFile.name : 'null'
+        const fileSizeVal = isFileValid ? attachmentFile.size : 0
+        const hasReaderField = Boolean(isFileValid && attachmentFile.reader)
+        const hasOpenMethod = Boolean(
+          hasReaderField && typeof attachmentFile.reader.open === 'function',
+        )
+
+        console.log(
+          '[Agenda Attach] isFileValid=' +
+            isFileValid +
+            ' name=' +
+            fileNameVal +
+            ' size=' +
+            fileSizeVal +
+            ' hasReaderField=' +
+            hasReaderField +
+            ' hasOpenMethod=' +
+            hasOpenMethod,
+        )
+
+        if (hasOpenMethod) {
           attachmentReader = attachmentFile.reader.open()
-          mailMessage.attachments[attachmentFileName] = attachmentReader
+          const isReaderValid = Boolean(attachmentReader)
+          console.log('[Agenda Attach] reader aberto com sucesso:', isReaderValid)
+          if (isReaderValid) {
+            mailMessage.attachments[attachmentFileName] = attachmentReader
+            attachStatus = 'attached_ok'
+          } else {
+            attachStatus = 'failed_reader_null'
+            console.error('[Agenda Attach Error] reader.open() retornou nulo ou falso')
+          }
+        } else {
+          attachStatus = 'failed_no_reader'
+          console.error('[Agenda Attach Error] attachmentFile ou reader.open não disponível')
         }
       } catch (attachErr) {
-        console.log('[Agenda Attach Error]', attachErr.message || String(attachErr))
+        attachStatus = 'failed_exception: ' + (attachErr.message || String(attachErr))
+        console.error('[Agenda Attach Error]', attachStatus)
       }
 
       // Adicionar cópia (CC) para o profissional se cadastrado
@@ -251,26 +303,72 @@ routerAdd(
         mailMessage.cc = [{ address: emailProfissional }]
       }
 
-      $app.newMailClient().send(mailMessage)
-      sendSuccess = true
+      console.log(
+        '[Agenda Send] Chamando $app.newMailClient().send() com attachments:',
+        Object.keys(mailMessage.attachments || {}),
+        'attachStatus:',
+        attachStatus,
+      )
+
+      try {
+        $app.newMailClient().send(mailMessage)
+        console.log('[Agenda Send] E-mail enviado com sucesso com anexo .ics!')
+        sendSuccess = true
+      } catch (sendMailErr) {
+        console.error('[Agenda Send Error com anexo]', sendMailErr.message || String(sendMailErr))
+
+        // Se falhar com anexo, tentar fallback de envio sem anexo para NÃO deixar o agendado sem e-mail
+        if (mailMessage.attachments && Object.keys(mailMessage.attachments).length > 0) {
+          console.warn(
+            '[Agenda Send Fallback] Tentando reenvio sem anexo para garantir entrega textual...',
+          )
+          // Fechar reader anterior se aberto
+          if (attachmentReader && typeof attachmentReader.close === 'function') {
+            try {
+              attachmentReader.close()
+              attachmentReader = null
+            } catch (_) {}
+          }
+          mailMessage.attachments = {}
+          $app.newMailClient().send(mailMessage)
+          sendSuccess = true
+          attachStatus =
+            'fallback_sent_without_attachment: ' + (sendMailErr.message || String(sendMailErr))
+          console.warn(
+            '[Agenda Send Fallback] E-mail textual enviado com sucesso (sem anexo). Motivo anexo:',
+            sendMailErr.message,
+          )
+        } else {
+          throw sendMailErr
+        }
+      }
+
+      const attachSuffix =
+        attachStatus === 'attached_ok'
+          ? ' com convite .ics anexado'
+          : ' (aviso de anexo: ' + attachStatus + ')'
 
       if (hasEmailProfissional) {
         logMessage =
-          'E-mail com convite .ics enviado para ' +
+          'E-mail' +
+          attachSuffix +
+          ' enviado para ' +
           emailAgendado +
           ' (com cópia para ' +
           emailProfissional +
           ')'
       } else {
         logMessage =
-          'E-mail com convite .ics enviado para ' +
+          'E-mail' +
+          attachSuffix +
+          ' enviado para ' +
           emailAgendado +
           ' (cópia ao profissional não enviada por falta de e-mail cadastrado)'
       }
     } catch (err) {
       sendSuccess = false
       logMessage = 'Erro no envio: ' + (err.message || String(err))
-      console.log('[Agenda Email Error]', logMessage)
+      console.error('[Agenda Email Error]', logMessage)
     } finally {
       if (attachmentReader && typeof attachmentReader.close === 'function') {
         try {
@@ -284,13 +382,16 @@ routerAdd(
       appointment.set('email_enviado', sendSuccess)
       appointment.set('email_log', logMessage)
       $app.save(appointment)
-    } catch (_) {}
+    } catch (saveErr) {
+      console.error('[Agenda Save Error]', saveErr.message || String(saveErr))
+    }
 
     return e.json(200, {
       success: sendSuccess,
       message: logMessage,
       icsContent: icsContent,
       filename: 'convite-agendamento.ics',
+      attachStatus: attachStatus,
     })
   },
   $apis.requireAuth(),

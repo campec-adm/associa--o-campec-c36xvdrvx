@@ -373,6 +373,7 @@ export async function sendAppointmentConfirmationEmail(appointmentId: string): P
   message: string
   icsContent?: string
   filename?: string
+  attachStatus?: string
 }> {
   try {
     const res = await pb.send<{
@@ -381,6 +382,7 @@ export async function sendAppointmentConfirmationEmail(appointmentId: string): P
       warning?: string
       icsContent?: string
       filename?: string
+      attachStatus?: string
     }>('/backend/v1/agenda/send-confirmation', {
       method: 'POST',
       body: { appointmentId },
@@ -391,6 +393,7 @@ export async function sendAppointmentConfirmationEmail(appointmentId: string): P
       message: res.message || res.warning || 'Solicitação de e-mail processada.',
       icsContent: res.icsContent,
       filename: res.filename,
+      attachStatus: res.attachStatus,
     }
   } catch (err: unknown) {
     return {
