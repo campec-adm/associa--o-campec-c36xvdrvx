@@ -300,30 +300,58 @@ export default function AgendaPage() {
   const getSlotsForDay = useCallback(
     (dayOfWeek: number) => {
       if (!selectedService) return []
-      const sched = schedules.find(
-        (s) => s.service === selectedService.id && s.dia_semana === dayOfWeek && s.ativo !== false,
-      )
-      if (sched && Array.isArray(sched.horarios) && sched.horarios.length > 0) {
-        return sched.horarios
+      const sched = schedules.find((s) => {
+        const sServiceId =
+          typeof s.service === 'string' ? s.service : (s.service as { id?: string })?.id
+        return (
+          sServiceId === selectedService.id &&
+          Number(s.dia_semana) === Number(dayOfWeek) &&
+          s.ativo !== false
+        )
+      })
+
+      if (sched) {
+        let rawHorarios: unknown = sched.horarios
+        if (typeof rawHorarios === 'string') {
+          try {
+            rawHorarios = JSON.parse(rawHorarios)
+          } catch {
+            rawHorarios = []
+          }
+        }
+        if (Array.isArray(rawHorarios) && rawHorarios.length > 0) {
+          return rawHorarios.map((h) => String(h).trim())
+        }
       }
 
       // Regras de escala padrão caso não haja configuração personalizada
       if (selectedService.tipo === 'advogado') {
-        if ([1, 3, 5].includes(dayOfWeek)) {
+        if ([1, 3, 5].includes(Number(dayOfWeek))) {
           return ['09:00', '10:00', '11:00']
         }
         return []
       }
 
       if (selectedService.tipo === 'massagista') {
-        if ([1, 2, 3, 4, 5].includes(dayOfWeek)) {
-          return ['08:00', '09:00', '10:00', '11:00', '12:00']
+        if ([1, 2, 3, 4, 5].includes(Number(dayOfWeek))) {
+          return [
+            '08:00',
+            '09:00',
+            '10:00',
+            '11:00',
+            '12:00',
+            '13:00',
+            '14:00',
+            '15:00',
+            '16:00',
+            '17:00',
+          ]
         }
         return []
       }
 
-      // Demais serviços: tarde de segunda a sexta
-      if ([1, 2, 3, 4, 5].includes(dayOfWeek)) {
+      // Demais serviços: tarde de segunda a sexta (13:00 a 17:00)
+      if ([1, 2, 3, 4, 5].includes(Number(dayOfWeek))) {
         return ['13:00', '14:00', '15:00', '16:00', '17:00']
       }
 
@@ -530,6 +558,44 @@ export default function AgendaPage() {
     setSubmittingBooking(true)
     const fullIsoDate = `${directBookingSlot.dateStr}T${directBookingSlot.timeStr}:00.000Z`
 
+    // Pré-validação imediata no frontend contra choque de CPF no mesmo dia e horário
+    const clientCleanCpf = selectedClient.cpf ? normalizeCpf(selectedClient.cpf) : ''
+    if (clientCleanCpf) {
+      const targetTime = new Date(fullIsoDate).getTime()
+      const conflictApp = appointments.find((a) => {
+        if (a.status === 'cancelado') return false
+        const aTime = new Date(a.data_hora).getTime()
+        if (Math.abs(aTime - targetTime) >= 25 * 60 * 1000) return false
+
+        let aCpf = (a.cpf_cliente || '').replace(/\D/g, '')
+        if (!aCpf && a.member) {
+          if (a.expand?.member?.cpf) {
+            aCpf = a.expand.member.cpf.replace(/\D/g, '')
+          } else {
+            const m = members.find((mem) => mem.id === a.member)
+            if (m && m.cpf) aCpf = m.cpf.replace(/\D/g, '')
+          }
+        }
+        return aCpf === clientCleanCpf
+      })
+
+      if (conflictApp) {
+        let prestadorNome = conflictApp.expand?.service?.prestador
+        if (!prestadorNome && conflictApp.service) {
+          const s = services.find((srv) => srv.id === conflictApp.service)
+          if (s) prestadorNome = s.prestador
+        }
+        prestadorNome = prestadorNome || 'outro profissional'
+        toast({
+          title: 'Choque de horário',
+          description: `Este associado/interessado já possui atendimento agendado com ${prestadorNome} neste mesmo dia e horário.`,
+          variant: 'destructive',
+        })
+        setSubmittingBooking(false)
+        return
+      }
+    }
+
     try {
       const created = await createAppointment({
         service: selectedService.id,
@@ -538,7 +604,7 @@ export default function AgendaPage() {
         status: 'agendado',
         tipo_cliente: selectedClient.tipo,
         nome_cliente: selectedClient.nome,
-        cpf_cliente: selectedClient.cpf ? normalizeCpf(selectedClient.cpf) : '',
+        cpf_cliente: clientCleanCpf,
         telefone_cliente: selectedClient.telefone,
         email_cliente: selectedClient.email,
         observacao: directBookingObservacao.trim(),

@@ -178,21 +178,35 @@ export async function createAppointment(data: {
     const horaStr = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`
 
     // Buscar configurações de agenda cadastradas
-    const schedules = await pb
+    const allSchedules = await pb
       .collection('professional_schedules')
       .getFullList<ProfessionalSchedule>({
-        filter: `service = '${data.service}' && ativo = true`,
+        filter: 'ativo = true',
       })
+
+    const schedules = allSchedules.filter((sc) => {
+      const sServiceId =
+        typeof sc.service === 'string' ? sc.service : (sc.service as { id?: string })?.id
+      return sServiceId === data.service && sc.ativo !== false
+    })
 
     let allowedSlots: string[] = []
     let hasExplicitSchedule = false
 
     if (schedules && schedules.length > 0) {
       for (const sc of schedules) {
-        if (sc.dia_semana === diaSemana) {
+        if (Number(sc.dia_semana) === Number(diaSemana)) {
           hasExplicitSchedule = true
-          if (Array.isArray(sc.horarios)) {
-            allowedSlots.push(...sc.horarios)
+          let rawHorarios: unknown = sc.horarios
+          if (typeof rawHorarios === 'string') {
+            try {
+              rawHorarios = JSON.parse(rawHorarios)
+            } catch {
+              rawHorarios = []
+            }
+          }
+          if (Array.isArray(rawHorarios)) {
+            allowedSlots.push(...rawHorarios.map((h) => String(h).trim()))
           }
         }
       }
@@ -208,7 +222,7 @@ export async function createAppointment(data: {
           0: 'Domingo',
         }
         const diasPermitidos = schedules
-          .map((s) => diaNomesMap[s.dia_semana] || `${s.dia_semana}`)
+          .map((s) => diaNomesMap[Number(s.dia_semana)] || `${s.dia_semana}`)
           .filter((v, i, a) => a.indexOf(v) === i)
           .join(', ')
         throw new Error(
@@ -218,7 +232,7 @@ export async function createAppointment(data: {
     } else {
       // Regras padrão quando ainda não há registro em professional_schedules
       if (tipo === 'advogado') {
-        if ([1, 3, 5].includes(diaSemana)) {
+        if ([1, 3, 5].includes(Number(diaSemana))) {
           allowedSlots = ['09:00', '10:00', '11:00']
         } else {
           throw new Error(
@@ -226,15 +240,26 @@ export async function createAppointment(data: {
           )
         }
       } else if (tipo === 'massagista') {
-        if ([1, 2, 3, 4, 5].includes(diaSemana)) {
-          allowedSlots = ['08:00', '09:00', '10:00', '11:00', '12:00']
+        if ([1, 2, 3, 4, 5].includes(Number(diaSemana))) {
+          allowedSlots = [
+            '08:00',
+            '09:00',
+            '10:00',
+            '11:00',
+            '12:00',
+            '13:00',
+            '14:00',
+            '15:00',
+            '16:00',
+            '17:00',
+          ]
         } else {
           throw new Error(
-            'O profissional atende somente em dias úteis pela manhã (08:00 às 12:00). Escolha um horário disponível na agenda dele.',
+            'O profissional atende somente em dias úteis (08:00 às 18:00). Escolha um horário disponível na agenda dele.',
           )
         }
       } else {
-        if ([1, 2, 3, 4, 5].includes(diaSemana)) {
+        if ([1, 2, 3, 4, 5].includes(Number(diaSemana))) {
           allowedSlots = ['13:00', '14:00', '15:00', '16:00', '17:00']
         } else {
           throw new Error(
@@ -270,6 +295,64 @@ export async function createAppointment(data: {
     throw new Error(
       'Conflito de horário! Já existe um atendimento agendado para este profissional neste intervalo.',
     )
+  }
+
+  // 3. Validação de conflito por CPF (mesmo cliente em profissionais diferentes no mesmo dia e horário)
+  if (!isBloqueio) {
+    let resolvedCpf = (data.cpf_cliente || '').replace(/\D/g, '')
+    if (!resolvedCpf && data.member) {
+      try {
+        const memRec = await pb.collection('members').getOne<Member>(data.member)
+        if (memRec && memRec.cpf) {
+          resolvedCpf = memRec.cpf.replace(/\D/g, '')
+        }
+      } catch (err) {
+        console.warn('Erro ao resolver CPF do associado para validação de conflito:', err)
+      }
+    }
+
+    if (resolvedCpf) {
+      // Buscar agendamentos ativos nesta janela de tempo (em qualquer serviço)
+      const sameTimeApps = await pb.collection('appointments').getList<Appointment>(1, 50, {
+        filter: `status != 'cancelado' && data_hora >= '${minTime}' && data_hora <= '${maxTime}'`,
+        expand: 'service,member',
+      })
+
+      for (const appItem of sameTimeApps.items) {
+        if (appItem.status === 'cancelado') continue
+        let itemCpf = (appItem.cpf_cliente || '').replace(/\D/g, '')
+        if (!itemCpf && appItem.member) {
+          if (appItem.expand?.member?.cpf) {
+            itemCpf = appItem.expand.member.cpf.replace(/\D/g, '')
+          } else {
+            try {
+              const m = await pb.collection('members').getOne<Member>(appItem.member)
+              if (m && m.cpf) {
+                itemCpf = m.cpf.replace(/\D/g, '')
+              }
+            } catch {
+              // ignore
+            }
+          }
+        }
+
+        if (itemCpf && itemCpf === resolvedCpf) {
+          let conflictPrestador = appItem.expand?.service?.prestador
+          if (!conflictPrestador && appItem.service) {
+            try {
+              const sRec = await pb.collection('services').getOne<ServiceItem>(appItem.service)
+              conflictPrestador = sRec.prestador
+            } catch {
+              conflictPrestador = 'outro profissional'
+            }
+          }
+          conflictPrestador = conflictPrestador || 'outro profissional'
+          throw new Error(
+            `Este associado/interessado já possui atendimento agendado com ${conflictPrestador} neste mesmo dia e horário.`,
+          )
+        }
+      }
+    }
   }
 
   // Se for não sócio, persistir ou atualizar na coleção non_members

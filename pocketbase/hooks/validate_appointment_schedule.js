@@ -1,5 +1,6 @@
 // Validação de agendamentos e bloqueios na coleção appointments
-// Garante que dia e horário sejam compatíveis com a agenda do profissional e que o slot esteja livre.
+// Garante que dia e horário sejam compatíveis com a agenda do profissional, que o slot esteja livre
+// e que o mesmo CPF não agende dois profissionais no mesmo dia e horário.
 onRecordValidate((e) => {
   const record = e.record
   const serviceId = record.getString('service')
@@ -33,7 +34,6 @@ onRecordValidate((e) => {
   const prestador = serviceRecord.getString('prestador') || 'Profissional'
 
   // Parse da data/hora (UTC no banco / ISO)
-  // Ex: "2026-10-03 09:00:00.000Z" ou "2026-10-03T09:00:00.000Z"
   const d = new Date(dataHoraRaw)
   if (isNaN(d.getTime())) {
     throw new BadRequestError('Data e hora inválidas.')
@@ -67,9 +67,17 @@ onRecordValidate((e) => {
     if (schedules && schedules.length > 0) {
       for (let i = 0; i < schedules.length; i++) {
         const sc = schedules[i]
-        if (sc.getInt('dia_semana') === diaSemana) {
+        const scDia = sc.getInt('dia_semana')
+        if (scDia === diaSemana) {
           hasExplicitSchedule = true
-          const hList = sc.get('horarios')
+          let hList = sc.get('horarios')
+          if (typeof hList === 'string') {
+            try {
+              hList = JSON.parse(hList)
+            } catch (_) {
+              hList = []
+            }
+          }
           if (Array.isArray(hList)) {
             for (let j = 0; j < hList.length; j++) {
               allowedSlots.push(String(hList[j]).trim())
@@ -115,12 +123,23 @@ onRecordValidate((e) => {
           )
         }
       } else if (tipo === 'massagista') {
-        // Massagista: dias úteis manhã 08:00–12:00
+        // Massagista: dias úteis 08:00–18:00 (slots 08:00 a 17:00)
         if (diaSemana >= 1 && diaSemana <= 5) {
-          allowedSlots = ['08:00', '09:00', '10:00', '11:00', '12:00']
+          allowedSlots = [
+            '08:00',
+            '09:00',
+            '10:00',
+            '11:00',
+            '12:00',
+            '13:00',
+            '14:00',
+            '15:00',
+            '16:00',
+            '17:00',
+          ]
         } else {
           throw new BadRequestError(
-            'O profissional atende somente em dias úteis pela manhã (08:00 às 12:00). Escolha um horário disponível na agenda dele.',
+            'O profissional atende somente em dias úteis (08:00 às 18:00). Escolha um horário disponível na agenda dele.',
           )
         }
       } else {
@@ -157,7 +176,7 @@ onRecordValidate((e) => {
     }
   }
 
-  // 2. Validar conflito: verificar se o slot já está ocupado por outro agendamento ativo ou bloqueio
+  // 2. Validar conflito do profissional: verificar se o slot já está ocupado por outro agendamento ativo ou bloqueio
   const targetTime = d.getTime()
   const minTime = new Date(targetTime - 25 * 60 * 1000).toISOString()
   const maxTime = new Date(targetTime + 25 * 60 * 1000).toISOString()
@@ -190,6 +209,86 @@ onRecordValidate((e) => {
     throw new BadRequestError(
       'Conflito de horário! Já existe um atendimento agendado para este profissional neste intervalo.',
     )
+  }
+
+  // 3. Validar choque de horário por CPF (mesmo cliente com 2 profissionais no mesmo dia e horário)
+  if (!isBloqueio) {
+    // Normalizar CPF do registro atual (remover pontuação)
+    let rawCpf = record.getString('cpf_cliente') || ''
+    let cleanCpf = rawCpf.replace(/\D/g, '')
+
+    // Se cpf_cliente estiver vazio mas houver member vinculado, buscar CPF em members
+    const memberId = record.getString('member')
+    if (!cleanCpf && memberId) {
+      try {
+        const memRec = $app.findFirstRecordByData('members', 'id', memberId)
+        if (memRec) {
+          const mCpf = memRec.getString('cpf') || ''
+          cleanCpf = mCpf.replace(/\D/g, '')
+        }
+      } catch (_) {}
+    }
+
+    if (cleanCpf) {
+      // Buscar todos os agendamentos ativos na mesma faixa de data_hora (em qualquer serviço)
+      let sameIntervalApps = []
+      try {
+        let sameTimeFilter =
+          "status != 'cancelado' && data_hora >= '" +
+          minTime +
+          "' && data_hora <= '" +
+          maxTime +
+          "'"
+        if (record.id) {
+          sameTimeFilter += " && id != '" + record.id + "'"
+        }
+        sameIntervalApps = $app.findRecordsByFilter(
+          'appointments',
+          sameTimeFilter,
+          'data_hora',
+          50,
+          0,
+        )
+      } catch (_) {
+        sameIntervalApps = []
+      }
+
+      for (let m = 0; m < sameIntervalApps.length; m++) {
+        const item = sameIntervalApps[m]
+        if (item.getString('status') === 'cancelado') continue
+
+        let itemCleanCpf = (item.getString('cpf_cliente') || '').replace(/\D/g, '')
+        const itemMemId = item.getString('member')
+        if (!itemCleanCpf && itemMemId) {
+          try {
+            const mRecord = $app.findFirstRecordByData('members', 'id', itemMemId)
+            if (mRecord) {
+              itemCleanCpf = (mRecord.getString('cpf') || '').replace(/\D/g, '')
+            }
+          } catch (_) {}
+        }
+
+        if (itemCleanCpf && itemCleanCpf === cleanCpf) {
+          // Identificar prestador conflitante
+          let conflictServicePrestador = 'outro profissional'
+          const conflictServiceId = item.getString('service')
+          if (conflictServiceId) {
+            try {
+              const cService = $app.findFirstRecordByData('services', 'id', conflictServiceId)
+              if (cService) {
+                conflictServicePrestador = cService.getString('prestador') || 'outro profissional'
+              }
+            } catch (_) {}
+          }
+
+          throw new BadRequestError(
+            'Este associado/interessado já possui atendimento agendado com ' +
+              conflictServicePrestador +
+              ' neste mesmo dia e horário.',
+          )
+        }
+      }
+    }
   }
 
   e.next()
