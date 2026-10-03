@@ -15,23 +15,18 @@ import {
   Mail,
   Download,
   Search,
-  Settings,
-  X,
   Phone,
   UserCheck,
-  Calendar as CalendarIcon,
-  HelpCircle,
-  RefreshCw,
+  Check,
+  ArrowRight,
+  ArrowLeft,
+  X,
+  ShieldAlert,
+  Calendar,
+  Sparkles,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import {
   Dialog,
   DialogContent,
@@ -51,23 +46,15 @@ import {
   blockAppointmentSlot,
   unblockAppointmentSlot,
   getProfessionalSchedules,
-  saveProfessionalSchedule,
   findNonMemberByCpf,
   checkMemberAdimplencia,
   sendAppointmentConfirmationEmail,
   downloadCalendarIcs,
 } from '@/services/services'
 import { getAllMembersSimple } from '@/services/members'
-import {
-  ServiceItem,
-  Appointment,
-  Member,
-  ProfessionalSchedule,
-  NonMember,
-} from '@/types/association'
+import { ServiceItem, Appointment, Member, ProfessionalSchedule } from '@/types/association'
 import { formatCpf, normalizeCpf, isValidCpf } from '@/lib/cpf'
 
-// Dias da semana em português (0 = Domingo, 1 = Segunda, ...)
 const DIAS_SEMANA_NOMES = [
   'Domingo',
   'Segunda-feira',
@@ -78,6 +65,17 @@ const DIAS_SEMANA_NOMES = [
   'Sábado',
 ]
 
+interface SelectedClient {
+  tipo: 'associado' | 'nao_socio'
+  memberId?: string
+  nome: string
+  cpf: string
+  telefone: string
+  email: string
+  isAdimplente?: boolean
+  atrasadosCount?: number
+}
+
 export default function AgendaPage() {
   const { toast } = useToast()
   const { user, perfil } = useAuth()
@@ -85,78 +83,72 @@ export default function AgendaPage() {
   const isProfissional = perfil === 'profissional'
   const isAdminOrAtendente = perfil === 'admin' || perfil === 'analista' || perfil === 'atendente'
 
-  // Estados de dados
+  // Wizard Step: 1 = Associado, 2 = Profissional, 3 = Agenda
+  const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1)
+
+  // Dados globais
   const [services, setServices] = useState<ServiceItem[]>([])
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [schedules, setSchedules] = useState<ProfessionalSchedule[]>([])
   const [members, setMembers] = useState<Member[]>([])
   const [loading, setLoading] = useState(true)
 
-  // Filtro de profissional selecionado
-  const [selectedServiceId, setSelectedServiceId] = useState<string>('')
-
-  // Controle de semana (offset)
-  const [weekOffset, setWeekOffset] = useState(0)
-
-  // Cache de adimplência de membros (id -> { isAdimplente: boolean })
+  // Cache de adimplência de membros (id -> { isAdimplente: boolean; atrasadosCount: number })
   const [adimplenciaCache, setAdimplenciaCache] = useState<
     Record<string, { isAdimplente: boolean; atrasadosCount: number }>
   >({})
 
-  // Modais
-  const [appointmentModalOpen, setAppointmentModalOpen] = useState(false)
-  const [blockModalOpen, setBlockModalOpen] = useState(false)
-  const [detailModalOpen, setDetailModalOpen] = useState(false)
-  const [configScheduleModalOpen, setConfigScheduleModalOpen] = useState(false)
-
-  // Item selecionado para detalhe / ação
-  const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null)
-  const [sendingEmail, setSendingEmail] = useState(false)
-
-  // Slot selecionado para agendamento rápido ou bloqueio
-  const [targetSlot, setTargetSlot] = useState<{
-    serviceId: string
-    dateStr: string
-    timeStr: string
-  } | null>(null)
-
-  // Form de Agendamento
-  const [tipoCliente, setTipoCliente] = useState<'associado' | 'nao_socio'>('associado')
-  const [selectedMemberId, setSelectedMemberId] = useState('')
+  // ===== PASSO 1: ESTADO DO CLIENTE (ASSOCIADO / NÃO SÓCIO) =====
+  const [tabClientType, setTabClientType] = useState<'associado' | 'nao_socio'>('associado')
   const [memberSearchQuery, setMemberSearchQuery] = useState('')
-  const [cpfQuery, setCpfQuery] = useState('')
-  const [nonMemberForm, setNonMemberForm] = useState<{
-    nome: string
-    cpf: string
-    telefone: string
-    email: string
-  }>({
+  const [selectedClient, setSelectedClient] = useState<SelectedClient | null>(null)
+
+  // Formulário de Não Sócio
+  const [nonMemberForm, setNonMemberForm] = useState({
     nome: '',
     cpf: '',
     telefone: '',
     email: '',
   })
-  const [observacoes, setObservacoes] = useState('')
-  const [submittingAppointment, setSubmittingAppointment] = useState(false)
-  const [nonMemberFoundMessage, setNonMemberFoundMessage] = useState('')
+  const [nonMemberAutoRecovered, setNonMemberAutoRecovered] = useState(false)
+  const [nonMemberSearchMsg, setNonMemberSearchMsg] = useState('')
 
-  // Form de Bloqueio
+  // ===== PASSO 2: PROFISSIONAL ESCOLHIDO =====
+  const [selectedService, setSelectedService] = useState<ServiceItem | null>(null)
+
+  // ===== PASSO 3: AGENDA (SEMANA, SLOTS, AÇÕES) =====
+  const [weekOffset, setWeekOffset] = useState(0)
+
+  // Modais de Ação no Passo 3
+  const [directBookingSlot, setDirectBookingSlot] = useState<{
+    dateStr: string
+    timeStr: string
+    formattedDate: string
+  } | null>(null)
+  const [directBookingObservacao, setDirectBookingObservacao] = useState('')
+  const [submittingBooking, setSubmittingBooking] = useState(false)
+
+  // Modal de Bloqueio (Profissional / Admin)
+  const [blockModalOpen, setBlockModalOpen] = useState(false)
+  const [targetBlockSlot, setTargetBlockSlot] = useState<{
+    dateStr: string
+    timeStr: string
+  } | null>(null)
   const [motivoBloqueio, setMotivoBloqueio] = useState('')
   const [submittingBlock, setSubmittingBlock] = useState(false)
 
-  // Form de Configuração de Horários (Admin)
-  const [configDiaSemana, setConfigDiaSemana] = useState<number>(1)
-  const [configHorariosInput, setConfigHorariosInput] = useState<string>('09:00, 10:00, 11:00')
-  const [submittingScheduleConfig, setSubmittingScheduleConfig] = useState(false)
+  // Modal de Detalhes do Agendamento (ao clicar em slot ocupado)
+  const [detailModalOpen, setDetailModalOpen] = useState(false)
+  const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null)
+  const [sendingEmail, setSendingEmail] = useState(false)
 
   // =================== CARGA DE DADOS ===================
   const fetchData = useCallback(async () => {
     try {
       setLoading(true)
-      // Carregar agendamentos cobrindo com folga a semana em foco (ou geral)
       const [sRes, aRes, scRes, mRes] = await Promise.all([
         getServices(),
-        getAppointments(undefined, undefined, selectedServiceId || undefined),
+        getAppointments(),
         getProfessionalSchedules(),
         getAllMembersSimple(),
       ])
@@ -166,35 +158,33 @@ export default function AgendaPage() {
       setSchedules(scRes)
       setMembers(mRes)
 
-      // Se for profissional, pré-selecionar o serviço dele (pelo email ou service_id)
+      // Se for profissional, identificar o serviço dele e pré-fixar
       if (isProfissional && sRes.length > 0) {
-        const myService = sRes.find(
-          (s) =>
-            (user?.service_id && s.id === user.service_id) ||
-            (s.email && user?.email && s.email.toLowerCase() === user.email.toLowerCase()) ||
-            (s.user_id && s.user_id === user?.id) ||
-            (user?.nome_completo &&
-              s.prestador.toLowerCase().includes(user.nome_completo.toLowerCase())),
-        )
+        const myService =
+          sRes.find(
+            (s) =>
+              (user?.service_id && s.id === user.service_id) ||
+              (s.email && user?.email && s.email.toLowerCase() === user.email.toLowerCase()) ||
+              (s.user_id && s.user_id === user?.id) ||
+              (user?.nome_completo &&
+                s.prestador.toLowerCase().includes(user.nome_completo.toLowerCase())),
+          ) || sRes[0]
+
         if (myService) {
-          setSelectedServiceId(myService.id)
-        } else if (!selectedServiceId && sRes[0]) {
-          setSelectedServiceId(sRes[0].id)
+          setSelectedService(myService)
         }
-      } else if (!selectedServiceId && sRes.length > 0) {
-        setSelectedServiceId(sRes[0].id)
       }
     } catch (err) {
       console.error(err)
       toast({
-        title: 'Erro ao carregar agenda',
-        description: 'Falha ao buscar dados dos serviços e agendamentos.',
+        title: 'Erro ao carregar dados',
+        description: 'Falha ao buscar profissionais, serviços ou agendamentos.',
         variant: 'destructive',
       })
     } finally {
       setLoading(false)
     }
-  }, [toast, isProfissional, user, selectedServiceId])
+  }, [toast, isProfissional, user])
 
   useEffect(() => {
     fetchData()
@@ -204,21 +194,26 @@ export default function AgendaPage() {
     fetchData()
   })
 
-  // Profissional atual filtrado
-  const activeService = useMemo(() => {
-    return services.find((s) => s.id === selectedServiceId) || services[0] || null
-  }, [services, selectedServiceId])
-
-  // Se for perfil Profissional, lista apenas o próprio serviço no seletor
-  const visibleServices = useMemo(() => {
-    if (!isProfissional) return services
-    if (!activeService) return services
-    // Profissional vê apenas a sua agenda
-    return services.filter((s) => s.id === activeService.id)
-  }, [services, isProfissional, activeService])
+  // Se o usuário logado for Profissional, o wizard já inicia no serviço dele e foca nos passos
+  useEffect(() => {
+    if (isProfissional && services.length > 0 && !selectedService) {
+      const myService =
+        services.find(
+          (s) =>
+            (user?.service_id && s.id === user.service_id) ||
+            (s.email && user?.email && s.email.toLowerCase() === user.email.toLowerCase()) ||
+            (s.user_id && s.user_id === user?.id) ||
+            (user?.nome_completo &&
+              s.prestador.toLowerCase().includes(user.nome_completo.toLowerCase())),
+        ) || services[0]
+      if (myService) {
+        setSelectedService(myService)
+      }
+    }
+  }, [isProfissional, services, user, selectedService])
 
   // =================== VERIFICAÇÃO DE ADIMPLÊNCIA EM LOTE ===================
-  // Carrega status de adimplência dos associados presentes nos agendamentos visíveis
+  // Carrega status de adimplência dos associados presentes nos agendamentos
   useEffect(() => {
     const memberIds = Array.from(
       new Set(
@@ -256,17 +251,16 @@ export default function AgendaPage() {
     }
   }, [appointments, adimplenciaCache])
 
-  // =================== CÁLCULO DOS DIAS DA SEMANA (LOCAL DATE AWARE) ===================
+  // =================== CÁLCULO DA SEMANA LOCAL-DATE AWARE ===================
   const pad2 = (n: number) => String(n).padStart(2, '0')
   const formatLocalDateStr = (d: Date) =>
     `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
 
   const weekDays = useMemo(() => {
     const now = new Date()
-    // Base zerada na data local do usuário
+    // Meio-dia local para evitar deslocamento UTC de fuso horário
     const curr = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0)
     const day = curr.getDay() // 0 = Domingo, 1 = Segunda, ...
-    // Segunda-feira como início da semana
     const diff = (day === 0 ? -6 : 1 - day) + weekOffset * 7
     curr.setDate(curr.getDate() + diff)
 
@@ -287,7 +281,6 @@ export default function AgendaPage() {
     return days
   }, [weekOffset])
 
-  // Rótulo claro da semana em foco (ex: "Semana de 06/10/2025 a 11/10/2025")
   const weekRangeLabel = useMemo(() => {
     if (weekDays.length < 6) return ''
     const start = weekDays[0].date.toLocaleDateString('pt-BR', {
@@ -303,58 +296,55 @@ export default function AgendaPage() {
     return `Semana de ${start} a ${end}`
   }, [weekDays])
 
-  // Horários configurados para o serviço selecionado no dia da semana
+  // =================== HORÁRIOS DO PROFISSIONAL ESCOLHIDO ===================
   const getSlotsForDay = useCallback(
     (dayOfWeek: number) => {
-      if (!activeService) return []
+      if (!selectedService) return []
       const sched = schedules.find(
-        (s) => s.service === activeService.id && s.dia_semana === dayOfWeek && s.ativo !== false,
+        (s) => s.service === selectedService.id && s.dia_semana === dayOfWeek && s.ativo !== false,
       )
       if (sched && Array.isArray(sched.horarios) && sched.horarios.length > 0) {
         return sched.horarios
       }
 
-      // Regra 1 (Fallback por padrão):
-      // Advogado: seg(1), qua(3), sex(5) -> 09:00, 10:00, 11:00
-      if (activeService.tipo === 'advogado') {
+      // Regras de escala padrão caso não haja configuração personalizada
+      if (selectedService.tipo === 'advogado') {
         if ([1, 3, 5].includes(dayOfWeek)) {
           return ['09:00', '10:00', '11:00']
         }
         return []
       }
 
-      // Massagista: dias úteis (1 a 5) pela manhã (08:00 - 12:00)
-      if (activeService.tipo === 'massagista') {
+      if (selectedService.tipo === 'massagista') {
         if ([1, 2, 3, 4, 5].includes(dayOfWeek)) {
           return ['08:00', '09:00', '10:00', '11:00', '12:00']
         }
         return []
       }
 
-      // Outros: dias úteis pela tarde (13:00 - 17:00)
+      // Demais serviços: tarde de segunda a sexta
       if ([1, 2, 3, 4, 5].includes(dayOfWeek)) {
         return ['13:00', '14:00', '15:00', '16:00', '17:00']
       }
 
       return []
     },
-    [activeService, schedules],
+    [selectedService, schedules],
   )
 
-  // Encontra agendamento ou bloqueio existente em determinado slot
+  // Encontra agendamento ou bloqueio existente
   const findSlotAppointment = useCallback(
     (dateStr: string, timeStr: string) => {
-      if (!activeService) return null
+      if (!selectedService) return null
       return (
         appointments.find((a) => {
-          if (a.service !== activeService.id) return false
+          if (a.service !== selectedService.id) return false
           if (a.status === 'cancelado') return false
 
           const raw = a.data_hora || ''
           const dStr = raw.substring(0, 10)
           if (dStr !== dateStr) return false
 
-          // Extrair HH:mm independente se ISO T ou espaço
           let aTime = ''
           const tIdx = raw.indexOf('T') >= 0 ? raw.indexOf('T') : raw.indexOf(' ')
           if (tIdx >= 0) {
@@ -368,87 +358,247 @@ export default function AgendaPage() {
         }) || null
       )
     },
-    [activeService, appointments],
+    [selectedService, appointments],
   )
 
-  // =================== BUSCA DE NÃO SÓCIO POR CPF ===================
-  const handleCpfLookup = async (cpf: string) => {
-    const clean = normalizeCpf(cpf)
-    setCpfQuery(cpf)
-    setNonMemberForm((prev) => ({ ...prev, cpf }))
+  // =================== BUSCA E SELEÇÃO DE ASSOCIADOS (PASSO 1) ===================
+  // Filtragem de associados no campo de busca (CPF com ou sem pontuação, ou nome)
+  const filteredMembers = useMemo(() => {
+    const q = memberSearchQuery.trim().toLowerCase()
+    if (!q) return members.slice(0, 15)
+    const cleanQ = normalizeCpf(q)
+
+    return members
+      .filter((m) => {
+        const matchName = m.nome.toLowerCase().includes(q)
+        const matchCpf = cleanQ && m.cpf ? normalizeCpf(m.cpf).includes(cleanQ) : false
+        return matchName || matchCpf
+      })
+      .slice(0, 20)
+  }, [members, memberSearchQuery])
+
+  const handleSelectMember = async (mem: Member) => {
+    let isAdimp = true
+    let atrasados = 0
+
+    if (adimplenciaCache[mem.id]) {
+      isAdimp = adimplenciaCache[mem.id].isAdimplente
+      atrasados = adimplenciaCache[mem.id].atrasadosCount
+    } else {
+      try {
+        const res = await checkMemberAdimplencia(mem.id)
+        isAdimp = res.isAdimplente
+        atrasados = res.atrasadosCount
+        setAdimplenciaCache((prev) => ({
+          ...prev,
+          [mem.id]: { isAdimplente: isAdimp, atrasadosCount: atrasados },
+        }))
+      } catch {
+        isAdimp = true
+      }
+    }
+
+    setSelectedClient({
+      tipo: 'associado',
+      memberId: mem.id,
+      nome: mem.nome,
+      cpf: mem.cpf ? formatCpf(mem.cpf) : '',
+      telefone: mem.telefone || '',
+      email: mem.email || '',
+      isAdimplente: isAdimp,
+      atrasadosCount: atrasados,
+    })
+  }
+
+  // =================== NÃO SÓCIO: LOOKUP AUTOMÁTICO POR CPF ===================
+  const handleNonMemberCpfChange = async (cpfInput: string) => {
+    setNonMemberForm((prev) => ({ ...prev, cpf: cpfInput }))
+    const clean = normalizeCpf(cpfInput)
+    setNonMemberSearchMsg('')
 
     if (clean.length === 11) {
-      // 1. Verificar se é associado existente na base members
-      const existingMember = members.find((m) => normalizeCpf(m.cpf || '') === clean)
-      if (existingMember) {
-        setTipoCliente('associado')
-        setSelectedMemberId(existingMember.id)
-        setNonMemberFoundMessage(
-          `Associado identificado: ${existingMember.nome}. Alternando para tipo "Associado".`,
-        )
+      if (!isValidCpf(clean)) {
+        setNonMemberSearchMsg('CPF inválido. Verifique os dígitos.')
         return
       }
 
-      // 2. Buscar em non_members
+      // 1. Checar se já é associado
+      const existingMember = members.find((m) => normalizeCpf(m.cpf || '') === clean)
+      if (existingMember) {
+        setNonMemberSearchMsg(
+          `Este CPF pertence ao associado ${existingMember.nome}. Alternando para "Associado".`,
+        )
+        await handleSelectMember(existingMember)
+        setTabClientType('associado')
+        return
+      }
+
+      // 2. Buscar em não sócios anteriores
       try {
-        const nonMem = await findNonMemberByCpf(clean)
-        if (nonMem) {
+        const found = await findNonMemberByCpf(clean)
+        if (found) {
           setNonMemberForm({
-            nome: nonMem.nome,
-            cpf: formatCpf(nonMem.cpf),
-            telefone: nonMem.telefone || '',
-            email: nonMem.email || '',
+            nome: found.nome,
+            cpf: formatCpf(found.cpf),
+            telefone: found.telefone || '',
+            email: found.email || '',
           })
-          setNonMemberFoundMessage(
-            `Cadastro recuperado para "${nonMem.nome}". Dados preenchidos automaticamente.`,
+          setNonMemberAutoRecovered(true)
+          setNonMemberSearchMsg(
+            `Cadastro recuperado para "${found.nome}". Dados preenchidos automaticamente.`,
           )
         } else {
-          setNonMemberFoundMessage('')
+          setNonMemberAutoRecovered(false)
+          setNonMemberSearchMsg('')
         }
       } catch (err) {
-        console.warn('Erro ao buscar não associado:', err)
+        console.warn('Erro ao consultar não sócio:', err)
       }
+    } else {
+      setNonMemberAutoRecovered(false)
     }
   }
 
-  // =================== AÇÕES DE SLOT ===================
-  const handleOpenAgendar = (dateStr: string, timeStr: string) => {
-    if (!activeService) return
-    setTargetSlot({ serviceId: activeService.id, dateStr, timeStr })
-    setTipoCliente('associado')
-    setSelectedMemberId(members[0]?.id || '')
-    setMemberSearchQuery('')
-    setCpfQuery('')
-    setNonMemberForm({ nome: '', cpf: '', telefone: '', email: '' })
-    setObservacoes('')
-    setNonMemberFoundMessage('')
-    setAppointmentModalOpen(true)
+  const handleConfirmNonMember = () => {
+    if (!nonMemberForm.nome.trim()) {
+      toast({
+        title: 'Nome obrigatório',
+        description: 'Informe o nome do não sócio.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    const cleanCpf = normalizeCpf(nonMemberForm.cpf)
+    if (cleanCpf && !isValidCpf(cleanCpf)) {
+      toast({
+        title: 'CPF inválido',
+        description: 'Verifique o número do CPF informado.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setSelectedClient({
+      tipo: 'nao_socio',
+      nome: nonMemberForm.nome.trim(),
+      cpf: cleanCpf ? formatCpf(cleanCpf) : '',
+      telefone: nonMemberForm.telefone.trim(),
+      email: nonMemberForm.email.trim(),
+    })
   }
 
-  const handleOpenBloquear = (dateStr: string, timeStr: string) => {
-    if (!activeService) return
-    setTargetSlot({ serviceId: activeService.id, dateStr, timeStr })
+  // =================== NAVEGAÇÃO DO WIZARD ===================
+  const canProceedToStep2 = !!selectedClient
+  const canProceedToStep3 = !!selectedClient && !!selectedService
+
+  const goToStep = (step: 1 | 2 | 3) => {
+    if (step === 2 && !canProceedToStep2) {
+      toast({
+        title: 'Identificação necessária',
+        description: 'Localize e selecione um associado ou preencha os dados do não sócio.',
+        variant: 'destructive',
+      })
+      return
+    }
+    if (step === 3 && !canProceedToStep3) {
+      toast({
+        title: 'Profissional necessário',
+        description: 'Selecione um profissional para ver a agenda.',
+        variant: 'destructive',
+      })
+      return
+    }
+    setCurrentStep(step)
+  }
+
+  // =================== PASSO 3: CLIQUE DIRETO NO "+ AGENDAR" ===================
+  const handleOpenDirectBooking = (dateStr: string, timeStr: string) => {
+    const dParts = dateStr.split('-')
+    const formatted = `${dParts[2]}/${dParts[1]}/${dParts[0]}`
+    setDirectBookingSlot({
+      dateStr,
+      timeStr,
+      formattedDate: formatted,
+    })
+    setDirectBookingObservacao('')
+  }
+
+  const handleConfirmDirectBooking = async () => {
+    if (!directBookingSlot || !selectedService || !selectedClient) return
+
+    setSubmittingBooking(true)
+    const fullIsoDate = `${directBookingSlot.dateStr}T${directBookingSlot.timeStr}:00.000Z`
+
+    try {
+      const created = await createAppointment({
+        service: selectedService.id,
+        member: selectedClient.tipo === 'associado' ? selectedClient.memberId : undefined,
+        data_hora: fullIsoDate,
+        status: 'agendado',
+        tipo_cliente: selectedClient.tipo,
+        nome_cliente: selectedClient.nome,
+        cpf_cliente: selectedClient.cpf ? normalizeCpf(selectedClient.cpf) : '',
+        telefone_cliente: selectedClient.telefone,
+        email_cliente: selectedClient.email,
+        observacao: directBookingObservacao.trim(),
+      })
+
+      toast({
+        title: 'Agendamento confirmado!',
+        description: `${selectedClient.nome} agendado para ${directBookingSlot.formattedDate} às ${directBookingSlot.timeStr}h com ${selectedService.prestador}.`,
+      })
+
+      // Disparo em segundo plano do e-mail com anexo .ics (RFC 5545)
+      const targetEmail = selectedClient.email || created.email_cliente
+      if (targetEmail) {
+        sendAppointmentConfirmationEmail(created.id).then((emailRes) => {
+          if (emailRes.success) {
+            toast({
+              title: 'Convite enviado!',
+              description: `E-mail de confirmação com .ics enviado para ${targetEmail}.`,
+            })
+          }
+        })
+      }
+
+      setDirectBookingSlot(null)
+      fetchData()
+    } catch (err: unknown) {
+      toast({
+        title: 'Não foi possível agendar',
+        description: err instanceof Error ? err.message : 'Falha na validação do agendamento.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSubmittingBooking(false)
+    }
+  }
+
+  // =================== BLOQUEIO / DESBLOQUEIO DE SLOT ===================
+  const handleOpenBlockSlot = (dateStr: string, timeStr: string) => {
+    setTargetBlockSlot({ dateStr, timeStr })
     setMotivoBloqueio('Horário bloqueado pelo profissional')
     setBlockModalOpen(true)
   }
 
-  const handleConfirmBloqueio = async () => {
-    if (!targetSlot) return
+  const handleConfirmBlockSlot = async () => {
+    if (!targetBlockSlot || !selectedService) return
     setSubmittingBlock(true)
     try {
-      const fullIsoDate = `${targetSlot.dateStr}T${targetSlot.timeStr}:00.000Z`
+      const fullIsoDate = `${targetBlockSlot.dateStr}T${targetBlockSlot.timeStr}:00.000Z`
       const operName = user?.nome_completo || user?.name || user?.email || 'Profissional'
 
       await blockAppointmentSlot({
-        serviceId: targetSlot.serviceId,
+        serviceId: selectedService.id,
         dataHora: fullIsoDate,
         motivo: motivoBloqueio || 'Bloqueado',
         bloqueadoPor: operName,
       })
 
       toast({
-        title: 'Horário bloqueado com sucesso',
-        description: `${targetSlot.dateStr} às ${targetSlot.timeStr}h bloqueado para agendamentos.`,
+        title: 'Horário bloqueado',
+        description: `${targetBlockSlot.dateStr.split('-').reverse().join('/')} às ${targetBlockSlot.timeStr}h bloqueado.`,
       })
       setBlockModalOpen(false)
       fetchData()
@@ -483,156 +633,7 @@ export default function AgendaPage() {
     }
   }
 
-  // =================== SALVAR AGENDAMENTO ===================
-  const handleSaveAppointment = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!targetSlot || !activeService) return
-
-    // Validação frontend de compatibilidade de dia e horário
-    const selDay = weekDays.find((d) => d.dateStr === targetSlot.dateStr)
-    const allowedSlots = selDay ? getSlotsForDay(selDay.dayOfWeek) : []
-    if (allowedSlots.length === 0) {
-      toast({
-        title: 'Dia incompatível com a agenda',
-        description: `O profissional (${activeService.prestador}) não atende no dia selecionado. Escolha um horário disponível na agenda dele.`,
-        variant: 'destructive',
-      })
-      return
-    }
-    if (!allowedSlots.includes(targetSlot.timeStr)) {
-      toast({
-        title: 'Horário não disponível',
-        description: `O horário ${targetSlot.timeStr}h não consta na agenda do profissional. Horários permitidos neste dia: ${allowedSlots.join(', ')}.`,
-        variant: 'destructive',
-      })
-      return
-    }
-
-    const fullIsoDate = `${targetSlot.dateStr}T${targetSlot.timeStr}:00.000Z`
-
-    if (tipoCliente === 'associado') {
-      if (!selectedMemberId) {
-        toast({
-          title: 'Atenção',
-          description: 'Selecione o associado.',
-          variant: 'destructive',
-        })
-        return
-      }
-
-      const mem = members.find((m) => m.id === selectedMemberId)
-      setSubmittingAppointment(true)
-
-      try {
-        const created = await createAppointment({
-          service: activeService.id,
-          member: selectedMemberId,
-          data_hora: fullIsoDate,
-          status: 'agendado',
-          tipo_cliente: 'associado',
-          nome_cliente: mem?.nome || '',
-          cpf_cliente: mem?.cpf ? normalizeCpf(mem.cpf) : '',
-          telefone_cliente: mem?.telefone || '',
-          email_cliente: mem?.email || '',
-          observacao: observacoes,
-        })
-
-        toast({
-          title: 'Agendamento confirmado!',
-          description: `Atendimento agendado para ${mem?.nome}.`,
-        })
-
-        // Disparo automático de e-mail de confirmação em segundo plano com .ics
-        const emailDestino = mem?.email || created.email_cliente
-        if (emailDestino) {
-          sendAppointmentConfirmationEmail(created.id).then((emailRes) => {
-            if (emailRes.success) {
-              toast({
-                title: 'E-mail enviado',
-                description: `Convite de calendário encaminhado para ${emailDestino}.`,
-              })
-            }
-          })
-        }
-
-        setAppointmentModalOpen(false)
-        fetchData()
-      } catch (err: unknown) {
-        toast({
-          title: 'Conflito ou Erro',
-          description: err instanceof Error ? err.message : 'Falha ao salvar agendamento.',
-          variant: 'destructive',
-        })
-      } finally {
-        setSubmittingAppointment(false)
-      }
-    } else {
-      // Não sócio
-      if (!nonMemberForm.nome.trim()) {
-        toast({
-          title: 'Atenção',
-          description: 'Informe o nome completo do interessado.',
-          variant: 'destructive',
-        })
-        return
-      }
-
-      const cleanCpf = normalizeCpf(nonMemberForm.cpf)
-      if (cleanCpf && !isValidCpf(cleanCpf)) {
-        toast({
-          title: 'CPF inválido',
-          description: 'Verifique os 11 dígitos do CPF informado.',
-          variant: 'destructive',
-        })
-        return
-      }
-
-      setSubmittingAppointment(true)
-      try {
-        const created = await createAppointment({
-          service: activeService.id,
-          data_hora: fullIsoDate,
-          status: 'agendado',
-          tipo_cliente: 'nao_socio',
-          nome_cliente: nonMemberForm.nome.trim(),
-          cpf_cliente: cleanCpf,
-          telefone_cliente: nonMemberForm.telefone.trim(),
-          email_cliente: nonMemberForm.email.trim(),
-          observacao: observacoes,
-        })
-
-        toast({
-          title: 'Agendamento de Não Sócio confirmado!',
-          description: `Cadastrado para ${nonMemberForm.nome}.`,
-        })
-
-        const emailNaoSocio = nonMemberForm.email.trim() || created.email_cliente
-        if (emailNaoSocio) {
-          sendAppointmentConfirmationEmail(created.id).then((emailRes) => {
-            if (emailRes.success) {
-              toast({
-                title: 'E-mail enviado',
-                description: `Convite de calendário encaminhado para ${emailNaoSocio}.`,
-              })
-            }
-          })
-        }
-
-        setAppointmentModalOpen(false)
-        fetchData()
-      } catch (err: unknown) {
-        toast({
-          title: 'Conflito ou Erro',
-          description: err instanceof Error ? err.message : 'Falha ao salvar agendamento.',
-          variant: 'destructive',
-        })
-      } finally {
-        setSubmittingAppointment(false)
-      }
-    }
-  }
-
-  // =================== CANCELAR AGENDAMENTO ===================
+  // =================== CANCELAMENTO E REENVIO DE CONVITE ===================
   const handleCancelAppointment = async (appointmentId: string) => {
     if (!confirm('Deseja realmente cancelar este agendamento?')) return
     try {
@@ -649,7 +650,6 @@ export default function AgendaPage() {
     }
   }
 
-  // =================== REENVIAR E-MAIL / BAIXAR .ICS ===================
   const handleSendEmailConfirmation = async (appId: string) => {
     setSendingEmail(true)
     try {
@@ -661,10 +661,8 @@ export default function AgendaPage() {
         })
       } else {
         toast({
-          title: 'Aviso de envio de e-mail',
-          description:
-            res.message ||
-            'Não foi possível disparar pelo SMTP. O convite .ics pode ser baixado diretamente pelo botão.',
+          title: 'Aviso',
+          description: res.message || 'O convite .ics pode ser baixado manualmente.',
           variant: 'default',
         })
       }
@@ -684,67 +682,10 @@ export default function AgendaPage() {
     }
   }
 
-  // =================== SALVAR CONFIGURAÇÃO DE DIAS E HORÁRIOS ===================
-  const handleSaveScheduleConfig = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!activeService) return
-
-    const slots = configHorariosInput
-      .split(/[,;\n]/)
-      .map((s) => s.trim())
-      .filter((s) => /^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/.test(s))
-
-    if (slots.length === 0) {
-      toast({
-        title: 'Formato inválido',
-        description:
-          'Informe os horários no formato HH:mm separados por vírgula (ex: 09:00, 10:00).',
-        variant: 'destructive',
-      })
-      return
-    }
-
-    setSubmittingScheduleConfig(true)
-    try {
-      await saveProfessionalSchedule({
-        service: activeService.id,
-        dia_semana: configDiaSemana,
-        horarios: slots,
-        ativo: true,
-      })
-
-      toast({
-        title: 'Horários atualizados!',
-        description: `Grade de ${DIAS_SEMANA_NOMES[configDiaSemana]} configurada com ${slots.length} horários.`,
-      })
-      setConfigScheduleModalOpen(false)
-      fetchData()
-    } catch (err: unknown) {
-      toast({
-        title: 'Erro ao configurar',
-        description: err instanceof Error ? err.message : 'Falha ao salvar horários.',
-        variant: 'destructive',
-      })
-    } finally {
-      setSubmittingScheduleConfig(false)
-    }
-  }
-
-  // Filtragem de associados para o autocomplete modal
-  const filteredMembersList = useMemo(() => {
-    if (!memberSearchQuery.trim()) return members.slice(0, 50)
-    const q = memberSearchQuery.toLowerCase().trim()
-    const qCpf = normalizeCpf(q)
-    return members.filter(
-      (m) =>
-        m.nome.toLowerCase().includes(q) ||
-        (m.cpf && normalizeCpf(m.cpf).includes(qCpf || q)) ||
-        (m.email && m.email.toLowerCase().includes(q)),
-    )
-  }, [members, memberSearchQuery])
-
   // =================== RENDERIZAÇÃO DO SEMÁFORO DE CORES ===================
-  // Regra 4: 🟢 verde = associado adimplente; 🟡 amarelo = associado inadimplente; 🔴 vermelho = não sócio
+  // 🟢 verde = associado adimplente
+  // 🟡 amarelo = associado inadimplente
+  // 🔴 vermelho = não sócio
   const renderClientBadge = (app: Appointment) => {
     if (app.bloqueado || app.status === 'bloqueado') {
       return (
@@ -770,7 +711,6 @@ export default function AgendaPage() {
       )
     }
 
-    // É Associado: checar adimplência no cache
     const memberId = app.member as string
     const status = adimplenciaCache[memberId]
     const isAdimplente = status ? status.isAdimplente : true
@@ -807,348 +747,290 @@ export default function AgendaPage() {
   return (
     <div className="space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-[#0F3A4D] flex items-center gap-2">
             <CalendarDays className="h-7 w-7 text-[#2E9E6B]" />
-            Agenda de Serviços & Atendimentos
+            Agenda de Serviços
           </h2>
           <p className="text-sm text-slate-500">
-            {isProfissional
-              ? 'Acesso profissional: consulte sua agenda, visualize atendimentos e bloqueie horários livres.'
-              : 'Gestão de horários por profissional, bloqueios, agendamentos para associados e não associados.'}
+            Fluxo simplificado: <strong>Associado → Profissional → Agenda</strong> (escolha o dia e
+            hora e confirme com um clique).
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Botão de configuração de horários visível para Administradores */}
-          {isAdminOrAtendente && activeService && (
-            <Button
-              onClick={() => {
-                const s = schedules.find((sc) => sc.service === activeService.id)
-                if (s && s.horarios) {
-                  setConfigDiaSemana(s.dia_semana)
-                  setConfigHorariosInput(s.horarios.join(', '))
-                } else {
-                  setConfigHorariosInput('09:00, 10:00, 11:00')
-                }
-                setConfigScheduleModalOpen(true)
-              }}
-              variant="outline"
-              className="border-teal-700/30 text-[#0F3A4D] hover:bg-teal-50 gap-2 h-10 shadow-sm text-xs"
-            >
-              <Settings className="h-4 w-4 text-[#2E9E6B]" />
-              Ajustar Horários do Profissional
-            </Button>
-          )}
-
-          {isAdminOrAtendente && (
-            <Button
-              onClick={() => {
-                // Encontrar o primeiro dia e horário disponível na semana em foco
-                let foundDate = ''
-                let foundTime = ''
-                for (const dItem of weekDays) {
-                  const slots = getSlotsForDay(dItem.dayOfWeek)
-                  for (const slotTime of slots) {
-                    const existingApp = findSlotAppointment(dItem.dateStr, slotTime)
-                    if (!existingApp) {
-                      foundDate = dItem.dateStr
-                      foundTime = slotTime
-                      break
-                    }
-                  }
-                  if (foundDate) break
-                }
-
-                if (foundDate && foundTime) {
-                  handleOpenAgendar(foundDate, foundTime)
-                } else if (weekDays[0]) {
-                  const firstSlots = getSlotsForDay(weekDays[0].dayOfWeek)
-                  handleOpenAgendar(weekDays[0].dateStr, firstSlots[0] || '09:00')
-                }
-              }}
-              className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-2 h-10 shadow-sm text-xs"
-            >
-              <Plus className="h-4 w-4" />
-              Novo Agendamento
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {/* Barra de Seleção de Profissional, Navegação Semanal e Legenda do Semáforo */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          {/* Seletor de Profissional */}
-          <div className="flex items-center gap-3">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#0F3A4D] flex items-center gap-1.5 shrink-0">
-              <Briefcase className="h-4 w-4 text-[#2E9E6B]" />
-              Profissional:
+        {/* Resumo do fluxo selecionado (se houver dados preenchidos) */}
+        {selectedClient && (
+          <div className="flex items-center gap-2 text-xs bg-emerald-50 border border-emerald-200 text-emerald-900 px-3 py-1.5 rounded-lg shadow-sm">
+            <span className="flex items-center gap-1 font-semibold">
+              <span
+                className={`h-2.5 w-2.5 rounded-full ${
+                  selectedClient.tipo === 'nao_socio'
+                    ? 'bg-red-500'
+                    : selectedClient.isAdimplente
+                      ? 'bg-emerald-500'
+                      : 'bg-amber-400'
+                }`}
+              />
+              {selectedClient.nome}
             </span>
-
-            {isProfissional && visibleServices.length === 1 ? (
-              <div className="h-9 px-3 flex items-center rounded-lg border border-teal-200 bg-teal-50/70 text-xs font-bold text-[#0F3A4D]">
-                {visibleServices[0]?.prestador} ({visibleServices[0]?.tipo.toUpperCase()})
-              </div>
-            ) : (
-              <Select value={selectedServiceId} onValueChange={setSelectedServiceId}>
-                <SelectTrigger className="h-9 w-72 text-xs bg-slate-50 font-medium">
-                  <SelectValue placeholder="Selecione o profissional" />
-                </SelectTrigger>
-                <SelectContent>
-                  {visibleServices.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.prestador} — {s.tipo.toUpperCase()}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-
-            {activeService && (
-              <Badge variant="outline" className="hidden sm:inline-flex text-[11px] text-slate-600">
-                {activeService.dias_semana || 'Conforme escala'} &bull;{' '}
-                {activeService.horario || 'Horário padrão'}
-              </Badge>
+            {selectedService && (
+              <>
+                <span className="text-emerald-400">&bull;</span>
+                <span className="font-medium text-emerald-800">
+                  {selectedService.prestador} ({selectedService.tipo.toUpperCase()})
+                </span>
+              </>
             )}
           </div>
-
-          {/* Navegação Semanal com rótulo claro */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
-            <span className="text-xs font-semibold text-[#0F3A4D] bg-slate-100/90 px-2.5 py-1 rounded-md border border-slate-200">
-              {weekRangeLabel}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setWeekOffset((w) => w - 1)}
-                className="h-8 gap-1 text-xs"
-                title="Semana anterior"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" /> Anterior
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setWeekOffset(0)}
-                className={`h-8 text-xs ${weekOffset === 0 ? 'bg-teal-50 font-bold border-teal-300' : ''}`}
-                title="Voltar para a semana atual"
-              >
-                Semana Atual
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setWeekOffset((w) => w + 1)}
-                className="h-8 gap-1 text-xs"
-                title="Próxima semana"
-              >
-                Próxima <ChevronRight className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
-        </div>
-
-        {/* Legenda do Semáforo (Regra 4) */}
-        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex flex-wrap items-center gap-4">
-            <span className="font-semibold text-slate-700">Legenda de Cores:</span>
-            <div className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded-full bg-emerald-500 shadow-sm" />
-              <span className="text-slate-600">
-                🟢 <strong>Verde:</strong> Associado adimplente
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded-full bg-amber-400 shadow-sm" />
-              <span className="text-slate-600">
-                🟡 <strong>Amarelo:</strong> Associado inadimplente
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded-full bg-red-500 shadow-sm" />
-              <span className="text-slate-600">
-                🔴 <strong>Vermelho:</strong> Não sócio
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded bg-slate-300 border border-slate-400" />
-              <span className="text-slate-600">
-                🔒 <strong>Cinza:</strong> Slot bloqueado
-              </span>
-            </div>
-          </div>
-
-          <div className="text-[11px] text-slate-400 flex items-center gap-1">
-            <Mail className="h-3.5 w-3.5 text-[#2E9E6B]" />
-            Envio automático de convite .ics para Google Agenda e Outlook
-          </div>
-        </div>
+        )}
       </div>
 
-      {/* Grade Semanal de Slots por Profissional */}
-      <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
-        {weekDays.map((dItem, colIdx) => {
-          const { dateStr, dayOfWeek, label } = dItem
-          const isToday = new Date().toISOString().substring(0, 10) === dateStr
-          const daySlots = getSlotsForDay(dayOfWeek)
-
-          return (
+      {/* =========================================================================
+          INDICADOR DE PROGRESSO DO WIZARD (3 PASSOS SEQUENCIAIS)
+         ========================================================================= */}
+      <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+        <div className="grid grid-cols-3 gap-2">
+          {/* Passo 1 */}
+          <button
+            type="button"
+            onClick={() => setCurrentStep(1)}
+            className={`flex items-center gap-3 p-2.5 rounded-lg text-left transition-all ${
+              currentStep === 1
+                ? 'bg-[#0F3A4D] text-white shadow'
+                : selectedClient
+                  ? 'bg-emerald-50 border border-emerald-200 text-emerald-900 hover:bg-emerald-100/70'
+                  : 'bg-slate-50 border border-slate-200 text-slate-500'
+            }`}
+          >
             <div
-              key={colIdx}
-              className={`rounded-xl border ${
-                isToday
-                  ? 'border-[#2E9E6B] bg-emerald-50/30 ring-1 ring-[#2E9E6B]/30'
-                  : 'border-slate-200 bg-white'
-              } p-3 shadow-sm min-h-[460px] flex flex-col`}
+              className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                currentStep === 1
+                  ? 'bg-white text-[#0F3A4D]'
+                  : selectedClient
+                    ? 'bg-[#2E9E6B] text-white'
+                    : 'bg-slate-200 text-slate-600'
+              }`}
             >
-              {/* Header do Dia */}
-              <div className="flex items-center justify-between border-b pb-2 mb-3">
-                <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#0F3A4D] block">
-                    {label.split('-')[0]}
-                  </span>
-                  <span className="text-sm font-semibold text-slate-800">
-                    {dItem.date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}
-                  </span>
-                </div>
-                {isToday && (
-                  <Badge className="bg-[#2E9E6B] text-white text-[10px] px-1.5 py-0">Hoje</Badge>
-                )}
+              {selectedClient && currentStep !== 1 ? <Check className="h-4 w-4" /> : '1'}
+            </div>
+            <div className="min-w-0 flex-1">
+              <span className="text-[10px] uppercase font-bold tracking-wider opacity-80 block">
+                Passo 1
+              </span>
+              <span className="text-xs font-semibold truncate block">
+                {selectedClient ? selectedClient.nome : 'Associado / Interessado'}
+              </span>
+            </div>
+          </button>
+
+          {/* Passo 2 */}
+          <button
+            type="button"
+            onClick={() => goToStep(2)}
+            disabled={!canProceedToStep2}
+            className={`flex items-center gap-3 p-2.5 rounded-lg text-left transition-all ${
+              currentStep === 2
+                ? 'bg-[#0F3A4D] text-white shadow'
+                : selectedService
+                  ? 'bg-emerald-50 border border-emerald-200 text-emerald-900 hover:bg-emerald-100/70'
+                  : canProceedToStep2
+                    ? 'bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100'
+                    : 'bg-slate-50 border border-slate-100 text-slate-400 opacity-60 cursor-not-allowed'
+            }`}
+          >
+            <div
+              className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                currentStep === 2
+                  ? 'bg-white text-[#0F3A4D]'
+                  : selectedService
+                    ? 'bg-[#2E9E6B] text-white'
+                    : 'bg-slate-200 text-slate-600'
+              }`}
+            >
+              {selectedService && currentStep !== 2 ? <Check className="h-4 w-4" /> : '2'}
+            </div>
+            <div className="min-w-0 flex-1">
+              <span className="text-[10px] uppercase font-bold tracking-wider opacity-80 block">
+                Passo 2
+              </span>
+              <span className="text-xs font-semibold truncate block">
+                {selectedService ? selectedService.prestador : 'Profissional'}
+              </span>
+            </div>
+          </button>
+
+          {/* Passo 3 */}
+          <button
+            type="button"
+            onClick={() => goToStep(3)}
+            disabled={!canProceedToStep3}
+            className={`flex items-center gap-3 p-2.5 rounded-lg text-left transition-all ${
+              currentStep === 3
+                ? 'bg-[#0F3A4D] text-white shadow'
+                : canProceedToStep3
+                  ? 'bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100'
+                  : 'bg-slate-50 border border-slate-100 text-slate-400 opacity-60 cursor-not-allowed'
+            }`}
+          >
+            <div
+              className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                currentStep === 3 ? 'bg-white text-[#0F3A4D]' : 'bg-slate-200 text-slate-600'
+              }`}
+            >
+              3
+            </div>
+            <div className="min-w-0 flex-1">
+              <span className="text-[10px] uppercase font-bold tracking-wider opacity-80 block">
+                Passo 3
+              </span>
+              <span className="text-xs font-semibold truncate block">Grade & +Agendar</span>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      {/* =========================================================================
+          PASSO 1: IDENTIFICAR ASSOCIADO OU NÃO SÓCIO
+         ========================================================================= */}
+      {currentStep === 1 && (
+        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <h3 className="text-lg font-bold text-[#0F3A4D] flex items-center gap-2">
+                <UserCheck className="h-5 w-5 text-[#2E9E6B]" />
+                Passo 1: Identificar o Associado ou Não Sócio
+              </h3>
+              <p className="text-xs text-slate-500">
+                Localize na lista de associados ou preencha o formulário rápido de não sócio.
+              </p>
+            </div>
+
+            {/* Alternância de Abas */}
+            <div className="flex items-center bg-slate-100 p-1 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setTabClientType('associado')}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                  tabClientType === 'associado'
+                    ? 'bg-white text-[#0F3A4D] shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Associado CAMPEC
+              </button>
+              <button
+                type="button"
+                onClick={() => setTabClientType('nao_socio')}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                  tabClientType === 'nao_socio'
+                    ? 'bg-white text-red-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Não Sócio (🔴)
+              </button>
+            </div>
+          </div>
+
+          {/* ABA 1: ASSOCIADO */}
+          {tabClientType === 'associado' && (
+            <div className="space-y-4">
+              {/* Campo de Busca */}
+              <div className="relative">
+                <Search className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+                <Input
+                  type="text"
+                  placeholder="Buscar associado por CPF (com máscara ou só números) ou por nome..."
+                  value={memberSearchQuery}
+                  onChange={(e) => setMemberSearchQuery(e.target.value)}
+                  className="pl-10 h-10 text-sm bg-slate-50/50 border-slate-200 focus:bg-white"
+                />
               </div>
 
-              {/* Lista de Slots Configuradas para o dia */}
-              <div className="space-y-2.5 flex-1">
-                {daySlots.length === 0 ? (
-                  <div className="py-12 text-center text-slate-400">
-                    <Clock className="h-6 w-6 mx-auto mb-1 opacity-30" />
-                    <p className="text-[11px]">Sem atendimento previsto</p>
+              {/* Lista de Resultados com Semáforo de Cores */}
+              <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+                {filteredMembers.length === 0 ? (
+                  <div className="text-center py-8 text-slate-400 text-xs">
+                    Nenhum associado encontrado para "{memberSearchQuery}".
                   </div>
                 ) : (
-                  daySlots.map((timeStr) => {
-                    const appointment = findSlotAppointment(dateStr, timeStr)
-                    const isBlocked =
-                      appointment && (appointment.bloqueado || appointment.status === 'bloqueado')
+                  filteredMembers.map((m) => {
+                    const status = adimplenciaCache[m.id]
+                    const isAdimp = status ? status.isAdimplente : true
+                    const isSelected =
+                      selectedClient?.tipo === 'associado' && selectedClient.memberId === m.id
 
-                    // Caso 1: Slot Bloqueado
-                    if (isBlocked) {
-                      return (
-                        <div
-                          key={timeStr}
-                          className="rounded-lg border border-slate-300 bg-slate-100 p-2 text-xs relative group transition-all"
-                        >
-                          <div className="flex items-center justify-between text-slate-600 mb-1">
-                            <span className="font-bold flex items-center gap-1 text-[11px]">
-                              <Clock className="h-3 w-3" />
-                              {timeStr}
-                            </span>
-                            <span className="text-[10px] font-semibold text-slate-500 bg-slate-200 px-1.5 py-0.2 rounded">
-                              Bloqueado
-                            </span>
-                          </div>
-
-                          <div className="text-[11px] text-slate-500 italic truncate mb-2">
-                            {appointment.motivo_bloqueio || 'Horário reservado/bloqueado'}
-                          </div>
-
-                          {/* Botão de desbloquear acessível ao profissional ou admin */}
-                          <div className="pt-1 border-t border-slate-200 flex justify-end">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => handleDesbloquearSlot(appointment.id)}
-                              className="h-6 text-[10px] text-teal-800 hover:bg-teal-100/60 hover:text-teal-900 gap-1 px-1.5"
-                              title="Desbloquear este horário"
-                            >
-                              <Unlock className="h-3 w-3" /> Desbloquear
-                            </Button>
-                          </div>
-                        </div>
-                      )
-                    }
-
-                    // Caso 2: Slot Ocupado (Agendamento de Associado ou Não Sócio)
-                    if (appointment) {
-                      return (
-                        <div
-                          key={timeStr}
-                          className="rounded-lg border border-teal-200 bg-white p-2 text-xs shadow-sm relative group hover:border-teal-400 transition-all cursor-pointer"
-                          onClick={() => {
-                            setSelectedAppointment(appointment)
-                            setDetailModalOpen(true)
-                          }}
-                        >
-                          <div className="flex items-center justify-between mb-1">
-                            <span className="font-bold text-[#0F3A4D] flex items-center gap-1 text-[11px]">
-                              <Clock className="h-3 w-3 text-teal-600" />
-                              {timeStr}
-                            </span>
-                            {appointment.email_enviado && (
-                              <span title="Convite de e-mail enviado">
-                                <Mail className="h-3 w-3 text-emerald-600" />
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="mb-1.5">{renderClientBadge(appointment)}</div>
-
-                          {appointment.observacao && (
-                            <div className="text-[10px] text-slate-500 truncate mb-1">
-                              Obs: {appointment.observacao}
-                            </div>
-                          )}
-
-                          <div className="text-[10px] text-teal-700 font-medium pt-1 border-t border-slate-100 flex items-center justify-between">
-                            <span>Ver detalhes</span>
-                            <span className="text-slate-400">&rsaquo;</span>
-                          </div>
-                        </div>
-                      )
-                    }
-
-                    // Caso 3: Slot Livre (Disponível para agendamento ou bloqueio)
                     return (
                       <div
-                        key={timeStr}
-                        className="rounded-lg border border-dashed border-emerald-200 bg-emerald-50/20 p-2 text-xs flex flex-col justify-between hover:bg-emerald-50/60 transition-all"
+                        key={m.id}
+                        onClick={() => handleSelectMember(m)}
+                        className={`p-3 rounded-lg border text-xs flex items-center justify-between cursor-pointer transition-all ${
+                          isSelected
+                            ? 'border-[#2E9E6B] bg-emerald-50/70 ring-1 ring-[#2E9E6B]'
+                            : 'border-slate-200 hover:border-teal-300 hover:bg-slate-50/60'
+                        }`}
                       >
-                        <div className="flex items-center justify-between mb-2">
-                          <span className="font-bold text-slate-700 flex items-center gap-1 text-[11px]">
-                            <Clock className="h-3 w-3 text-emerald-600" />
-                            {timeStr}
-                          </span>
-                          <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-100/70 px-1.5 py-0.2 rounded">
-                            Livre
-                          </span>
+                        <div className="flex items-center gap-3 min-w-0">
+                          {/* Semáforo: Verde (adimplente) / Amarelo (inadimplente) */}
+                          <span
+                            className={`h-3 w-3 rounded-full shrink-0 shadow-sm ${
+                              isAdimp ? 'bg-emerald-500' : 'bg-amber-400'
+                            }`}
+                            title={
+                              isAdimp
+                                ? 'Associado Adimplente (🟢)'
+                                : `Associado Inadimplente (🟡) - ${status?.atrasadosCount || 1} pendência(s)`
+                            }
+                          />
+
+                          <div className="min-w-0">
+                            <span className="font-bold text-slate-900 text-sm block truncate">
+                              {m.nome}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-2 text-slate-500 text-[11px] mt-0.5">
+                              <span>CPF: {m.cpf ? formatCpf(m.cpf) : 'Não informado'}</span>
+                              <span>&bull;</span>
+                              <span>E-mail: {m.email || 'Não informado'}</span>
+                              {m.telefone && (
+                                <>
+                                  <span>&bull;</span>
+                                  <span>Tel: {m.telefone}</span>
+                                </>
+                              )}
+                            </div>
+                          </div>
                         </div>
 
-                        <div className="flex items-center gap-1.5 pt-1">
-                          {/* Botão de Bloquear Horário - Palavras do usuário:
-                              "os profissionais devem acessar sua respectivas agendas e com um botão poder bloquear os horários deixando aberto os demais" */}
-                          <Button
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Badge
                             variant="outline"
-                            size="sm"
-                            onClick={() => handleOpenBloquear(dateStr, timeStr)}
-                            className="h-6 flex-1 text-[10px] border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-slate-900 gap-1 px-1"
-                            title="Bloquear este horário"
+                            className={`text-[10px] py-0.5 px-2 ${
+                              isAdimp
+                                ? 'border-emerald-300 text-emerald-800 bg-emerald-50'
+                                : 'border-amber-300 text-amber-900 bg-amber-50'
+                            }`}
                           >
-                            <Lock className="h-3 w-3 text-amber-600" /> Bloquear
-                          </Button>
+                            {isAdimp ? 'Adimplente (🟢)' : 'Inadimplente (🟡)'}
+                          </Badge>
 
-                          {/* Botão de Agendar (Admin ou atendente) */}
-                          {isAdminOrAtendente && (
-                            <Button
-                              variant="default"
-                              size="sm"
-                              onClick={() => handleOpenAgendar(dateStr, timeStr)}
-                              className="h-6 flex-1 text-[10px] bg-[#0F3A4D] hover:bg-[#0C2F3D] text-white gap-0.5 px-1"
-                              title="Agendar atendimento"
-                            >
-                              <Plus className="h-3 w-3" /> Agendar
-                            </Button>
-                          )}
+                          <Button
+                            size="sm"
+                            variant={isSelected ? 'default' : 'outline'}
+                            className={`h-8 text-xs gap-1 ${
+                              isSelected
+                                ? 'bg-[#2E9E6B] text-white hover:bg-[#258257]'
+                                : 'text-[#0F3A4D]'
+                            }`}
+                          >
+                            {isSelected ? (
+                              <>
+                                <Check className="h-3.5 w-3.5" /> Selecionado
+                              </>
+                            ) : (
+                              'Selecionar'
+                            )}
+                          </Button>
                         </div>
                       </div>
                     )
@@ -1156,343 +1038,638 @@ export default function AgendaPage() {
                 )}
               </div>
             </div>
-          )
-        })}
-      </div>
+          )}
+
+          {/* ABA 2: NÃO SÓCIO */}
+          {tabClientType === 'nao_socio' && (
+            <div className="space-y-4 max-w-xl">
+              <div className="p-3 bg-red-50/60 border border-red-200 rounded-lg text-xs text-red-900">
+                <span className="font-bold flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-red-500" />
+                  Agendamento de Não Sócio (🔴 Vermelho na grade)
+                </span>
+                <p className="text-[11px] text-red-700 mt-1">
+                  O CPF informado será consultado em atendimentos anteriores. Se já existir, os
+                  dados serão preenchidos automaticamente e salvos para próximas consultas.
+                </p>
+              </div>
+
+              {nonMemberSearchMsg && (
+                <div className="p-2.5 bg-teal-50 border border-teal-200 text-teal-900 rounded-lg text-xs flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 text-[#2E9E6B] shrink-0" />
+                  <span>{nonMemberSearchMsg}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">
+                    CPF (com validação)
+                  </label>
+                  <Input
+                    placeholder="000.000.000-00"
+                    value={nonMemberForm.cpf}
+                    onChange={(e) => handleNonMemberCpfChange(e.target.value)}
+                    className="h-9 text-xs"
+                  />
+                  <span className="text-[10px] text-slate-400">
+                    Digite o CPF para recuperar dados anteriores
+                  </span>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">
+                    Telefone
+                  </label>
+                  <Input
+                    placeholder="(11) 99999-9999"
+                    value={nonMemberForm.telefone}
+                    onChange={(e) =>
+                      setNonMemberForm({ ...nonMemberForm, telefone: e.target.value })
+                    }
+                    className="h-9 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                  Nome Completo *
+                </label>
+                <Input
+                  required
+                  placeholder="Nome do interessado"
+                  value={nonMemberForm.nome}
+                  onChange={(e) => setNonMemberForm({ ...nonMemberForm, nome: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                  E-mail (para confirmação e envio do convite .ics)
+                </label>
+                <Input
+                  type="email"
+                  placeholder="interessado@exemplo.com"
+                  value={nonMemberForm.email}
+                  onChange={(e) => setNonMemberForm({ ...nonMemberForm, email: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="pt-2">
+                <Button
+                  type="button"
+                  onClick={handleConfirmNonMember}
+                  className="bg-[#0F3A4D] hover:bg-[#0C2F3D] text-white text-xs h-9 gap-1.5"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  Confirmar Dados do Não Sócio
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* Barra de Rodapé do Passo 1: Avançar */}
+          <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
+            <div className="text-xs text-slate-500">
+              {selectedClient ? (
+                <span className="text-emerald-800 font-semibold flex items-center gap-1.5">
+                  <CheckCircle2 className="h-4 w-4 text-[#2E9E6B]" />
+                  Pronto: {selectedClient.nome} selecionado (
+                  {selectedClient.tipo === 'associado' ? 'Associado' : 'Não Sócio'}).
+                </span>
+              ) : (
+                'Selecione um associado ou preencha o formulário de não sócio para avançar.'
+              )}
+            </div>
+
+            <Button
+              type="button"
+              disabled={!canProceedToStep2}
+              onClick={() => goToStep(2)}
+              className="bg-[#0F3A4D] hover:bg-[#0C2F3D] text-white gap-2 text-xs h-9"
+            >
+              Avançar para Escolha do Profissional
+              <ArrowRight className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* =========================================================================
-          MODAL 1: NOVO AGENDAMENTO (Associado / Não Sócio com persistência e busca)
+          PASSO 2: ESCOLHA DO PROFISSIONAL (LISTA SIMPLES, SEM PAINÉIS EXTRAS)
          ========================================================================= */}
-      <Dialog open={appointmentModalOpen} onOpenChange={setAppointmentModalOpen}>
-        <DialogContent className="max-w-[550px] rounded-xl border-t-4 border-t-[#2E9E6B] p-6 shadow-2xl">
-          <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-[#0F3A4D] flex items-center gap-2">
-              <CalendarDays className="h-5 w-5 text-[#2E9E6B]" />
-              Agendar Atendimento
-            </DialogTitle>
-          </DialogHeader>
-
-          <form onSubmit={handleSaveAppointment} className="space-y-4 py-1 text-xs">
-            {/* Informações do Slot Selecionado */}
-            <div className="rounded-lg bg-teal-50 border border-teal-200 p-2.5 flex items-center justify-between text-[#0F3A4D]">
-              <div>
-                <span className="font-bold block text-xs">{activeService?.prestador}</span>
-                <span className="text-[11px] capitalize text-teal-800">
-                  {activeService?.tipo} &bull; {activeService?.email || 'Sem e-mail cadastrado'}
-                </span>
-              </div>
-              <div className="text-right">
-                <span className="font-bold block text-xs">
-                  {targetSlot?.dateStr.split('-').reverse().join('/')}
-                </span>
-                <span className="text-xs font-semibold text-[#2E9E6B]">{targetSlot?.timeStr}h</span>
-              </div>
+      {currentStep === 2 && (
+        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <h3 className="text-lg font-bold text-[#0F3A4D] flex items-center gap-2">
+                <Briefcase className="h-5 w-5 text-[#2E9E6B]" />
+                Passo 2: Escolha o Profissional
+              </h3>
+              <p className="text-xs text-slate-500">
+                Lista direta dos profissionais com agenda. Clique no profissional para abrir a grade
+                dele.
+              </p>
             </div>
 
-            {/* Seleção/Ajuste de Data e Horário dentro da agenda do profissional */}
-            <div className="grid grid-cols-2 gap-3 p-2 rounded-lg border border-slate-200 bg-slate-50">
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">
-                  Data do Atendimento *
-                </label>
-                <Select
-                  value={targetSlot?.dateStr || ''}
-                  onValueChange={(val) => {
-                    const selDay = weekDays.find((d) => d.dateStr === val)
-                    const daySlots = selDay ? getSlotsForDay(selDay.dayOfWeek) : []
-                    const newTime = daySlots.includes(targetSlot?.timeStr || '')
-                      ? targetSlot?.timeStr || ''
-                      : daySlots[0] || '09:00'
-                    setTargetSlot((prev) =>
-                      prev ? { ...prev, dateStr: val, timeStr: newTime } : null,
-                    )
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setCurrentStep(1)}
+              className="gap-1.5 text-xs h-8 text-slate-600"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Trocar Associado ({selectedClient?.nome})
+            </Button>
+          </div>
+
+          {/* Lista Simples dos Serviços / Profissionais */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {services.map((svc) => {
+              const isSelected = selectedService?.id === svc.id
+              // Contar agendamentos futuros deste profissional
+              const futureCount = appointments.filter(
+                (a) => a.service === svc.id && a.status === 'agendado',
+              ).length
+
+              return (
+                <div
+                  key={svc.id}
+                  onClick={() => {
+                    setSelectedService(svc)
                   }}
+                  className={`p-4 rounded-xl border text-xs cursor-pointer transition-all flex flex-col justify-between ${
+                    isSelected
+                      ? 'border-[#2E9E6B] bg-emerald-50/50 ring-2 ring-[#2E9E6B] shadow-sm'
+                      : 'border-slate-200 bg-white hover:border-teal-300 hover:bg-slate-50/50'
+                  }`}
                 >
-                  <SelectTrigger className="h-8 text-xs bg-white">
-                    <SelectValue placeholder="Selecione o dia" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {weekDays.map((d) => {
-                      const slots = getSlotsForDay(d.dayOfWeek)
-                      return (
-                        <SelectItem key={d.dateStr} value={d.dateStr} disabled={slots.length === 0}>
-                          {d.label.split('-')[0]} &bull; {d.dateStr.split('-').reverse().join('/')}{' '}
-                          {slots.length === 0 ? '(Sem escala)' : ''}
-                        </SelectItem>
-                      )
-                    })}
-                  </SelectContent>
-                </Select>
-              </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-[#0F3A4D] text-sm">{svc.prestador}</span>
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] capitalize font-semibold border-teal-300 text-teal-800 bg-teal-50"
+                      >
+                        {svc.tipo}
+                      </Badge>
+                    </div>
+
+                    <p className="text-slate-500 text-[11px] leading-relaxed">
+                      {svc.descricao ||
+                        `Atendimento de ${svc.tipo} para associados e interessados.`}
+                    </p>
+
+                    <div className="text-[11px] text-slate-600 space-y-0.5 pt-1">
+                      <div>
+                        <strong>Escala:</strong> {svc.dias_semana || 'Conforme escala'}
+                      </div>
+                      <div>
+                        <strong>Horário:</strong> {svc.horario || 'Horário padrão'}
+                      </div>
+                      {svc.email && (
+                        <div className="text-slate-500 truncate">
+                          <strong>E-mail:</strong> {svc.email}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between">
+                    <span className="text-[11px] text-slate-500">
+                      {futureCount} agendamento(s) ativo(s)
+                    </span>
+
+                    <Button
+                      size="sm"
+                      variant={isSelected ? 'default' : 'outline'}
+                      className={`h-7 text-xs gap-1 ${
+                        isSelected ? 'bg-[#2E9E6B] text-white hover:bg-[#258257]' : 'text-[#0F3A4D]'
+                      }`}
+                    >
+                      {isSelected ? (
+                        <>
+                          <Check className="h-3 w-3" /> Selecionado
+                        </>
+                      ) : (
+                        'Escolher'
+                      )}
+                    </Button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+
+          {/* Rodapé Passo 2 */}
+          <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setCurrentStep(1)}
+              className="gap-1 text-xs h-9"
+            >
+              <ArrowLeft className="h-4 w-4" /> Voltar ao Passo 1
+            </Button>
+
+            <Button
+              type="button"
+              disabled={!canProceedToStep3}
+              onClick={() => goToStep(3)}
+              className="bg-[#0F3A4D] hover:bg-[#0C2F3D] text-white gap-2 text-xs h-9"
+            >
+              Avançar para Agenda de {selectedService?.prestador}
+              <ArrowRight className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          PASSO 3: GRADE DE DIAS E HORÁRIOS DO PROFISSIONAL ESCOLHIDO
+         ========================================================================= */}
+      {currentStep === 3 && selectedService && (
+        <div className="space-y-4">
+          {/* Barra de Informações do Agendamento Atual */}
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCurrentStep(2)}
+                className="gap-1 text-xs h-8 text-slate-700"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Trocar Profissional
+              </Button>
+
+              <div className="h-4 w-px bg-slate-200 hidden sm:block" />
 
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">
-                  Horário Disponível *
-                </label>
-                {(() => {
-                  const selDay = weekDays.find((d) => d.dateStr === targetSlot?.dateStr)
-                  const daySlots = selDay ? getSlotsForDay(selDay.dayOfWeek) : []
-                  if (daySlots.length === 0) {
-                    return (
-                      <div className="h-8 flex items-center px-2 text-[11px] text-amber-700 bg-amber-50 rounded border border-amber-200">
-                        Profissional não atende nesta data
-                      </div>
-                    )
-                  }
-                  return (
-                    <Select
-                      value={targetSlot?.timeStr || ''}
-                      onValueChange={(val) =>
-                        setTargetSlot((prev) => (prev ? { ...prev, timeStr: val } : null))
-                      }
-                    >
-                      <SelectTrigger className="h-8 text-xs bg-white">
-                        <SelectValue placeholder="Selecione o horário" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {daySlots.map((slot) => {
-                          const existingApp = targetSlot?.dateStr
-                            ? findSlotAppointment(targetSlot.dateStr, slot)
-                            : null
-                          const isOccupied = !!existingApp
-                          return (
-                            <SelectItem key={slot} value={slot} disabled={isOccupied}>
-                              {slot}h {isOccupied ? '(Ocupado / Bloqueado)' : '(Livre)'}
-                            </SelectItem>
-                          )
-                        })}
-                      </SelectContent>
-                    </Select>
-                  )
-                })()}
-              </div>
-            </div>
-
-            {/* Alternância: Associado vs Não Sócio (Regra 3) */}
-            <div>
-              <label className="font-semibold text-slate-700 block mb-1.5">
-                Tipo de Interessado
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setTipoCliente('associado')}
-                  className={`h-9 rounded-lg border text-xs font-semibold flex items-center justify-center gap-2 transition-all ${
-                    tipoCliente === 'associado'
-                      ? 'border-[#2E9E6B] bg-emerald-50 text-[#0F3A4D] ring-1 ring-[#2E9E6B]'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <UserCheck className="h-4 w-4 text-emerald-600" />
-                  Associado da CAMPEC
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTipoCliente('nao_socio')}
-                  className={`h-9 rounded-lg border text-xs font-semibold flex items-center justify-center gap-2 transition-all ${
-                    tipoCliente === 'nao_socio'
-                      ? 'border-red-400 bg-red-50 text-red-900 ring-1 ring-red-400'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <UserIcon className="h-4 w-4 text-red-500" />
-                  Não Sócio (🔴)
-                </button>
-              </div>
-            </div>
-
-            {/* Campos para ASSOCIADO */}
-            {tipoCliente === 'associado' ? (
-              <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">
-                    Buscar Associado (por Nome ou CPF)
-                  </label>
-                  <div className="relative">
-                    <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-                    <Input
-                      type="text"
-                      placeholder="Digite nome ou CPF..."
-                      value={memberSearchQuery}
-                      onChange={(e) => setMemberSearchQuery(e.target.value)}
-                      className="pl-8 h-9 text-xs bg-white"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">
-                    Associado Selecionado *
-                  </label>
-                  <Select value={selectedMemberId} onValueChange={setSelectedMemberId}>
-                    <SelectTrigger className="h-9 text-xs bg-white">
-                      <SelectValue placeholder="Selecione na lista..." />
-                    </SelectTrigger>
-                    <SelectContent className="max-h-56">
-                      {filteredMembersList.map((m) => {
-                        const status = adimplenciaCache[m.id]
-                        const isAdimp = status ? status.isAdimplente : true
-                        return (
-                          <SelectItem key={m.id} value={m.id}>
-                            <span className="flex items-center gap-1.5">
-                              <span
-                                className={`h-2 w-2 rounded-full ${
-                                  isAdimp ? 'bg-emerald-500' : 'bg-amber-400'
-                                }`}
-                              />
-                              {m.nome} (CPF: {m.cpf ? formatCpf(m.cpf) : '-'})
-                            </span>
-                          </SelectItem>
-                        )
-                      })}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {/* Resumo da adimplência do associado selecionado */}
-                {selectedMemberId &&
-                  (() => {
-                    const selMem = members.find((m) => m.id === selectedMemberId)
-                    const status = adimplenciaCache[selectedMemberId]
-                    const isAdimp = status ? status.isAdimplente : true
-                    return (
-                      <div
-                        className={`rounded-lg p-2 text-[11px] flex items-center justify-between border ${
-                          isAdimp
-                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                            : 'bg-amber-50 border-amber-200 text-amber-900'
-                        }`}
-                      >
-                        <span className="font-semibold flex items-center gap-1.5">
-                          <span
-                            className={`h-2.5 w-2.5 rounded-full ${
-                              isAdimp ? 'bg-emerald-500' : 'bg-amber-400'
-                            }`}
-                          />
-                          {isAdimp ? 'Associado Adimplente (🟢)' : 'Associado Inadimplente (🟡)'}
-                        </span>
-                        <span>E-mail: {selMem?.email || 'Não informado'}</span>
-                      </div>
-                    )
-                  })()}
-              </div>
-            ) : (
-              /* Campos para NÃO SÓCIO (Regra 3: persistência e recuperação por CPF) */
-              <div className="space-y-3 rounded-lg border border-red-200 bg-red-50/40 p-3">
-                <span className="font-bold text-red-900 text-xs block">
-                  Cadastro de Não Sócio (🔴 Vermelho na grade)
-                </span>
-
-                {nonMemberFoundMessage && (
-                  <div className="rounded bg-teal-100/70 border border-teal-300 p-2 text-[11px] text-teal-900 flex items-center gap-1.5">
-                    <CheckCircle2 className="h-4 w-4 text-[#2E9E6B] shrink-0" />
-                    <span>{nonMemberFoundMessage}</span>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="font-semibold text-slate-700 block mb-1">
-                      CPF (opcional)
-                    </label>
-                    <Input
-                      placeholder="000.000.000-00"
-                      value={nonMemberForm.cpf}
-                      onChange={(e) => handleCpfLookup(e.target.value)}
-                      className="h-8 text-xs bg-white"
-                    />
-                    <span className="text-[10px] text-slate-400">
-                      Digite o CPF para autocompletar cadastro anterior
-                    </span>
-                  </div>
-
-                  <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Telefone</label>
-                    <Input
-                      placeholder="(11) 99999-9999"
-                      value={nonMemberForm.telefone}
-                      onChange={(e) =>
-                        setNonMemberForm({ ...nonMemberForm, telefone: e.target.value })
-                      }
-                      className="h-8 text-xs bg-white"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">
-                    Nome Completo do Não Sócio *
-                  </label>
-                  <Input
-                    required
-                    placeholder="Nome completo"
-                    value={nonMemberForm.nome}
-                    onChange={(e) => setNonMemberForm({ ...nonMemberForm, nome: e.target.value })}
-                    className="h-8 text-xs bg-white"
+                <span className="text-xs text-slate-500">Agendando para:</span>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`h-2.5 w-2.5 rounded-full ${
+                      selectedClient?.tipo === 'nao_socio'
+                        ? 'bg-red-500'
+                        : selectedClient?.isAdimplente
+                          ? 'bg-emerald-500'
+                          : 'bg-amber-400'
+                    }`}
                   />
-                </div>
-
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">E-mail</label>
-                  <Input
-                    type="email"
-                    placeholder="email@exemplo.com (para receber convite .ics)"
-                    value={nonMemberForm.email}
-                    onChange={(e) => setNonMemberForm({ ...nonMemberForm, email: e.target.value })}
-                    className="h-8 text-xs bg-white"
-                  />
+                  <strong className="text-sm text-[#0F3A4D]">{selectedClient?.nome}</strong>
+                  <Badge variant="outline" className="text-[10px] py-0 px-1 border-slate-300">
+                    {selectedClient?.tipo === 'associado' ? 'Associado' : 'Não Sócio (🔴)'}
+                  </Badge>
                 </div>
               </div>
-            )}
 
-            {/* Observações */}
-            <div>
-              <label className="font-semibold text-slate-700 block mb-1">
-                Observações do Agendamento
-              </label>
-              <Input
-                placeholder="Ex: Primeira consulta, trazer exames..."
-                value={observacoes}
-                onChange={(e) => setObservacoes(e.target.value)}
-                className="h-9 text-xs"
-              />
+              <div className="h-4 w-px bg-slate-200 hidden sm:block" />
+
+              <div>
+                <span className="text-xs text-slate-500">Profissional:</span>
+                <div className="text-sm font-bold text-teal-800">
+                  {selectedService.prestador} ({selectedService.tipo.toUpperCase()})
+                </div>
+              </div>
             </div>
 
-            <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-[11px] text-slate-600 flex items-start gap-2">
-              <Mail className="h-4 w-4 text-[#2E9E6B] shrink-0 mt-0.5" />
-              <span>
-                Ao confirmar, um e-mail de confirmação será enviado automaticamente ao interessado
-                com o arquivo <strong>.ics</strong> para adicionar na agenda do Google/Outlook, com
-                cópia ao profissional.
+            {/* Navegação Semanal */}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <span className="text-xs font-semibold text-[#0F3A4D] bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200">
+                {weekRangeLabel}
+              </span>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setWeekOffset((w) => w - 1)}
+                  className="h-8 gap-1 text-xs"
+                  title="Semana anterior"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" /> Anterior
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setWeekOffset(0)}
+                  className={`h-8 text-xs ${weekOffset === 0 ? 'bg-teal-50 font-bold border-teal-300' : ''}`}
+                  title="Voltar para a semana atual"
+                >
+                  Semana Atual
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setWeekOffset((w) => w + 1)}
+                  className="h-8 gap-1 text-xs"
+                  title="Próxima semana"
+                >
+                  Próxima <ChevronRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          {/* Legenda Discreta do Semáforo no Passo 3 */}
+          <div className="rounded-lg border border-slate-200 bg-white/90 px-3 py-2 flex flex-wrap items-center justify-between gap-3 text-[11px] text-slate-600">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-semibold text-slate-700">Legenda:</span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />🟢 Adimplente
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />🟡 Inadimplente
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-red-500" />🔴 Não sócio
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded bg-slate-400" />🔒 Bloqueado
               </span>
             </div>
 
-            <DialogFooter className="pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setAppointmentModalOpen(false)}
-                disabled={submittingAppointment}
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="submit"
-                disabled={submittingAppointment}
-                className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D]"
-              >
-                {submittingAppointment ? 'Agendando...' : 'Confirmar Agendamento'}
-              </Button>
-            </DialogFooter>
-          </form>
+            <div className="text-[11px] text-slate-400 flex items-center gap-1">
+              <Mail className="h-3 w-3 text-[#2E9E6B]" />
+              Convite .ics anexado por e-mail com cópia ao profissional
+            </div>
+          </div>
+
+          {/* Grade dos 6 Dias (Segunda a Sábado) APENAS do profissional selecionado */}
+          <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
+            {weekDays.map((dItem, colIdx) => {
+              const { dateStr, dayOfWeek, label } = dItem
+              const isToday = new Date().toISOString().substring(0, 10) === dateStr
+              const daySlots = getSlotsForDay(dayOfWeek)
+
+              return (
+                <div
+                  key={colIdx}
+                  className={`rounded-xl border ${
+                    isToday
+                      ? 'border-[#2E9E6B] bg-emerald-50/30 ring-1 ring-[#2E9E6B]/30'
+                      : 'border-slate-200 bg-white'
+                  } p-3 shadow-sm min-h-[460px] flex flex-col`}
+                >
+                  {/* Cabeçalho do Dia */}
+                  <div className="flex items-center justify-between border-b pb-2 mb-3">
+                    <div>
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#0F3A4D] block">
+                        {label.split('-')[0]}
+                      </span>
+                      <span className="text-sm font-semibold text-slate-800">
+                        {dItem.date.toLocaleDateString('pt-BR', {
+                          day: '2-digit',
+                          month: '2-digit',
+                        })}
+                      </span>
+                    </div>
+                    {isToday && (
+                      <Badge className="bg-[#2E9E6B] text-white text-[10px] px-1.5 py-0">
+                        Hoje
+                      </Badge>
+                    )}
+                  </div>
+
+                  {/* Slots do Dia */}
+                  <div className="space-y-2.5 flex-1">
+                    {daySlots.length === 0 ? (
+                      <div className="py-12 text-center text-slate-400">
+                        <Clock className="h-6 w-6 mx-auto mb-1 opacity-30" />
+                        <p className="text-[11px]">Sem escala prevista</p>
+                      </div>
+                    ) : (
+                      daySlots.map((timeStr) => {
+                        const appointment = findSlotAppointment(dateStr, timeStr)
+                        const isBlocked =
+                          appointment &&
+                          (appointment.bloqueado || appointment.status === 'bloqueado')
+
+                        // 1. Slot Bloqueado (Cinza com cadeado)
+                        if (isBlocked) {
+                          return (
+                            <div
+                              key={timeStr}
+                              className="rounded-lg border border-slate-300 bg-slate-100 p-2 text-xs relative group"
+                            >
+                              <div className="flex items-center justify-between text-slate-600 mb-1">
+                                <span className="font-bold flex items-center gap-1 text-[11px]">
+                                  <Clock className="h-3 w-3" />
+                                  {timeStr}
+                                </span>
+                                <span className="text-[10px] font-semibold text-slate-500 bg-slate-200 px-1.5 py-0.2 rounded flex items-center gap-0.5">
+                                  <Lock className="h-2.5 w-2.5" /> Bloqueado
+                                </span>
+                              </div>
+
+                              <div className="text-[10px] text-slate-500 italic truncate mb-1">
+                                {appointment.motivo_bloqueio || 'Bloqueado'}
+                              </div>
+
+                              {/* Ação de desbloquear */}
+                              <div className="pt-1 border-t border-slate-200 flex justify-end">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => handleDesbloquearSlot(appointment.id)}
+                                  className="h-6 text-[10px] text-teal-800 hover:bg-teal-100/60 hover:text-teal-900 gap-1 px-1.5"
+                                  title="Desbloquear este horário"
+                                >
+                                  <Unlock className="h-3 w-3" /> Desbloquear
+                                </Button>
+                              </div>
+                            </div>
+                          )
+                        }
+
+                        // 2. Slot Ocupado (Nome com cor do semáforo: Verde / Amarelo / Vermelho)
+                        if (appointment) {
+                          return (
+                            <div
+                              key={timeStr}
+                              className="rounded-lg border border-teal-200 bg-white p-2 text-xs shadow-sm relative group hover:border-teal-400 transition-all cursor-pointer"
+                              onClick={() => {
+                                setSelectedAppointment(appointment)
+                                setDetailModalOpen(true)
+                              }}
+                            >
+                              <div className="flex items-center justify-between mb-1">
+                                <span className="font-bold text-[#0F3A4D] flex items-center gap-1 text-[11px]">
+                                  <Clock className="h-3 w-3 text-teal-600" />
+                                  {timeStr}
+                                </span>
+                                {appointment.email_enviado && (
+                                  <span title="Convite de e-mail enviado">
+                                    <Mail className="h-3 w-3 text-emerald-600" />
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="mb-1">{renderClientBadge(appointment)}</div>
+
+                              <div className="text-[10px] text-teal-700 font-medium pt-1 border-t border-slate-100 flex items-center justify-between">
+                                <span>Ver detalhes</span>
+                                <span className="text-slate-400">&rsaquo;</span>
+                              </div>
+                            </div>
+                          )
+                        }
+
+                        // 3. Slot Livre -> Botão direto "+ Agendar"
+                        return (
+                          <div
+                            key={timeStr}
+                            className="rounded-lg border border-dashed border-emerald-300 bg-emerald-50/20 p-2 text-xs flex flex-col justify-between hover:bg-emerald-50/60 transition-all"
+                          >
+                            <div className="flex items-center justify-between mb-1.5">
+                              <span className="font-bold text-slate-700 flex items-center gap-1 text-[11px]">
+                                <Clock className="h-3 w-3 text-emerald-600" />
+                                {timeStr}
+                              </span>
+                              <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-100/70 px-1.5 py-0.2 rounded">
+                                Livre
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-1 pt-1">
+                              {/* Botão de Bloquear Horário */}
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleOpenBlockSlot(dateStr, timeStr)}
+                                className="h-6 text-[10px] border-slate-300 text-slate-600 hover:bg-slate-100 px-1.5"
+                                title="Bloquear horário"
+                              >
+                                <Lock className="h-2.5 w-2.5 text-amber-600" />
+                              </Button>
+
+                              {/* Botão DIRETO + Agendar */}
+                              <Button
+                                variant="default"
+                                size="sm"
+                                onClick={() => handleOpenDirectBooking(dateStr, timeStr)}
+                                className="h-6 flex-1 text-[10px] bg-[#0F3A4D] hover:bg-[#0C2F3D] text-white gap-1 px-1 font-bold shadow-sm"
+                                title={`Agendar diretamente ${selectedClient?.nome} às ${timeStr}h`}
+                              >
+                                <Plus className="h-3 w-3" />+ Agendar
+                              </Button>
+                            </div>
+                          </div>
+                        )
+                      })
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL DE CONFIRMAÇÃO DIRETA DO "+ AGENDAR" (1 CLIQUE SEM FORMULÁRIO LONGO)
+         ========================================================================= */}
+      <Dialog
+        open={!!directBookingSlot}
+        onOpenChange={(open) => !open && setDirectBookingSlot(null)}
+      >
+        <DialogContent className="max-w-[420px] rounded-xl border-t-4 border-t-[#2E9E6B] p-6 shadow-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-[#0F3A4D] flex items-center gap-2">
+              <CalendarDays className="h-5 w-5 text-[#2E9E6B]" />
+              Confirmar Agendamento
+            </DialogTitle>
+          </DialogHeader>
+
+          {directBookingSlot && selectedClient && selectedService && (
+            <div className="space-y-4 py-1 text-xs">
+              <div className="rounded-lg bg-teal-50 border border-teal-200 p-3 space-y-2 text-[#0F3A4D]">
+                <div className="flex justify-between items-center border-b border-teal-100 pb-1.5">
+                  <span className="text-slate-500 font-medium">Data e Horário:</span>
+                  <span className="font-bold text-sm text-[#0F3A4D]">
+                    {directBookingSlot.formattedDate} às {directBookingSlot.timeStr}h
+                  </span>
+                </div>
+                <div className="flex justify-between items-center border-b border-teal-100 pb-1.5">
+                  <span className="text-slate-500 font-medium">Profissional:</span>
+                  <span className="font-semibold text-teal-900">
+                    {selectedService.prestador} ({selectedService.tipo.toUpperCase()})
+                  </span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500 font-medium">Interessado:</span>
+                  <span className="font-bold flex items-center gap-1.5">
+                    <span
+                      className={`h-2.5 w-2.5 rounded-full ${
+                        selectedClient.tipo === 'nao_socio'
+                          ? 'bg-red-500'
+                          : selectedClient.isAdimplente
+                            ? 'bg-emerald-500'
+                            : 'bg-amber-400'
+                      }`}
+                    />
+                    {selectedClient.nome}
+                  </span>
+                </div>
+                {selectedClient.email && (
+                  <div className="flex justify-between items-center text-[11px] text-teal-800">
+                    <span>E-mail do convite:</span>
+                    <span>{selectedClient.email}</span>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">
+                  Observação rápida (opcional)
+                </label>
+                <Input
+                  placeholder="Ex: Primeira consulta, trazer exames..."
+                  value={directBookingObservacao}
+                  onChange={(e) => setDirectBookingObservacao(e.target.value)}
+                  className="h-8 text-xs"
+                />
+              </div>
+
+              <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-[11px] text-slate-600 flex items-start gap-2">
+                <Mail className="h-4 w-4 text-[#2E9E6B] shrink-0 mt-0.5" />
+                <span>
+                  O convite <strong>.ics</strong> será enviado automaticamente ao e-mail informado
+                  com cópia para o profissional.
+                </span>
+              </div>
+
+              <DialogFooter className="pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDirectBookingSlot(null)}
+                  disabled={submittingBooking}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  onClick={handleConfirmDirectBooking}
+                  disabled={submittingBooking}
+                  className="bg-[#2E9E6B] hover:bg-[#258257] text-white font-bold"
+                >
+                  {submittingBooking ? 'Agendando...' : 'Confirmar com 1 Clique'}
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 
       {/* =========================================================================
-          MODAL 2: BLOQUEAR HORÁRIO (Regra 2: botão para profissionais e admin)
+          MODAL DE BLOQUEAR HORÁRIO
          ========================================================================= */}
       <Dialog open={blockModalOpen} onOpenChange={setBlockModalOpen}>
-        <DialogContent className="max-w-[440px] rounded-xl border-t-4 border-t-amber-500 p-6 shadow-2xl">
+        <DialogContent className="max-w-[420px] rounded-xl border-t-4 border-t-amber-500 p-6 shadow-2xl">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold text-[#0F3A4D] flex items-center gap-2">
               <Lock className="h-5 w-5 text-amber-500" />
@@ -1503,25 +1680,20 @@ export default function AgendaPage() {
           <div className="space-y-4 py-2 text-xs">
             <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-amber-900">
               <p className="font-semibold mb-1">
-                Bloqueio para: {activeService?.prestador} ({activeService?.tipo.toUpperCase()})
+                Profissional: {selectedService?.prestador} ({selectedService?.tipo.toUpperCase()})
               </p>
               <p className="text-[11px]">
-                Data: <strong>{targetSlot?.dateStr.split('-').reverse().join('/')}</strong> às{' '}
-                <strong>{targetSlot?.timeStr}h</strong>
+                Data: <strong>{targetBlockSlot?.dateStr.split('-').reverse().join('/')}</strong> às{' '}
+                <strong>{targetBlockSlot?.timeStr}h</strong>
               </p>
             </div>
-
-            <p className="text-slate-600">
-              Ao bloquear, este horário ficará visível como <strong>Bloqueado</strong> e impedirá
-              novos agendamentos de associados ou não associados até que seja desbloqueado.
-            </p>
 
             <div>
               <label className="font-semibold text-slate-700 block mb-1">
                 Motivo do Bloqueio (opcional)
               </label>
               <Input
-                placeholder="Ex: Audiência externa, compromisso pessoal, manutenção..."
+                placeholder="Ex: Audiência, compromisso pessoal, descanso..."
                 value={motivoBloqueio}
                 onChange={(e) => setMotivoBloqueio(e.target.value)}
                 className="h-9 text-xs"
@@ -1539,7 +1711,7 @@ export default function AgendaPage() {
               Voltar
             </Button>
             <Button
-              onClick={handleConfirmBloqueio}
+              onClick={handleConfirmBlockSlot}
               disabled={submittingBlock}
               className="bg-amber-600 hover:bg-amber-700 text-white gap-1.5"
             >
@@ -1551,7 +1723,7 @@ export default function AgendaPage() {
       </Dialog>
 
       {/* =========================================================================
-          MODAL 3: DETALHES DO AGENDAMENTO (com cancelamento e reenvio de e-mail / ICS)
+          MODAL DE DETALHES DO AGENDAMENTO (com cancelamento e reenvio de convite)
          ========================================================================= */}
       <Dialog open={detailModalOpen} onOpenChange={setDetailModalOpen}>
         <DialogContent className="max-w-[480px] rounded-xl border-t-4 border-t-[#0F3A4D] p-6 shadow-2xl">
@@ -1568,13 +1740,13 @@ export default function AgendaPage() {
                 <div className="flex justify-between">
                   <span className="text-slate-500">Profissional:</span>
                   <span className="font-bold text-[#0F3A4D]">
-                    {selectedAppointment.expand?.service?.prestador || activeService?.prestador}
+                    {selectedAppointment.expand?.service?.prestador || selectedService?.prestador}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Serviço:</span>
                   <span className="font-semibold uppercase text-teal-800">
-                    {selectedAppointment.expand?.service?.tipo || activeService?.tipo}
+                    {selectedAppointment.expand?.service?.tipo || selectedService?.tipo}
                   </span>
                 </div>
                 <div className="flex justify-between">
@@ -1636,10 +1808,10 @@ export default function AgendaPage() {
                 )}
               </div>
 
-              {/* Status do E-mail de confirmação */}
+              {/* Status do E-mail */}
               <div className="rounded-lg bg-teal-50 border border-teal-200 p-2.5 text-[11px] text-teal-900 flex items-center justify-between">
                 <div>
-                  <span className="font-bold block">Status do Envio de E-mail:</span>
+                  <span className="font-bold block">Status do Convite de E-mail:</span>
                   <span>
                     {selectedAppointment.email_enviado
                       ? 'Convite enviado com sucesso.'
@@ -1655,7 +1827,7 @@ export default function AgendaPage() {
                   className="h-7 text-[10px] border-teal-400 text-teal-800 hover:bg-teal-100 gap-1 shrink-0"
                 >
                   <Mail className="h-3 w-3" />
-                  {sendingEmail ? 'Enviando...' : 'Enviar / Baixar .ICS'}
+                  {sendingEmail ? 'Enviando...' : 'Reenviar / Baixar .ICS'}
                 </Button>
               </div>
 
@@ -1676,93 +1848,6 @@ export default function AgendaPage() {
               </div>
             </div>
           )}
-        </DialogContent>
-      </Dialog>
-
-      {/* =========================================================================
-          MODAL 4: AJUSTAR HORÁRIOS DO PROFISSIONAL (Regra 1: "A administração pode ajustar dias/horários")
-         ========================================================================= */}
-      <Dialog open={configScheduleModalOpen} onOpenChange={setConfigScheduleModalOpen}>
-        <DialogContent className="max-w-[500px] rounded-xl border-t-4 border-t-[#0F3A4D] p-6 shadow-2xl">
-          <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-[#0F3A4D] flex items-center gap-2">
-              <Settings className="h-5 w-5 text-[#2E9E6B]" />
-              Configurar Horários por Profissional
-            </DialogTitle>
-          </DialogHeader>
-
-          <form onSubmit={handleSaveScheduleConfig} className="space-y-4 py-2 text-xs">
-            <div className="rounded-lg bg-slate-50 p-2.5 border border-slate-200 text-slate-700">
-              Profissional Selecionado: <strong>{activeService?.prestador}</strong> (
-              {activeService?.tipo.toUpperCase()})
-            </div>
-
-            <div>
-              <label className="font-semibold text-slate-700 block mb-1">Dia da Semana *</label>
-              <Select
-                value={String(configDiaSemana)}
-                onValueChange={(val) => {
-                  const dNum = Number(val)
-                  setConfigDiaSemana(dNum)
-                  if (activeService) {
-                    const existing = schedules.find(
-                      (s) => s.service === activeService.id && s.dia_semana === dNum,
-                    )
-                    if (existing && existing.horarios) {
-                      setConfigHorariosInput(existing.horarios.join(', '))
-                    }
-                  }
-                }}
-              >
-                <SelectTrigger className="h-9">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="1">Segunda-feira</SelectItem>
-                  <SelectItem value="2">Terça-feira</SelectItem>
-                  <SelectItem value="3">Quarta-feira</SelectItem>
-                  <SelectItem value="4">Quinta-feira</SelectItem>
-                  <SelectItem value="5">Sexta-feira</SelectItem>
-                  <SelectItem value="6">Sábado</SelectItem>
-                  <SelectItem value="0">Domingo</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div>
-              <label className="font-semibold text-slate-700 block mb-1">
-                Lista de Horários de Atendimento (separados por vírgula) *
-              </label>
-              <Input
-                placeholder="Ex: 09:00, 10:00, 11:00"
-                value={configHorariosInput}
-                onChange={(e) => setConfigHorariosInput(e.target.value)}
-                className="h-9 font-mono text-xs"
-              />
-              <span className="text-[10px] text-slate-400 mt-1 block">
-                Padrões comuns: Advogado (09:00, 10:00, 11:00), Massagista manhã (08:00, 09:00,
-                10:00, 11:00, 12:00), Tarde (13:00, 14:00, 15:00, 16:00, 17:00).
-              </span>
-            </div>
-
-            <DialogFooter className="pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setConfigScheduleModalOpen(false)}
-                disabled={submittingScheduleConfig}
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="submit"
-                disabled={submittingScheduleConfig}
-                className="bg-[#2E9E6B] text-white hover:bg-[#258257]"
-              >
-                {submittingScheduleConfig ? 'Salvando...' : 'Salvar Horários'}
-              </Button>
-            </DialogFooter>
-          </form>
         </DialogContent>
       </Dialog>
     </div>
