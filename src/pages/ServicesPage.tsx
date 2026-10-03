@@ -90,18 +90,21 @@ export default function ServicesPage() {
   })
 
   // Formulário de CRUD Profissional / Serviço
+  const [editingServiceId, setEditingServiceId] = useState<string | null>(null)
   const [serviceForm, setServiceForm] = useState<{
     tipo: ServiceType
     prestador: string
     descricao: string
     dias_semana: string
     horario: string
+    email: string
   }>({
     tipo: 'advogado',
     prestador: '',
     descricao: '',
     dias_semana: 'Segunda a Sexta',
     horario: '08:00 às 17:00',
+    email: '',
   })
 
   const fetchData = useCallback(async () => {
@@ -212,17 +215,54 @@ export default function ServicesPage() {
     }
 
     try {
-      await createService(serviceForm)
-      toast({ title: 'Sucesso', description: 'Profissional/Serviço cadastrado com sucesso.' })
-      setServiceCrudModalOpen(false)
+      if (editingServiceId) {
+        await updateService(editingServiceId, serviceForm)
+        toast({ title: 'Sucesso', description: 'Profissional/Serviço atualizado com sucesso.' })
+      } else {
+        await createService(serviceForm)
+        toast({ title: 'Sucesso', description: 'Profissional/Serviço cadastrado com sucesso.' })
+      }
+      setEditingServiceId(null)
+      setServiceForm({
+        tipo: 'advogado',
+        prestador: '',
+        descricao: '',
+        dias_semana: 'Segunda a Sexta',
+        horario: '08:00 às 17:00',
+        email: '',
+      })
       fetchData()
     } catch (err: unknown) {
       toast({
-        title: 'Erro ao cadastrar',
+        title: editingServiceId ? 'Erro ao atualizar' : 'Erro ao cadastrar',
         description: err instanceof Error ? err.message : 'Falha ao salvar.',
         variant: 'destructive',
       })
     }
+  }
+
+  const handleEditService = (s: ServiceItem) => {
+    setEditingServiceId(s.id)
+    setServiceForm({
+      tipo: s.tipo,
+      prestador: s.prestador,
+      descricao: s.descricao || '',
+      dias_semana: s.dias_semana || 'Segunda a Sexta',
+      horario: s.horario || '08:00 às 17:00',
+      email: s.email || '',
+    })
+  }
+
+  const handleCancelEditService = () => {
+    setEditingServiceId(null)
+    setServiceForm({
+      tipo: 'advogado',
+      prestador: '',
+      descricao: '',
+      dias_semana: 'Segunda a Sexta',
+      horario: '08:00 às 17:00',
+      email: '',
+    })
   }
 
   const handleDeleteAppointment = async (id: string) => {
@@ -549,14 +589,27 @@ export default function ServicesPage() {
           </DialogHeader>
 
           <div className="space-y-6 py-2 text-xs">
-            {/* Form Cadastro */}
+            {/* Form Cadastro / Edição */}
             <form
               onSubmit={handleSaveService}
               className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3"
             >
-              <span className="font-bold text-[#0F3A4D] text-xs uppercase block">
-                Cadastrar Novo Prestador
-              </span>
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[#0F3A4D] text-xs uppercase block">
+                  {editingServiceId ? 'Editar Prestador / Serviço' : 'Cadastrar Novo Prestador'}
+                </span>
+                {editingServiceId && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleCancelEditService}
+                    className="h-6 text-[11px] text-slate-500 hover:text-slate-800"
+                  >
+                    Cancelar edição
+                  </Button>
+                )}
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block mb-1 font-medium">Tipo de Serviço</label>
@@ -589,6 +642,22 @@ export default function ServicesPage() {
                     className="h-8 bg-white"
                   />
                 </div>
+                <div className="col-span-2">
+                  <label className="block mb-1 font-medium text-slate-700">
+                    E-mail do Profissional (para cópia da confirmação e convite .ics)
+                  </label>
+                  <Input
+                    type="email"
+                    value={serviceForm.email}
+                    onChange={(e) => setServiceForm({ ...serviceForm, email: e.target.value })}
+                    placeholder="Ex: advogado@exemplo.com"
+                    className="h-8 bg-white"
+                  />
+                  <span className="text-[10px] text-slate-400 mt-0.5 block">
+                    O profissional receberá uma cópia do e-mail com o arquivo .ics anexado para
+                    inclusão na sua agenda do Google/Outlook.
+                  </span>
+                </div>
                 <div>
                   <label className="block mb-1 font-medium">Dias de Atendimento</label>
                   <Input
@@ -596,7 +665,7 @@ export default function ServicesPage() {
                     onChange={(e) =>
                       setServiceForm({ ...serviceForm, dias_semana: e.target.value })
                     }
-                    placeholder="Ex: Terças e Quintas"
+                    placeholder="Ex: Segundas, Quartas e Sextas"
                     className="h-8 bg-white"
                   />
                 </div>
@@ -605,18 +674,29 @@ export default function ServicesPage() {
                   <Input
                     value={serviceForm.horario}
                     onChange={(e) => setServiceForm({ ...serviceForm, horario: e.target.value })}
-                    placeholder="Ex: 09:00 às 16:00"
+                    placeholder="Ex: 09:00 às 11:00"
                     className="h-8 bg-white"
                   />
                 </div>
               </div>
-              <div className="flex justify-end">
+              <div className="flex justify-end gap-2 pt-1">
+                {editingServiceId && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleCancelEditService}
+                    className="h-8 text-xs"
+                  >
+                    Cancelar
+                  </Button>
+                )}
                 <Button
                   type="submit"
                   size="sm"
                   className="bg-[#2E9E6B] text-white hover:bg-[#258257] h-8 text-xs"
                 >
-                  Cadastrar Prestador
+                  {editingServiceId ? 'Salvar Alterações' : 'Cadastrar Prestador'}
                 </Button>
               </div>
             </form>
@@ -626,23 +706,43 @@ export default function ServicesPage() {
               {services.map((s) => (
                 <div key={s.id} className="p-3 flex items-center justify-between hover:bg-slate-50">
                   <div>
-                    <div className="font-bold text-[#1A2B3C] text-sm">{s.prestador}</div>
-                    <div className="text-slate-500 capitalize">
+                    <div className="font-bold text-[#1A2B3C] text-sm flex items-center gap-2">
+                      <span>{s.prestador}</span>
+                      {s.email && (
+                        <span className="text-[11px] font-normal text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200">
+                          {s.email}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-slate-500 capitalize text-[11px]">
                       {s.tipo} &bull; {s.dias_semana || 'Sob agendamento'} &bull; {s.horario || '-'}
                     </div>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={async () => {
-                      if (!confirm('Deseja excluir este prestador?')) return
-                      await deleteService(s.id)
-                      fetchData()
-                    }}
-                    className="text-red-500 hover:bg-red-50 h-8"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => handleEditService(s)}
+                      className="text-teal-700 hover:bg-teal-50 h-8 px-2 text-xs"
+                    >
+                      Editar
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={async () => {
+                        if (!confirm(`Deseja excluir o prestador ${s.prestador}?`)) return
+                        await deleteService(s.id)
+                        if (editingServiceId === s.id) {
+                          handleCancelEditService()
+                        }
+                        fetchData()
+                      }}
+                      className="text-red-500 hover:bg-red-50 h-8 px-2"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>

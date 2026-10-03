@@ -209,11 +209,14 @@ routerAdd(
 
     let sendSuccess = false
     let logMessage = ''
+    let attachmentFile = null
+    let attachmentReader = null
 
     try {
       const meta = $app.settings().meta
       const senderAddress = meta.senderAddress || 'saccampec@gmail.com'
       const senderName = meta.senderName || 'CAMPEC - Associação'
+      const attachmentFileName = 'convite-agendamento.ics'
 
       const mailMessage = new MailerMessage({
         from: {
@@ -224,23 +227,56 @@ routerAdd(
         subject:
           'Confirmação de Agendamento: ' + servicoTipo.toUpperCase() + ' - ' + profissionalNome,
         html: htmlBody,
+        attachments: {},
       })
 
-      // Adicionar cópia (CC) para o profissional se informado
-      if (emailProfissional && emailProfissional.indexOf('@') > 0) {
+      // Adicionar anexo .ics de calendário
+      try {
+        attachmentFile = $filesystem.fileFromBytes(icsContent, attachmentFileName)
+        if (
+          attachmentFile &&
+          attachmentFile.reader &&
+          typeof attachmentFile.reader.open === 'function'
+        ) {
+          attachmentReader = attachmentFile.reader.open()
+          mailMessage.attachments[attachmentFileName] = attachmentReader
+        }
+      } catch (attachErr) {
+        console.log('[Agenda Attach Error]', attachErr.message || String(attachErr))
+      }
+
+      // Adicionar cópia (CC) para o profissional se cadastrado
+      const hasEmailProfissional = emailProfissional && emailProfissional.indexOf('@') > 0
+      if (hasEmailProfissional) {
         mailMessage.cc = [{ address: emailProfissional }]
       }
 
       $app.newMailClient().send(mailMessage)
       sendSuccess = true
-      logMessage =
-        'E-mail enviado para ' +
-        emailAgendado +
-        (emailProfissional ? ' (com cópia para ' + emailProfissional + ')' : '')
+
+      if (hasEmailProfissional) {
+        logMessage =
+          'E-mail com convite .ics enviado para ' +
+          emailAgendado +
+          ' (com cópia para ' +
+          emailProfissional +
+          ')'
+      } else {
+        logMessage =
+          'E-mail com convite .ics enviado para ' +
+          emailAgendado +
+          ' (cópia ao profissional não enviada por falta de e-mail cadastrado)'
+      }
     } catch (err) {
       sendSuccess = false
       logMessage = 'Erro no envio: ' + (err.message || String(err))
       console.log('[Agenda Email Error]', logMessage)
+    } finally {
+      if (attachmentReader && typeof attachmentReader.close === 'function') {
+        try {
+          attachmentReader.close()
+        } catch (_) {}
+      }
     }
 
     // Atualizar registro com status do envio
@@ -254,7 +290,7 @@ routerAdd(
       success: sendSuccess,
       message: logMessage,
       icsContent: icsContent,
-      filename: 'agendamento-' + appointment.id + '.ics',
+      filename: 'convite-agendamento.ics',
     })
   },
   $apis.requireAuth(),
