@@ -1002,105 +1002,189 @@ export default function AgendaPage() {
           {/* ABA 1: ASSOCIADO */}
           {tabClientType === 'associado' && (
             <div className="space-y-4">
-              {/* Campo de Busca */}
-              <div className="relative">
-                <Search className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
-                <Input
-                  type="text"
-                  placeholder="Buscar associado por CPF (com máscara ou só números) ou por nome..."
-                  value={memberSearchQuery}
-                  onChange={(e) => setMemberSearchQuery(e.target.value)}
-                  className="pl-10 h-10 text-sm bg-slate-50/50 border-slate-200 focus:bg-white"
-                />
+              {/* Campo de Busca em Destaque */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#0F3A4D] flex items-center justify-between">
+                  <span>Pesquisar Associado</span>
+                  {selectedClient?.tipo === 'associado' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedClient(null)
+                        setMemberSearchQuery('')
+                      }}
+                      className="text-[11px] text-[#2E9E6B] hover:underline font-normal"
+                    >
+                      Trocar associado / ver todos
+                    </button>
+                  )}
+                </label>
+                <div className="relative">
+                  <Search className="absolute left-4 top-3.5 h-5 w-5 text-[#2E9E6B]" />
+                  <Input
+                    type="text"
+                    autoFocus
+                    placeholder="Digite o CPF ou nome do associado para localizar..."
+                    value={memberSearchQuery}
+                    onChange={(e) => {
+                      setMemberSearchQuery(e.target.value)
+                      // Se o usuário começar a digitar outra busca, desmarca para reexibir opções
+                      if (selectedClient?.tipo === 'associado') {
+                        setSelectedClient(null)
+                      }
+                    }}
+                    className="pl-12 pr-4 h-12 text-sm bg-emerald-50/20 border-2 border-[#2E9E6B]/40 focus:border-[#2E9E6B] focus:ring-2 focus:ring-[#2E9E6B]/20 rounded-xl font-medium shadow-sm"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Dica: você pode digitar apenas os números do CPF ou o primeiro nome.
+                </p>
               </div>
 
-              {/* Lista de Resultados com Semáforo de Cores */}
-              <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
-                {filteredMembers.length === 0 ? (
-                  <div className="text-center py-8 text-slate-400 text-xs">
-                    Nenhum associado encontrado para "{memberSearchQuery}".
-                  </div>
-                ) : (
-                  filteredMembers.map((m) => {
-                    const status = adimplenciaCache[m.id]
-                    const isAdimp = status ? status.isAdimplente : true
-                    const isSelected =
-                      selectedClient?.tipo === 'associado' && selectedClient.memberId === m.id
-
-                    return (
-                      <div
-                        key={m.id}
-                        onClick={() => handleSelectMember(m)}
-                        className={`p-3 rounded-lg border text-xs flex items-center justify-between cursor-pointer transition-all ${
-                          isSelected
-                            ? 'border-[#2E9E6B] bg-emerald-50/70 ring-1 ring-[#2E9E6B]'
-                            : 'border-slate-200 hover:border-teal-300 hover:bg-slate-50/60'
+              {/* Lista de Resultados — se houver associado selecionado, encurta exibindo somente o selecionado */}
+              <div className="space-y-2">
+                {selectedClient?.tipo === 'associado' ? (
+                  // Lista encurtada: exibe apenas o associado selecionado para o botão Avançar ficar logo abaixo
+                  <div className="p-3.5 rounded-xl border-2 border-[#2E9E6B] bg-emerald-50/80 shadow-sm flex items-center justify-between">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={`h-3.5 w-3.5 rounded-full shrink-0 shadow-sm ${
+                          selectedClient.isAdimplente ? 'bg-emerald-500' : 'bg-amber-400'
                         }`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          {/* Semáforo: Verde (adimplente) / Amarelo (inadimplente) */}
-                          <span
-                            className={`h-3 w-3 rounded-full shrink-0 shadow-sm ${
-                              isAdimp ? 'bg-emerald-500' : 'bg-amber-400'
-                            }`}
-                            title={
-                              isAdimp
-                                ? 'Associado Adimplente (🟢)'
-                                : `Associado Inadimplente (🟡) - ${status?.atrasadosCount || 1} pendência(s)`
-                            }
-                          />
-
-                          <div className="min-w-0">
-                            <span className="font-bold text-slate-900 text-sm block truncate">
-                              {m.nome}
-                            </span>
-                            <div className="flex flex-wrap items-center gap-2 text-slate-500 text-[11px] mt-0.5">
-                              <span>CPF: {m.cpf ? formatCpf(m.cpf) : 'Não informado'}</span>
-                              <span>&bull;</span>
-                              <span>E-mail: {m.email || 'Não informado'}</span>
-                              {m.telefone && (
-                                <>
-                                  <span>&bull;</span>
-                                  <span>Tel: {m.telefone}</span>
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
+                        title={
+                          selectedClient.isAdimplente
+                            ? 'Associado Adimplente (🟢)'
+                            : `Associado Inadimplente (🟡) - ${selectedClient.atrasadosCount || 1} pendência(s)`
+                        }
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-slate-900 text-sm truncate">
+                            {selectedClient.nome}
+                          </span>
                           <Badge
                             variant="outline"
-                            className={`text-[10px] py-0.5 px-2 ${
-                              isAdimp
-                                ? 'border-emerald-300 text-emerald-800 bg-emerald-50'
-                                : 'border-amber-300 text-amber-900 bg-amber-50'
+                            className={`text-[10px] py-0 px-2 font-semibold ${
+                              selectedClient.isAdimplente
+                                ? 'border-emerald-300 text-emerald-800 bg-white'
+                                : 'border-amber-300 text-amber-900 bg-white'
                             }`}
                           >
-                            {isAdimp ? 'Adimplente (🟢)' : 'Inadimplente (🟡)'}
+                            {selectedClient.isAdimplente ? 'Adimplente (🟢)' : 'Inadimplente (🟡)'}
                           </Badge>
-
-                          <Button
-                            size="sm"
-                            variant={isSelected ? 'default' : 'outline'}
-                            className={`h-8 text-xs gap-1 ${
-                              isSelected
-                                ? 'bg-[#2E9E6B] text-white hover:bg-[#258257]'
-                                : 'text-[#0F3A4D]'
-                            }`}
-                          >
-                            {isSelected ? (
-                              <>
-                                <Check className="h-3.5 w-3.5" /> Selecionado
-                              </>
-                            ) : (
-                              'Selecionar'
-                            )}
-                          </Button>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-slate-600 text-xs mt-0.5">
+                          <span>CPF: {selectedClient.cpf || 'Não informado'}</span>
+                          {selectedClient.email && (
+                            <>
+                              <span>&bull;</span>
+                              <span>{selectedClient.email}</span>
+                            </>
+                          )}
+                          {selectedClient.telefone && (
+                            <>
+                              <span>&bull;</span>
+                              <span>Tel: {selectedClient.telefone}</span>
+                            </>
+                          )}
                         </div>
                       </div>
-                    )
-                  })
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setSelectedClient(null)
+                          setMemberSearchQuery('')
+                        }}
+                        className="h-8 text-xs text-slate-600 hover:text-slate-900 hover:bg-white"
+                      >
+                        Alterar
+                      </Button>
+                      <Button
+                        size="sm"
+                        className="h-8 text-xs gap-1 bg-[#2E9E6B] text-white hover:bg-[#258257]"
+                      >
+                        <Check className="h-3.5 w-3.5" /> Selecionado
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  // Grade completa de busca quando nenhum associado está selecionado
+                  <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+                    {filteredMembers.length === 0 ? (
+                      <div className="text-center py-8 text-slate-400 text-xs">
+                        Nenhum associado encontrado para "{memberSearchQuery}".
+                      </div>
+                    ) : (
+                      filteredMembers.map((m) => {
+                        const status = adimplenciaCache[m.id]
+                        const isAdimp = status ? status.isAdimplente : true
+
+                        return (
+                          <div
+                            key={m.id}
+                            onClick={() => handleSelectMember(m)}
+                            className="p-3 rounded-lg border text-xs flex items-center justify-between cursor-pointer transition-all border-slate-200 hover:border-teal-400 hover:bg-slate-50/80 hover:shadow-xs"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              {/* Semáforo: Verde (adimplente) / Amarelo (inadimplente) */}
+                              <span
+                                className={`h-3 w-3 rounded-full shrink-0 shadow-sm ${
+                                  isAdimp ? 'bg-emerald-500' : 'bg-amber-400'
+                                }`}
+                                title={
+                                  isAdimp
+                                    ? 'Associado Adimplente (🟢)'
+                                    : `Associado Inadimplente (🟡) - ${status?.atrasadosCount || 1} pendência(s)`
+                                }
+                              />
+
+                              <div className="min-w-0">
+                                <span className="font-bold text-slate-900 text-sm block truncate">
+                                  {m.nome}
+                                </span>
+                                <div className="flex flex-wrap items-center gap-2 text-slate-500 text-[11px] mt-0.5">
+                                  <span>CPF: {m.cpf ? formatCpf(m.cpf) : 'Não informado'}</span>
+                                  <span>&bull;</span>
+                                  <span>E-mail: {m.email || 'Não informado'}</span>
+                                  {m.telefone && (
+                                    <>
+                                      <span>&bull;</span>
+                                      <span>Tel: {m.telefone}</span>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              <Badge
+                                variant="outline"
+                                className={`text-[10px] py-0.5 px-2 ${
+                                  isAdimp
+                                    ? 'border-emerald-300 text-emerald-800 bg-emerald-50'
+                                    : 'border-amber-300 text-amber-900 bg-amber-50'
+                                }`}
+                              >
+                                {isAdimp ? 'Adimplente (🟢)' : 'Inadimplente (🟡)'}
+                              </Badge>
+
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-8 text-xs gap-1 text-[#0F3A4D] hover:bg-emerald-50 hover:border-emerald-300"
+                              >
+                                Selecionar
+                              </Button>
+                            </div>
+                          </div>
+                        )
+                      })
+                    )}
+                  </div>
                 )}
               </div>
             </div>
@@ -1109,91 +1193,149 @@ export default function AgendaPage() {
           {/* ABA 2: NÃO SÓCIO */}
           {tabClientType === 'nao_socio' && (
             <div className="space-y-4 max-w-xl">
-              <div className="p-3 bg-red-50/60 border border-red-200 rounded-lg text-xs text-red-900">
-                <span className="font-bold flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-red-500" />
-                  Agendamento de Não Sócio (🔴 Vermelho na grade)
-                </span>
-                <p className="text-[11px] text-red-700 mt-1">
-                  O CPF informado será consultado em atendimentos anteriores. Se já existir, os
-                  dados serão preenchidos automaticamente e salvos para próximas consultas.
-                </p>
-              </div>
+              {/* Se o não sócio já foi confirmado, encurtar para exibir o resumo e o botão Avançar logo abaixo */}
+              {selectedClient?.tipo === 'nao_socio' ? (
+                <div className="p-3.5 rounded-xl border-2 border-red-400 bg-red-50/80 shadow-sm flex items-center justify-between">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="h-3.5 w-3.5 rounded-full bg-red-500 shrink-0 shadow-sm" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-slate-900 text-sm truncate">
+                          {selectedClient.nome}
+                        </span>
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] py-0 px-2 font-semibold border-red-300 text-red-800 bg-white"
+                        >
+                          Não Sócio (🔴)
+                        </Badge>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-slate-600 text-xs mt-0.5">
+                        {selectedClient.cpf && <span>CPF: {selectedClient.cpf}</span>}
+                        {selectedClient.email && (
+                          <>
+                            <span>&bull;</span>
+                            <span>{selectedClient.email}</span>
+                          </>
+                        )}
+                        {selectedClient.telefone && (
+                          <>
+                            <span>&bull;</span>
+                            <span>Tel: {selectedClient.telefone}</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
 
-              {nonMemberSearchMsg && (
-                <div className="p-2.5 bg-teal-50 border border-teal-200 text-teal-900 rounded-lg text-xs flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 text-[#2E9E6B] shrink-0" />
-                  <span>{nonMemberSearchMsg}</span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setSelectedClient(null)}
+                      className="h-8 text-xs text-slate-600 hover:text-slate-900 hover:bg-white"
+                    >
+                      Editar Dados
+                    </Button>
+                    <Button
+                      size="sm"
+                      className="h-8 text-xs gap-1 bg-red-600 text-white hover:bg-red-700"
+                    >
+                      <Check className="h-3.5 w-3.5" /> Confirmado
+                    </Button>
+                  </div>
                 </div>
+              ) : (
+                <>
+                  <div className="p-3 bg-red-50/60 border border-red-200 rounded-lg text-xs text-red-900">
+                    <span className="font-bold flex items-center gap-1.5">
+                      <span className="h-2.5 w-2.5 rounded-full bg-red-500" />
+                      Agendamento de Não Sócio (🔴 Vermelho na grade)
+                    </span>
+                    <p className="text-[11px] text-red-700 mt-1">
+                      O CPF informado será consultado em atendimentos anteriores. Se já existir, os
+                      dados serão preenchidos automaticamente e salvos para próximas consultas.
+                    </p>
+                  </div>
+
+                  {nonMemberSearchMsg && (
+                    <div className="p-2.5 bg-teal-50 border border-teal-200 text-teal-900 rounded-lg text-xs flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4 text-[#2E9E6B] shrink-0" />
+                      <span>{nonMemberSearchMsg}</span>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700 block mb-1">
+                        CPF (com validação)
+                      </label>
+                      <Input
+                        placeholder="000.000.000-00"
+                        value={nonMemberForm.cpf}
+                        onChange={(e) => handleNonMemberCpfChange(e.target.value)}
+                        className="h-9 text-xs"
+                      />
+                      <span className="text-[10px] text-slate-400">
+                        Digite o CPF para recuperar dados anteriores
+                      </span>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700 block mb-1">
+                        Telefone
+                      </label>
+                      <Input
+                        placeholder="(11) 99999-9999"
+                        value={nonMemberForm.telefone}
+                        onChange={(e) =>
+                          setNonMemberForm({ ...nonMemberForm, telefone: e.target.value })
+                        }
+                        className="h-9 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">
+                      Nome Completo *
+                    </label>
+                    <Input
+                      required
+                      placeholder="Nome do interessado"
+                      value={nonMemberForm.nome}
+                      onChange={(e) => setNonMemberForm({ ...nonMemberForm, nome: e.target.value })}
+                      className="h-9 text-xs"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">
+                      E-mail (para confirmação e envio do convite .ics)
+                    </label>
+                    <Input
+                      type="email"
+                      placeholder="interessado@exemplo.com"
+                      value={nonMemberForm.email}
+                      onChange={(e) =>
+                        setNonMemberForm({ ...nonMemberForm, email: e.target.value })
+                      }
+                      className="h-9 text-xs"
+                    />
+                  </div>
+
+                  <div className="pt-2">
+                    <Button
+                      type="button"
+                      onClick={handleConfirmNonMember}
+                      className="bg-[#0F3A4D] hover:bg-[#0C2F3D] text-white text-xs h-9 gap-1.5"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      Confirmar Dados do Não Sócio
+                    </Button>
+                  </div>
+                </>
               )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    CPF (com validação)
-                  </label>
-                  <Input
-                    placeholder="000.000.000-00"
-                    value={nonMemberForm.cpf}
-                    onChange={(e) => handleNonMemberCpfChange(e.target.value)}
-                    className="h-9 text-xs"
-                  />
-                  <span className="text-[10px] text-slate-400">
-                    Digite o CPF para recuperar dados anteriores
-                  </span>
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Telefone
-                  </label>
-                  <Input
-                    placeholder="(11) 99999-9999"
-                    value={nonMemberForm.telefone}
-                    onChange={(e) =>
-                      setNonMemberForm({ ...nonMemberForm, telefone: e.target.value })
-                    }
-                    className="h-9 text-xs"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
-                  Nome Completo *
-                </label>
-                <Input
-                  required
-                  placeholder="Nome do interessado"
-                  value={nonMemberForm.nome}
-                  onChange={(e) => setNonMemberForm({ ...nonMemberForm, nome: e.target.value })}
-                  className="h-9 text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
-                  E-mail (para confirmação e envio do convite .ics)
-                </label>
-                <Input
-                  type="email"
-                  placeholder="interessado@exemplo.com"
-                  value={nonMemberForm.email}
-                  onChange={(e) => setNonMemberForm({ ...nonMemberForm, email: e.target.value })}
-                  className="h-9 text-xs"
-                />
-              </div>
-
-              <div className="pt-2">
-                <Button
-                  type="button"
-                  onClick={handleConfirmNonMember}
-                  className="bg-[#0F3A4D] hover:bg-[#0C2F3D] text-white text-xs h-9 gap-1.5"
-                >
-                  <Check className="h-3.5 w-3.5" />
-                  Confirmar Dados do Não Sócio
-                </Button>
-              </div>
             </div>
           )}
 

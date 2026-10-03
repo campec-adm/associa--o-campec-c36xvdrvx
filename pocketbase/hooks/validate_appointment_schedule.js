@@ -70,17 +70,75 @@ onRecordValidate((e) => {
         const scDia = sc.getInt('dia_semana')
         if (scDia === diaSemana) {
           hasExplicitSchedule = true
-          let hList = sc.get('horarios')
-          if (typeof hList === 'string') {
+
+          // Helper inline para extrair array de horários de forma resiliente
+          // O campo 'horarios' pode vir como string JSON, array JS, byte slice (Uint8Array / number array com char codes)
+          let extractedSlots = []
+          let rawVal = sc.get('horarios')
+
+          // Se for string direta
+          if (typeof rawVal === 'string') {
             try {
-              hList = JSON.parse(hList)
-            } catch (_) {
-              hList = []
+              const parsed = JSON.parse(rawVal)
+              if (Array.isArray(parsed)) {
+                for (let k = 0; k < parsed.length; k++) {
+                  extractedSlots.push(String(parsed[k]).trim())
+                }
+              }
+            } catch (_) {}
+          } else if (Array.isArray(rawVal)) {
+            // Verificar se é um array de números (bytes/char codes do JSON no Goja/PocketBase, ex: [91, 34, 48, ...])
+            let isByteArray = false
+            if (rawVal.length > 0 && typeof rawVal[0] === 'number') {
+              isByteArray = true
+            }
+
+            if (isByteArray) {
+              let reconstructedStr = ''
+              for (let b = 0; b < rawVal.length; b++) {
+                reconstructedStr += String.fromCharCode(rawVal[b])
+              }
+              try {
+                const parsedBytes = JSON.parse(reconstructedStr)
+                if (Array.isArray(parsedBytes)) {
+                  for (let k = 0; k < parsedBytes.length; k++) {
+                    extractedSlots.push(String(parsedBytes[k]).trim())
+                  }
+                }
+              } catch (_) {}
+            } else {
+              // Array de strings ou objetos
+              for (let j = 0; j < rawVal.length; j++) {
+                const item = rawVal[j]
+                if (typeof item === 'string') {
+                  extractedSlots.push(item.trim())
+                } else if (item != null) {
+                  extractedSlots.push(String(item).trim())
+                }
+              }
             }
           }
-          if (Array.isArray(hList)) {
-            for (let j = 0; j < hList.length; j++) {
-              allowedSlots.push(String(hList[j]).trim())
+
+          // Fallback: tentar sc.getString('horarios') caso rawVal tenha retornado vazio
+          if (extractedSlots.length === 0) {
+            try {
+              const strVal = sc.getString('horarios')
+              if (strVal && strVal.trim()) {
+                const parsedStr = JSON.parse(strVal)
+                if (Array.isArray(parsedStr)) {
+                  for (let k = 0; k < parsedStr.length; k++) {
+                    extractedSlots.push(String(parsedStr[k]).trim())
+                  }
+                }
+              }
+            } catch (_) {}
+          }
+
+          for (let sIdx = 0; sIdx < extractedSlots.length; sIdx++) {
+            const slotVal = extractedSlots[sIdx]
+            // Aceitar apenas strings válidas de horário (ex.: HH:mm) e nunca lixo/código de caractere
+            if (slotVal && slotVal.indexOf(':') > 0 && allowedSlots.indexOf(slotVal) === -1) {
+              allowedSlots.push(slotVal)
             }
           }
         }
