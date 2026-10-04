@@ -521,12 +521,26 @@ export default function AgendaPage() {
       return
     }
 
+    const emailTrim = nonMemberForm.email.trim()
+    if (emailTrim) {
+      // Validação de formato de e-mail apenas quando algo for digitado (campo vazio é aceito)
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+      if (!emailRegex.test(emailTrim)) {
+        toast({
+          title: 'E-mail inválido',
+          description: 'Informe um endereço de e-mail válido ou deixe o campo em branco.',
+          variant: 'destructive',
+        })
+        return
+      }
+    }
+
     setSelectedClient({
       tipo: 'nao_socio',
       nome: nonMemberForm.nome.trim(),
       cpf: cleanCpf ? formatCpf(cleanCpf) : '',
       telefone: nonMemberForm.telefone.trim(),
-      email: nonMemberForm.email.trim(),
+      email: emailTrim,
     })
   }
 
@@ -1324,9 +1338,12 @@ export default function AgendaPage() {
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-slate-700 block mb-1">
-                      E-mail (para confirmação e envio do convite .ics)
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-semibold text-slate-700">
+                        E-mail{' '}
+                        <span className="font-normal text-slate-400 text-[11px]">(opcional)</span>
+                      </label>
+                    </div>
                     <Input
                       type="email"
                       placeholder="interessado@exemplo.com"
@@ -1336,6 +1353,13 @@ export default function AgendaPage() {
                       }
                       className="h-9 text-xs"
                     />
+                    <div className="mt-1.5 p-2 bg-amber-50/80 border border-amber-200 rounded-md text-[11px] text-amber-900 flex items-start gap-1.5 leading-snug">
+                      <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
+                      <span>
+                        <strong>Atenção:</strong> Sem e-mail informado, <strong>NÃO</strong> será
+                        possível o envio da confirmação e do comprovante (.ics) do agendamento.
+                      </span>
+                    </div>
                   </div>
 
                   <div className="pt-2">
@@ -2031,27 +2055,51 @@ export default function AgendaPage() {
               </div>
 
               {/* Status do E-mail */}
-              <div className="rounded-lg bg-teal-50 border border-teal-200 p-2.5 text-[11px] text-teal-900 flex items-center justify-between">
-                <div>
-                  <span className="font-bold block">Status do Convite de E-mail:</span>
-                  <span>
-                    {selectedAppointment.email_enviado
-                      ? 'Convite enviado com sucesso.'
-                      : selectedAppointment.email_log || 'Aguardando envio ou não disparado.'}
-                  </span>
-                </div>
+              {(() => {
+                const targetEmail =
+                  selectedAppointment.email_cliente || selectedAppointment.expand?.member?.email
+                const hasNoEmail = !targetEmail
 
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => handleSendEmailConfirmation(selectedAppointment.id)}
-                  disabled={sendingEmail}
-                  className="h-7 text-[10px] border-teal-400 text-teal-800 hover:bg-teal-100 gap-1 shrink-0"
-                >
-                  <Mail className="h-3 w-3" />
-                  {sendingEmail ? 'Enviando...' : 'Reenviar / Baixar .ICS'}
-                </Button>
-              </div>
+                return (
+                  <div
+                    className={`rounded-lg p-2.5 text-[11px] flex items-center justify-between gap-2 ${
+                      hasNoEmail
+                        ? 'bg-amber-50/90 border border-amber-200 text-amber-900'
+                        : 'bg-teal-50 border border-teal-200 text-teal-900'
+                    }`}
+                  >
+                    <div>
+                      <span className="font-bold block">Status do Convite de E-mail:</span>
+                      <span>
+                        {selectedAppointment.email_enviado
+                          ? 'Convite enviado com sucesso.'
+                          : hasNoEmail
+                            ? 'Sem e-mail informado (envio não disponível).'
+                            : selectedAppointment.email_log || 'Aguardando envio ou não disparado.'}
+                      </span>
+                    </div>
+
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleSendEmailConfirmation(selectedAppointment.id)}
+                      disabled={sendingEmail}
+                      className={`h-7 text-[10px] gap-1 shrink-0 ${
+                        hasNoEmail
+                          ? 'border-amber-400 text-amber-800 hover:bg-amber-100'
+                          : 'border-teal-400 text-teal-800 hover:bg-teal-100'
+                      }`}
+                    >
+                      <Mail className="h-3 w-3" />
+                      {sendingEmail
+                        ? 'Processando...'
+                        : hasNoEmail
+                          ? 'Baixar .ICS'
+                          : 'Reenviar / Baixar .ICS'}
+                    </Button>
+                  </div>
+                )
+              })()}
 
               <div className="pt-2 flex items-center justify-between">
                 <Button
