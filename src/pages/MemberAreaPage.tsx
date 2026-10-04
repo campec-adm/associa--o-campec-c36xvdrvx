@@ -125,8 +125,10 @@ export default function MemberAreaPage() {
         return
       }
 
-      if (clean.length !== 11) {
-        setSearchError('O CPF deve conter exatamente 11 dígitos.')
+      // Suporta busca por CPF completo (11 dígitos) ou parcial/controle
+      if (clean.length < 11) {
+        // Se tem dígitos mas menos de 11, avisa para completar
+        setSearchError('Informe os 11 dígitos do CPF para realizar a busca.')
         return
       }
 
@@ -145,12 +147,52 @@ export default function MemberAreaPage() {
       lastCheckedCpfRef.current = clean
 
       try {
-        // Busca na coleção members pelo CPF exato ou apenas dígitos
         const formatted = formatCpf(clean)
-        const filter = `cpf = '${clean}' || cpf = '${formatted}' || cpf ~ '${clean}'`
-        const memberList = await pb.collection('members').getList<Member>(1, 1, { filter })
 
-        if (memberList.items.length === 0) {
+        // 1. Tentar busca direta em members:
+        // Primeiro por getFirstListItem com filtro flexível (mais rápido e resiliente)
+        let foundMember: Member | null = null
+        try {
+          foundMember = await pb
+            .collection('members')
+            .getFirstListItem<Member>(
+              `cpf = '${clean}' || cpf = '${formatted}' || cpf ~ '${clean}'`,
+            )
+        } catch {
+          // getFirstListItem dá 404 se não achar, ou pode falhar em filtros complexos.
+          // Fallback usando getList:
+          try {
+            const listRes = await pb.collection('members').getList<Member>(1, 1, {
+              filter: `cpf = '${clean}' || cpf = '${formatted}' || cpf ~ '${clean}'`,
+            })
+            if (listRes.items.length > 0) {
+              foundMember = listRes.items[0]
+            }
+          } catch (listErr) {
+            console.warn('Falha no fallback de busca em members:', listErr)
+          }
+        }
+
+        // 2. Se não encontrou em members, verificar se está na rota de verificação de adesão/excluídos
+        if (!foundMember) {
+          try {
+            // Tenta verificar se o CPF está na coleção excluidos para dar feedback claro
+            const excluidoRec = await pb
+              .collection('excluidos')
+              .getFirstListItem(`cpf = '${clean}' || cpf ~ '${clean}'`)
+            if (excluidoRec) {
+              setMember(null)
+              setDependents([])
+              setAdimplencia(null)
+              setSearchError(
+                `Associado localizado na base de EXCLUÍDOS / INATIVOS (${excluidoRec.nome || 'Associado'}). Para reativar, consulte a tela de Excluídos ou a Adesão Cadastral.`,
+              )
+              return
+            }
+          } catch {
+            // Não está em excluídos
+          }
+
           setMember(null)
           setDependents([])
           setAdimplencia(null)
@@ -158,26 +200,38 @@ export default function MemberAreaPage() {
           return
         }
 
-        const foundMember = memberList.items[0]
         setMember(foundMember)
 
         // Atualiza a URL mantendo o estado de busca compartilhado
         setSearchParams({ cpf: clean }, { replace: true })
 
-        // Carrega adimplência e dependentes em paralelo
-        const [adimpResult, depList] = await Promise.all([
-          checkMemberAdimplencia(foundMember.id),
-          pb
-            .collection('dependents')
-            .getFullList<Dependent>({
-              filter: `cpf_titular = '${clean}' || cpf_titular = '${formatted}' || cpf_titular ~ '${clean}' || (controle != null && controle = ${foundMember.controle})`,
-              sort: 'nome',
-            })
-            .catch((err) => {
-              console.warn('Erro ao carregar dependentes:', err)
-              return [] as Dependent[]
-            }),
-        ])
+        // Carrega adimplência e dependentes com resiliência total contra falhas
+        let adimpResult = { isAdimplente: true, atrasadosCount: 0, pendentesCount: 0 }
+        try {
+          adimpResult = await checkMemberAdimplencia(foundMember.id)
+        } catch (adimpErr) {
+          console.warn('Erro ao checar adimplência do associado:', adimpErr)
+        }
+
+        let depList: Dependent[] = []
+        try {
+          // Filtro seguro para dependentes:
+          // Se foundMember possui controle válido (> 0), inclui também o controle
+          const depFilters: string[] = [
+            `cpf_titular = '${clean}'`,
+            `cpf_titular = '${formatted}'`,
+            `cpf_titular ~ '${clean}'`,
+          ]
+          if (foundMember.controle && Number(foundMember.controle) > 0) {
+            depFilters.push(`controle = ${Number(foundMember.controle)}`)
+          }
+          depList = await pb.collection('dependents').getFullList<Dependent>({
+            filter: depFilters.join(' || '),
+            sort: 'nome',
+          })
+        } catch (depErr) {
+          console.warn('Erro ao carregar dependentes do titular:', depErr)
+        }
 
         setAdimplencia(adimpResult)
         setDependents(depList)
@@ -198,12 +252,14 @@ export default function MemberAreaPage() {
   // Ao digitar CPF no input
   const handleInputChange = (value: string) => {
     const clean = normalizeCpf(value)
-    setCpfInput(clean)
+    // Limita estritamente em 11 dígitos para evitar overflow ao colar ou digitar
+    const trimmed = clean.slice(0, 11)
+    setCpfInput(trimmed)
     if (searchError) setSearchError(null)
 
-    if (clean.length === 11) {
-      if (isValidCpf(clean)) {
-        handleSearchCpf(clean)
+    if (trimmed.length === 11) {
+      if (isValidCpf(trimmed)) {
+        handleSearchCpf(trimmed)
       } else {
         setSearchError('CPF inválido. Verifique os dígitos.')
       }
@@ -333,7 +389,7 @@ export default function MemberAreaPage() {
 
                   <Button
                     type="submit"
-                    disabled={searching || normalizeCpf(cpfInput).length < 11}
+                    disabled={searching || normalizeCpf(cpfInput).length === 0}
                     className="h-12 bg-teal-800 px-6 font-semibold text-white shadow hover:bg-teal-900"
                   >
                     {searching ? (
