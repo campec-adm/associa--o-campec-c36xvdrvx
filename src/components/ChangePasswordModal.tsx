@@ -26,10 +26,17 @@ import { changeOwnPassword } from '@/services/users'
 interface ChangePasswordModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  isEnforced?: boolean
+  onSuccess?: () => void
 }
 
-export function ChangePasswordModal({ open, onOpenChange }: ChangePasswordModalProps) {
-  const { user } = useAuth()
+export function ChangePasswordModal({
+  open,
+  onOpenChange,
+  isEnforced = false,
+  onSuccess,
+}: ChangePasswordModalProps) {
+  const { user, refreshUser } = useAuth()
   const { toast } = useToast()
 
   const [oldPassword, setOldPassword] = useState('')
@@ -56,6 +63,10 @@ export function ChangePasswordModal({ open, onOpenChange }: ChangePasswordModalP
   }
 
   const handleClose = () => {
+    if (isEnforced) {
+      // Quando forçado (primeiro acesso / troca obrigatória), não permite fechar sem concluir
+      return
+    }
     resetForm()
     onOpenChange(false)
   }
@@ -97,13 +108,16 @@ export function ChangePasswordModal({ open, onOpenChange }: ChangePasswordModalP
     setLoading(true)
     try {
       await changeOwnPassword(user.id, oldPassword, newPassword)
+      await refreshUser()
       setSuccess(true)
       toast({
-        title: 'Senha alterada com sucesso!',
-        description: 'Sua nova senha foi salva e já está em vigor para seus próximos acessos.',
+        title: 'Senha definida com sucesso!',
+        description: 'Sua nova senha foi salva com segurança e seu acesso foi liberado.',
       })
       setTimeout(() => {
-        handleClose()
+        resetForm()
+        onOpenChange(false)
+        if (onSuccess) onSuccess()
       }, 1500)
     } catch (err: unknown) {
       console.error('Erro ao alterar senha:', err)
@@ -131,19 +145,39 @@ export function ChangePasswordModal({ open, onOpenChange }: ChangePasswordModalP
   }
 
   return (
-    <Dialog open={open} onOpenChange={(val) => (!val ? handleClose() : onOpenChange(val))}>
-      <DialogContent className="max-w-[440px] rounded-xl border-t-4 border-t-[#0F3A4D] p-6 shadow-2xl">
+    <Dialog
+      open={open}
+      onOpenChange={(val) => {
+        if (!val) {
+          if (isEnforced) return
+          handleClose()
+        } else {
+          onOpenChange(val)
+        }
+      }}
+    >
+      <DialogContent
+        className="max-w-[460px] rounded-xl border-t-4 border-t-[#0F3A4D] p-6 shadow-2xl"
+        onPointerDownOutside={(e) => {
+          if (isEnforced) e.preventDefault()
+        }}
+        onEscapeKeyDown={(e) => {
+          if (isEnforced) e.preventDefault()
+        }}
+      >
         <DialogHeader>
-          <div className="flex items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-50 text-[#0F3A4D] border border-teal-100">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-[#0F3A4D] border border-teal-100 mt-0.5">
               <KeyRound className="h-5 w-5 text-[#2E9E6B]" />
             </div>
             <div>
               <DialogTitle className="text-base font-bold text-[#0F3A4D]">
-                Alterar Minha Senha
+                {isEnforced ? 'Definir Nova Senha — Primeiro Acesso' : 'Alterar Minha Senha'}
               </DialogTitle>
-              <DialogDescription className="text-xs text-slate-500">
-                {user?.email || 'Atualize a senha de acesso à sua conta'}
+              <DialogDescription className="text-xs text-slate-500 mt-0.5">
+                {isEnforced
+                  ? 'Por segurança, defina sua própria senha pessoal antes de continuar no sistema.'
+                  : user?.email || 'Atualize a senha de acesso à sua conta'}
               </DialogDescription>
             </div>
           </div>
@@ -256,33 +290,47 @@ export function ChangePasswordModal({ open, onOpenChange }: ChangePasswordModalP
               </div>
             </div>
 
+            {isEnforced && (
+              <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-800 flex items-start gap-2">
+                <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  Este é o seu primeiro acesso (ou sua senha foi reiniciada pelo administrador).
+                  Defina uma senha pessoal segura para liberar seu acesso às funções do sistema.
+                </span>
+              </div>
+            )}
+
             <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-[11px] text-slate-500 flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-[#2E9E6B] shrink-0" />
               <span>A nova senha deve ter no mínimo 6 caracteres e ser diferente da atual.</span>
             </div>
 
             <DialogFooter className="pt-2 gap-2 sm:gap-0">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={loading}
-                onClick={handleClose}
-                className="text-xs h-9"
-              >
-                Cancelar
-              </Button>
+              {!isEnforced && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={loading}
+                  onClick={handleClose}
+                  className="text-xs h-9"
+                >
+                  Cancelar
+                </Button>
+              )}
               <Button
                 type="submit"
                 size="sm"
                 disabled={loading}
-                className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] text-xs h-9 gap-1.5"
+                className={`bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] text-xs h-9 gap-1.5 ${isEnforced ? 'w-full' : ''}`}
               >
                 {loading ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     Salvando...
                   </>
+                ) : isEnforced ? (
+                  'Salvar e Acessar o Sistema'
                 ) : (
                   'Salvar Nova Senha'
                 )}

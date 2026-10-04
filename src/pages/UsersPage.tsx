@@ -18,6 +18,7 @@ import {
   Loader2,
   KeyRound,
   RotateCcw,
+  AlertCircle,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
@@ -71,6 +72,7 @@ export type UnifiedUserRow = {
   email: string
   perfil?: string
   usuario_sistema: boolean
+  must_change_password?: boolean
   created?: string
   memberId?: string
   memberNome?: string
@@ -224,6 +226,7 @@ export default function UsersPage() {
         email: u.email || '-',
         perfil: u.perfil || 'atendente',
         usuario_sistema: u.usuario_sistema !== false,
+        must_change_password: Boolean(u.must_change_password),
         created: u.created,
         memberId: u.member_id,
         memberNome: u.member_nome,
@@ -649,6 +652,7 @@ export default function UsersPage() {
                 <th className="px-3 py-3">Perfil de Acesso</th>
                 <th className="px-3 py-3">Associado Vinculado</th>
                 <th className="px-3 py-3">Acesso ao Sistema</th>
+                <th className="px-3 py-3">Status de Senha</th>
                 <th className="px-3 py-3">Data Cadastro</th>
                 <th className="px-3 py-3 text-right">Ações</th>
               </tr>
@@ -656,7 +660,7 @@ export default function UsersPage() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-slate-500">
+                  <td colSpan={9} className="px-4 py-12 text-center text-slate-500">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <RotateCcw className="h-6 w-6 animate-spin text-[#0F3A4D]" />
                       <span>Carregando usuários do sistema...</span>
@@ -665,7 +669,7 @@ export default function UsersPage() {
                 </tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-slate-500">
+                  <td colSpan={9} className="px-4 py-12 text-center text-slate-500">
                     <UserIcon className="h-8 w-8 mx-auto text-slate-300 mb-2" />
                     <p className="font-medium text-slate-700">Nenhum usuário encontrado</p>
                     <p className="text-[11px] text-slate-400 mt-0.5">
@@ -744,6 +748,26 @@ export default function UsersPage() {
                             )}
                           </span>
                         </div>
+                      </td>
+
+                      <td className="px-3 py-3">
+                        {row.must_change_password ? (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200"
+                            title="O usuário precisará definir uma nova senha no próximo login"
+                          >
+                            <KeyRound className="h-3 w-3 text-amber-600" />
+                            Troca pendente
+                          </span>
+                        ) : (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            title="Senha definida pelo próprio usuário"
+                          >
+                            <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                            Definida
+                          </span>
+                        )}
                       </td>
 
                       <td className="px-3 py-3 text-slate-500">
@@ -1162,9 +1186,15 @@ export default function UsersPage() {
               />
             </div>
 
-            <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-800">
-              Como administrador, você pode trocar a senha deste usuário sem a senha anterior. O
-              usuário poderá utilizar esta nova senha imediatamente.
+            <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-800 space-y-1">
+              <div className="font-semibold flex items-center gap-1">
+                <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
+                Redefinição Administrativa
+              </div>
+              <p>
+                Ao redefinir esta senha provisória, o operador será automaticamente solicitado a
+                definir sua própria senha pessoal no próximo login.
+              </p>
             </div>
 
             <DialogFooter className="pt-2 gap-2 sm:gap-0">

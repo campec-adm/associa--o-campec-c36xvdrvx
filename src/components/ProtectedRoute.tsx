@@ -28,6 +28,10 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
     return <Navigate to="/login" state={{ from: location }} replace />
   }
 
+  // Se o usuário precisa obrigatoriamente trocar de senha (primeiro acesso ou reset administrativo),
+  // a tela de layout ou a rota protegida exibirá o ChangePasswordModal de modo bloqueante.
+  // Deixamos a renderização prosseguir para o Layout onde o modal bloqueante é montado.
+
   // Verifica se o usuário tem flag de acesso ao sistema
   if (user && user.usuario_sistema === false) {
     return (

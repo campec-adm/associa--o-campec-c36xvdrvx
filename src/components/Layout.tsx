@@ -67,6 +67,9 @@ export default function Layout() {
   const [globalSearch, setGlobalSearch] = useState('')
   const [changePasswordOpen, setChangePasswordOpen] = useState(false)
 
+  // Obrigatoriedade de troca de senha no primeiro acesso ou após reset pelo admin
+  const mustChangePassword = Boolean(user?.must_change_password)
+
   // Controla o estado de expansão manual dos grupos de navegação
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({})
 
@@ -617,8 +620,12 @@ export default function Layout() {
           <Outlet />
         </main>
 
-        {/* Change Password Modal */}
-        <ChangePasswordModal open={changePasswordOpen} onOpenChange={setChangePasswordOpen} />
+        {/* Change Password Modal (voluntário ou obrigatório no primeiro acesso) */}
+        <ChangePasswordModal
+          open={mustChangePassword || changePasswordOpen}
+          onOpenChange={setChangePasswordOpen}
+          isEnforced={mustChangePassword}
+        />
 
         {/* Footer */}
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">

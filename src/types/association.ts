@@ -31,6 +31,7 @@ export interface User {
   nome_completo?: string
   perfil?: PerfilType
   usuario_sistema?: boolean
+  must_change_password?: boolean
   avatar?: string
   member_id?: string
   member_cpf?: string

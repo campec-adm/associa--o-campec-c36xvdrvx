@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-04T14:38:01.170Z",
+  "generatedAt": "2026-10-04T20:37:36.565Z",
   "collections": [
     {
       "name": "users",
@@ -78,6 +78,12 @@
         {
           "name": "service_id",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "must_change_password",
+          "type": "bool",
           "required": false,
           "system": false
         }

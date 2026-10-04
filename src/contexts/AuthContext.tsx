@@ -28,6 +28,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       nome_completo: String(m.nome_completo || m.name || ''),
       perfil: (m.perfil as PerfilType) || 'atendente',
       usuario_sistema: Boolean(m.usuario_sistema ?? true),
+      must_change_password: Boolean(m.must_change_password),
       avatar: String(m.avatar || ''),
       created: String(m.created || ''),
       updated: String(m.updated || ''),
