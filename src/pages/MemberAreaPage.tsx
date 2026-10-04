@@ -115,6 +115,8 @@ export default function MemberAreaPage() {
   const [selectedAuxilioKey, setSelectedAuxilioKey] = useState<string | null>(null)
 
   const lastCheckedCpfRef = useRef<string>('')
+  const searchRequestIdRef = useRef<number>(0)
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Função central de busca do associado por CPF
   const handleSearchCpf = useCallback(
@@ -125,15 +127,13 @@ export default function MemberAreaPage() {
         return
       }
 
-      // Suporta busca por CPF completo (11 dígitos) ou parcial/controle
       if (clean.length < 11) {
-        // Se tem dígitos mas menos de 11, avisa para completar
         setSearchError('Informe os 11 dígitos do CPF para realizar a busca.')
         return
       }
 
       if (!isValidCpf(clean)) {
-        setSearchError('CPF inválido. Verifique os dígitos digitados.')
+        setSearchError('CPF inválido. Verifique os dígitos informados.')
         return
       }
 
@@ -141,6 +141,7 @@ export default function MemberAreaPage() {
         return
       }
 
+      const currentReqId = ++searchRequestIdRef.current
       setSearchError(null)
       setSearching(true)
       setLoadingDetails(true)
@@ -150,47 +151,93 @@ export default function MemberAreaPage() {
         const formatted = formatCpf(clean)
 
         // 1. Tentar busca direta em members:
-        // Primeiro por getFirstListItem com filtro flexível (mais rápido e resiliente)
+        // Primeiro por igualdade exata (cpf limpo ou formatado)
         let foundMember: Member | null = null
         try {
-          foundMember = await pb
-            .collection('members')
-            .getFirstListItem<Member>(
-              `cpf = '${clean}' || cpf = '${formatted}' || cpf ~ '${clean}'`,
-            )
-        } catch {
-          // getFirstListItem dá 404 se não achar, ou pode falhar em filtros complexos.
-          // Fallback usando getList:
+          const resExact = await pb.collection('members').getList<Member>(1, 1, {
+            filter: `cpf = '${clean}' || cpf = '${formatted}'`,
+          })
+          if (resExact.items.length > 0) {
+            foundMember = resExact.items[0]
+          }
+        } catch (exactErr) {
+          console.warn('Falha na busca exata em members:', exactErr)
+        }
+
+        // Se não achou exato, tenta por contenção (~)
+        if (!foundMember) {
           try {
-            const listRes = await pb.collection('members').getList<Member>(1, 1, {
-              filter: `cpf = '${clean}' || cpf = '${formatted}' || cpf ~ '${clean}'`,
+            const resLike = await pb.collection('members').getList<Member>(1, 1, {
+              filter: `cpf ~ '${clean}'`,
             })
-            if (listRes.items.length > 0) {
-              foundMember = listRes.items[0]
+            if (resLike.items.length > 0) {
+              foundMember = resLike.items[0]
             }
-          } catch (listErr) {
-            console.warn('Falha no fallback de busca em members:', listErr)
+          } catch (likeErr) {
+            console.warn('Falha no fallback like em members:', likeErr)
           }
         }
 
-        // 2. Se não encontrou em members, verificar se está na rota de verificação de adesão/excluídos
+        // Se ainda não achou na collection members, verificar endpoint /backend/v1/checkout/consultar
+        // que roda no servidor com privilégios internos e checa tanto members quanto excluidos
+        let isExcluidoFromEndpoint = false
+        let excluidoNomeFromEndpoint = ''
         if (!foundMember) {
           try {
-            // Tenta verificar se o CPF está na coleção excluidos para dar feedback claro
-            const excluidoRec = await pb
-              .collection('excluidos')
-              .getFirstListItem(`cpf = '${clean}' || cpf ~ '${clean}'`)
-            if (excluidoRec) {
+            const srvRes = await pb.send<{
+              success: boolean
+              excluido?: boolean
+              member?: Member
+            }>('/backend/v1/checkout/consultar', {
+              method: 'GET',
+              query: { cpf: clean },
+            })
+            if (srvRes && srvRes.success && srvRes.member) {
+              if (srvRes.excluido) {
+                isExcluidoFromEndpoint = true
+                excluidoNomeFromEndpoint = srvRes.member.nome || ''
+              } else {
+                foundMember = srvRes.member
+              }
+            }
+          } catch (srvErr) {
+            console.warn('Endpoint /backend/v1/checkout/consultar indisponível ou 404:', srvErr)
+          }
+        }
+
+        // Se for descartado por requisição posterior mais recente
+        if (currentReqId !== searchRequestIdRef.current) {
+          return
+        }
+
+        // 2. Se não encontrou em members ativos, verificar base de excluídos
+        if (!foundMember) {
+          if (isExcluidoFromEndpoint) {
+            setMember(null)
+            setDependents([])
+            setAdimplencia(null)
+            setSearchError(
+              `Associado localizado na base de EXCLUÍDOS / INATIVOS (${excluidoNomeFromEndpoint || 'Associado'}). Para reativar, consulte a tela de Excluídos ou a Adesão Cadastral.`,
+            )
+            return
+          }
+
+          try {
+            const excluidoList = await pb.collection('excluidos').getList(1, 1, {
+              filter: `cpf = '${clean}' || cpf = '${formatted}' || cpf ~ '${clean}'`,
+            })
+            if (excluidoList.items.length > 0) {
+              const exc = excluidoList.items[0]
               setMember(null)
               setDependents([])
               setAdimplencia(null)
               setSearchError(
-                `Associado localizado na base de EXCLUÍDOS / INATIVOS (${excluidoRec.nome || 'Associado'}). Para reativar, consulte a tela de Excluídos ou a Adesão Cadastral.`,
+                `Associado localizado na base de EXCLUÍDOS / INATIVOS (${exc.nome || 'Associado'}). Para reativar, consulte a tela de Excluídos ou a Adesão Cadastral.`,
               )
               return
             }
-          } catch {
-            // Não está em excluídos
+          } catch (excErr) {
+            console.warn('Verificação de excluídos falhou:', excErr)
           }
 
           setMember(null)
@@ -202,69 +249,92 @@ export default function MemberAreaPage() {
 
         setMember(foundMember)
 
-        // Atualiza a URL mantendo o estado de busca compartilhado
-        setSearchParams({ cpf: clean }, { replace: true })
+        // Sincroniza query param na URL sem recarregar a tela
+        setSearchParams(
+          (prev) => {
+            if (prev.get('cpf') === clean) return prev
+            const next = new URLSearchParams(prev)
+            next.set('cpf', clean)
+            return next
+          },
+          { replace: true },
+        )
 
-        // Carrega adimplência e dependentes com resiliência total contra falhas
+        // Carrega adimplência e dependentes de forma isolada para não quebrar o fluxo do associado
         let adimpResult = { isAdimplente: true, atrasadosCount: 0, pendentesCount: 0 }
         try {
-          adimpResult = await checkMemberAdimplencia(foundMember.id)
+          if (foundMember.id) {
+            adimpResult = await checkMemberAdimplencia(foundMember.id)
+          }
         } catch (adimpErr) {
           console.warn('Erro ao checar adimplência do associado:', adimpErr)
         }
 
         let depList: Dependent[] = []
         try {
-          // Filtro seguro para dependentes:
-          // Se foundMember possui controle válido (> 0), inclui também o controle
-          const depFilters: string[] = [
-            `cpf_titular = '${clean}'`,
-            `cpf_titular = '${formatted}'`,
-            `cpf_titular ~ '${clean}'`,
-          ]
-          if (foundMember.controle && Number(foundMember.controle) > 0) {
-            depFilters.push(`controle = ${Number(foundMember.controle)}`)
-          }
-          depList = await pb.collection('dependents').getFullList<Dependent>({
-            filter: depFilters.join(' || '),
+          // Busca dependentes pelo cpf_titular (limpo ou formatado)
+          const depRes = await pb.collection('dependents').getList<Dependent>(1, 100, {
+            filter: `cpf_titular = '${clean}' || cpf_titular = '${formatted}' || cpf_titular ~ '${clean}'`,
             sort: 'nome',
           })
+          depList = depRes.items
         } catch (depErr) {
           console.warn('Erro ao carregar dependentes do titular:', depErr)
         }
 
-        setAdimplencia(adimpResult)
-        setDependents(depList)
+        if (currentReqId === searchRequestIdRef.current) {
+          setAdimplencia(adimpResult)
+          setDependents(depList)
+        }
       } catch (err: unknown) {
         console.error('Erro ao consultar associado na Área do Associado:', err)
-        setMember(null)
-        setDependents([])
-        setAdimplencia(null)
-        setSearchError('Falha ao consultar a base de dados. Tente novamente.')
+        if (currentReqId === searchRequestIdRef.current) {
+          setMember(null)
+          setDependents([])
+          setAdimplencia(null)
+          setSearchError('Falha ao consultar a base de dados. Tente novamente.')
+        }
       } finally {
-        setSearching(false)
-        setLoadingDetails(false)
+        if (currentReqId === searchRequestIdRef.current) {
+          setSearching(false)
+          setLoadingDetails(false)
+        }
       }
     },
     [member, setSearchParams],
   )
 
-  // Ao digitar CPF no input
+  // Ao digitar CPF no input, com debounce suave para evitar chamadas concorrentes enquanto digita
   const handleInputChange = (value: string) => {
     const clean = normalizeCpf(value)
-    // Limita estritamente em 11 dígitos para evitar overflow ao colar ou digitar
     const trimmed = clean.slice(0, 11)
     setCpfInput(trimmed)
     if (searchError) setSearchError(null)
 
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current)
+      debounceTimerRef.current = null
+    }
+
     if (trimmed.length === 11) {
       if (isValidCpf(trimmed)) {
-        handleSearchCpf(trimmed)
+        debounceTimerRef.current = setTimeout(() => {
+          handleSearchCpf(trimmed)
+        }, 250)
       } else {
-        setSearchError('CPF inválido. Verifique os dígitos.')
+        setSearchError('CPF inválido. Verifique os dígitos informados.')
       }
     }
   }
+
+  // Limpa timer no unmount
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current)
+      }
+    }
+  }, [])
 
   // Inicializa caso venha com query param ?cpf=...
   useEffect(() => {
@@ -272,14 +342,20 @@ export default function MemberAreaPage() {
     if (paramCpf) {
       const clean = normalizeCpf(paramCpf)
       if (clean && clean.length === 11 && isValidCpf(clean)) {
-        setCpfInput(clean)
-        handleSearchCpf(clean, true)
+        if (clean !== lastCheckedCpfRef.current || !member) {
+          setCpfInput(clean)
+          handleSearchCpf(clean, true)
+        }
       }
     }
-  }, [searchParams, handleSearchCpf])
+  }, [searchParams, handleSearchCpf, member])
 
   // Limpar busca e consultar outro CPF
   const handleResetSearch = () => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current)
+      debounceTimerRef.current = null
+    }
     setMember(null)
     setDependents([])
     setAdimplencia(null)
@@ -357,6 +433,10 @@ export default function MemberAreaPage() {
             <form
               onSubmit={(e) => {
                 e.preventDefault()
+                if (debounceTimerRef.current) {
+                  clearTimeout(debounceTimerRef.current)
+                  debounceTimerRef.current = null
+                }
                 handleSearchCpf(cpfInput, true)
               }}
               className="space-y-4"
@@ -377,6 +457,12 @@ export default function MemberAreaPage() {
                       placeholder="000.000.000-00"
                       value={formatCpf(cpfInput)}
                       onChange={(e) => handleInputChange(e.target.value)}
+                      onBlur={() => {
+                        const clean = normalizeCpf(cpfInput)
+                        if (clean.length === 11 && isValidCpf(clean) && !member && !searching) {
+                          handleSearchCpf(clean, false)
+                        }
+                      }}
                       maxLength={14}
                       autoFocus
                       disabled={searching}
@@ -430,6 +516,10 @@ export default function MemberAreaPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      if (debounceTimerRef.current) {
+                        clearTimeout(debounceTimerRef.current)
+                        debounceTimerRef.current = null
+                      }
                       setCpfInput('65042204849')
                       handleSearchCpf('65042204849', true)
                     }}
