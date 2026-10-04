@@ -3,6 +3,7 @@ import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
 import {
   LayoutDashboard,
   Users,
+  UserCheck,
   Award,
   Briefcase,
   Users2,
@@ -97,6 +98,12 @@ export default function Layout() {
       label: 'Associados',
       icon: Users,
       items: [
+        {
+          to: '/area-associado',
+          label: 'Área do Associado',
+          icon: UserCheck,
+          roles: ['admin', 'analista', 'atendente'],
+        },
         {
           to: '/associados',
           label: 'Associados',
@@ -245,6 +252,8 @@ export default function Layout() {
   const getPageTitle = () => {
     const path = location.pathname
     if (path === '/') return 'Visão Geral & Indicadores'
+    if (path.startsWith('/area-associado') || path.startsWith('/associado-area'))
+      return 'Área do Associado'
     if (path.startsWith('/associados/')) return 'Detalhes do Associado'
     if (path.startsWith('/associados')) return 'Gestão de Associados'
     if (path.startsWith('/excluidos')) return 'Associados Excluídos'

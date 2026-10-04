@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useRef, useCallback } from 'react'
+import React, { useState, useMemo, useRef, useCallback, useEffect } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -49,6 +50,7 @@ import { DependentListManager } from '@/components/DependentListManager'
 import { fetchAddressByCep, formatCep, normalizeCep } from '@/services/viacep'
 
 export default function PublicAdhesionPage() {
+  const [searchParams] = useSearchParams()
   // Estado da etapa de consulta de CPF (1º campo da ficha)
   const [cpfInput, setCpfInput] = useState('')
   const [checkingCpf, setCheckingCpf] = useState(false)
@@ -421,6 +423,18 @@ export default function PublicAdhesionPage() {
     }
     executeCpfSearch(clean, true)
   }
+
+  // Carrega automaticamente CPF vindo via query param (?cpf=...)
+  useEffect(() => {
+    const paramCpf = searchParams.get('cpf')
+    if (paramCpf) {
+      const clean = normalizeCpf(paramCpf)
+      if (clean && clean.length === 11 && isValidCpf(clean)) {
+        setCpfInput(clean)
+        executeCpfSearch(clean, true)
+      }
+    }
+  }, [searchParams, executeCpfSearch])
 
   // Manipulador de mudança na data de nascimento
   const handleDtanascChange = (value: string) => {

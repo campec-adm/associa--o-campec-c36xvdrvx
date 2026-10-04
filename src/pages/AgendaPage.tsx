@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   CalendarDays,
   Plus,
@@ -77,6 +78,7 @@ interface SelectedClient {
 }
 
 export default function AgendaPage() {
+  const [searchParams] = useSearchParams()
   const { toast } = useToast()
   const { user, perfil } = useAuth()
 
@@ -193,6 +195,18 @@ export default function AgendaPage() {
   useRealtime('appointments', () => {
     fetchData()
   })
+
+  // Pré-seleciona associado vindo de query param (?cpf=...)
+  useEffect(() => {
+    const paramCpf = searchParams.get('cpf')
+    if (paramCpf && members.length > 0 && !selectedClient) {
+      const clean = normalizeCpf(paramCpf)
+      const found = members.find((m) => normalizeCpf(m.cpf || '') === clean)
+      if (found) {
+        handleSelectMember(found)
+      }
+    }
+  }, [searchParams, members, selectedClient])
 
   // Se o usuário logado for Profissional, o wizard já inicia no serviço dele e foca nos passos
   useEffect(() => {

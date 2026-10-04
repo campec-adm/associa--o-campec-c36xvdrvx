@@ -11,6 +11,7 @@ import Index from '@/pages/Index'
 import LoginPage from '@/pages/LoginPage'
 import MembersPage from '@/pages/MembersPage'
 import MemberDetailPage from '@/pages/MemberDetailPage'
+import MemberAreaPage from '@/pages/MemberAreaPage'
 import ExcluidosPage from '@/pages/ExcluidosPage'
 import DiretoriaPage from '@/pages/DiretoriaPage'
 import EmployeesPage from '@/pages/EmployeesPage'
@@ -74,7 +75,9 @@ const App = () => (
             {/* 1. Início (Dashboard) */}
             <Route path="/" element={<Index />} />
 
-            {/* 2. Associados e Detalhes */}
+            {/* 2. Área do Associado & Associados */}
+            <Route path="/area-associado" element={<MemberAreaPage />} />
+            <Route path="/associado-area" element={<Navigate to="/area-associado" replace />} />
             <Route path="/associados" element={<MembersPage />} />
             <Route path="/associados/:id" element={<MemberDetailPage />} />
             <Route path="/excluidos" element={<ExcluidosPage />} />
