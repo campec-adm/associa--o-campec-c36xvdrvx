@@ -1769,6 +1769,19 @@ export default function PublicAdhesionPage() {
                   Para segurança do seu cadastro e conferência da associação, anexe as imagens
                   solicitadas e desenhe sua assinatura virtual.
                 </CardDescription>
+                <div className="mt-2 rounded-md bg-teal-50 border border-teal-200 p-2.5 text-xs text-teal-900 flex items-start gap-2">
+                  <ShieldCheck className="h-4 w-4 text-teal-700 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <span className="font-bold block">Proteção contra uso indevido de fotos:</span>
+                    <p className="text-[11px] text-teal-800 leading-relaxed">
+                      Todas as fotos enviadas têm uma marca d&apos;água institucional translúcida
+                      queimada automaticamente em diagonal pela imagem inteira (&ldquo;Uso exclusivo
+                      SACCAMPEC · Cadastro de associados · {currentDateString}&rdquo;), cobrindo
+                      inclusive o rosto para impedir qualquer reaproveitamento indevido fora deste
+                      cadastro.
+                    </p>
+                  </div>
+                </div>
               </CardHeader>
               <CardContent className="pt-4 space-y-5">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

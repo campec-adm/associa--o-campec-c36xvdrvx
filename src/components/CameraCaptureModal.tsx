@@ -16,7 +16,9 @@ import {
   VideoOff,
   SwitchCamera,
   Loader2,
+  ShieldCheck,
 } from 'lucide-react'
+import { drawDiagonalWatermark, getDefaultWatermarkText } from '@/lib/watermark'
 
 interface CameraCaptureModalProps {
   open: boolean
@@ -173,7 +175,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     startCamera(next)
   }
 
-  // Capturar foto do vídeo para o canvas
+  // Capturar foto do vídeo para o canvas aplicando a marca d'água queimada diretamente
   const handleCapture = () => {
     const video = videoRef.current
     if (!video || !video.videoWidth || !video.videoHeight) {
@@ -191,11 +193,14 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       return
     }
 
-    // Se estiver usando câmera frontal (selfie), espelha horizontalmente se desejado
-    // ou desenha normal. Geralmente fotos de documentos não devem ser espelhadas.
+    // Desenha o frame do vídeo
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
 
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.92)
+    // Queima a marca d'água permanente diagonal sobre a imagem
+    const watermarkText = getDefaultWatermarkText()
+    drawDiagonalWatermark(ctx, canvas.width, canvas.height, watermarkText)
+
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.9)
     setCapturedDataUrl(dataUrl)
 
     // Para o stream enquanto visualiza a foto congelada
@@ -245,11 +250,19 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
         <div className="relative mt-3 rounded-lg overflow-hidden bg-slate-950 aspect-[4/3] flex items-center justify-center border border-slate-300 shadow-inner">
           {/* Se houver imagem congelada/capturada */}
           {capturedDataUrl ? (
-            <img
-              src={capturedDataUrl}
-              alt="Foto capturada"
-              className="w-full h-full object-contain bg-black"
-            />
+            <div className="relative w-full h-full">
+              <img
+                src={capturedDataUrl}
+                alt="Foto capturada com marca d'água protetora"
+                className="w-full h-full object-contain bg-black"
+              />
+              <div className="absolute bottom-2 left-2 right-2 bg-slate-900/85 backdrop-blur-sm text-white px-2.5 py-1.5 rounded text-[11px] flex items-center justify-center gap-1.5 border border-teal-500/40 shadow-sm">
+                <ShieldCheck className="h-3.5 w-3.5 text-teal-400 shrink-0" />
+                <span className="truncate">
+                  Foto protegida: marca d&apos;água SACCAMPEC queimada na imagem
+                </span>
+              </div>
+            </div>
           ) : (
             <>
               {/* Vídeo ao vivo */}
