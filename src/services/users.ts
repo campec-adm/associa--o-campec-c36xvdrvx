@@ -11,6 +11,28 @@ export async function updateUser(id: string, data: Partial<User>) {
   return await pb.collection('users').update<User>(id, data)
 }
 
+/**
+ * Troca a senha do próprio usuário autenticado.
+ * PocketBase valida oldPassword para garantir que apenas quem sabe a senha atual possa alterá-la.
+ */
+export async function changeOwnPassword(userId: string, oldPassword: string, newPassword: string) {
+  return await pb.collection('users').update<User>(userId, {
+    oldPassword,
+    password: newPassword,
+    passwordConfirm: newPassword,
+  })
+}
+
+/**
+ * Permite que um administrador redefina a senha de qualquer usuário sem precisar saber a senha atual.
+ */
+export async function adminResetUserPassword(userId: string, newPassword: string) {
+  return await pb.collection('users').update<User>(userId, {
+    password: newPassword,
+    passwordConfirm: newPassword,
+  })
+}
+
 export async function createUser(data: {
   email: string
   password?: string

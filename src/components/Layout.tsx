@@ -26,11 +26,13 @@ import {
   UserX,
   DatabaseBackup,
   UploadCloud,
+  KeyRound,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { ChangePasswordModal } from '@/components/ChangePasswordModal'
 
 type SubNavItem = {
   to: string
@@ -63,6 +65,7 @@ export default function Layout() {
   const location = useLocation()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [globalSearch, setGlobalSearch] = useState('')
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false)
 
   // Controla o estado de expansão manual dos grupos de navegação
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({})
@@ -469,7 +472,7 @@ export default function Layout() {
       </div>
 
       {/* User Footer on Sidebar */}
-      <div className="border-t border-teal-900/60 p-3">
+      <div className="border-t border-teal-900/60 p-3 space-y-2">
         <div className="flex items-center gap-3 rounded-lg bg-teal-950/40 p-2.5">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0F3A4D] border border-teal-600/40 text-sm font-bold text-teal-200">
             {userInitials}
@@ -485,16 +488,42 @@ export default function Layout() {
               </span>
             </div>
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={logout}
-            title="Sair do sistema"
-            className="h-8 w-8 text-slate-400 hover:bg-red-500/20 hover:text-red-300"
-          >
-            <LogOut className="h-4 w-4" />
-          </Button>
+          <div className="flex items-center gap-0.5">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => {
+                setMobileOpen(false)
+                setChangePasswordOpen(true)
+              }}
+              title="Alterar minha senha"
+              className="h-8 w-8 text-slate-400 hover:bg-teal-800/50 hover:text-white"
+            >
+              <KeyRound className="h-4 w-4 text-teal-300" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={logout}
+              title="Sair do sistema"
+              className="h-8 w-8 text-slate-400 hover:bg-red-500/20 hover:text-red-300"
+            >
+              <LogOut className="h-4 w-4" />
+            </Button>
+          </div>
         </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setMobileOpen(false)
+            setChangePasswordOpen(true)
+          }}
+          className="w-full flex items-center justify-center gap-2 rounded-md bg-teal-900/40 hover:bg-teal-800/60 text-teal-200 hover:text-white py-1.5 px-2 text-xs font-medium transition-colors border border-teal-700/40"
+        >
+          <KeyRound className="h-3.5 w-3.5 text-[#2E9E6B]" />
+          <span>Alterar minha senha</span>
+        </button>
       </div>
     </div>
   )
@@ -566,6 +595,20 @@ export default function Layout() {
                 <span className="absolute right-1.5 top-1.5 flex h-2 w-2 rounded-full bg-[#E07B39]" />
               </Button>
             </div>
+
+            {/* Quick Action: Alterar Senha no Top Header */}
+            <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-slate-200">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setChangePasswordOpen(true)}
+                className="h-9 text-xs text-slate-700 hover:text-[#0F3A4D] hover:bg-slate-50 gap-1.5 border-slate-300"
+                title="Alterar minha senha de acesso"
+              >
+                <KeyRound className="h-3.5 w-3.5 text-[#2E9E6B]" />
+                <span className="hidden md:inline">Trocar Senha</span>
+              </Button>
+            </div>
           </div>
         </header>
 
@@ -573,6 +616,9 @@ export default function Layout() {
         <main className="flex-1 p-4 sm:p-6 lg:p-8 animate-fade-in">
           <Outlet />
         </main>
+
+        {/* Change Password Modal */}
+        <ChangePasswordModal open={changePasswordOpen} onOpenChange={setChangePasswordOpen} />
 
         {/* Footer */}
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">

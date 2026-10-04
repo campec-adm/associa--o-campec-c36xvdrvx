@@ -50,7 +50,13 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/hooks/use-toast'
-import { getUsers, updateUser, createUser, deleteUser } from '@/services/users'
+import {
+  getUsers,
+  updateUser,
+  createUser,
+  deleteUser,
+  adminResetUserPassword,
+} from '@/services/users'
 import { getAllProfiles, normalizeProfileCode } from '@/services/profiles'
 import { searchMembersAutocomplete } from '@/services/diretoria'
 import { User, Member, ProfileRecord } from '@/types/association'
@@ -126,6 +132,13 @@ export default function UsersPage() {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [userToDelete, setUserToDelete] = useState<User | null>(null)
   const [deleting, setDeleting] = useState(false)
+
+  // Modal de Redefinição de Senha por Admin
+  const [resetModalOpen, setResetModalOpen] = useState(false)
+  const [userToReset, setUserToReset] = useState<User | null>(null)
+  const [newPasswordForUser, setNewPasswordForUser] = useState('')
+  const [confirmPasswordForUser, setConfirmPasswordForUser] = useState('')
+  const [resettingPassword, setResettingPassword] = useState(false)
 
   // Carrega lista de usuários e perfis da retaguarda
   const loadData = useCallback(async () => {
@@ -739,6 +752,22 @@ export default function UsersPage() {
 
                       <td className="px-3 py-3 text-right">
                         <div className="flex items-center justify-end gap-1">
+                          {isAdmin && (
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              onClick={() => {
+                                setUserToReset(row.originalUser)
+                                setNewPasswordForUser('')
+                                setConfirmPasswordForUser('')
+                                setResetModalOpen(true)
+                              }}
+                              className="h-8 w-8 text-amber-600 hover:bg-amber-50 hover:text-amber-700"
+                              title="Redefinir senha deste usuário"
+                            >
+                              <KeyRound className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
                           <Button
                             size="icon"
                             variant="ghost"
@@ -1035,6 +1064,136 @@ export default function UsersPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Modal Redefinir Senha por Administrador */}
+      <Dialog open={resetModalOpen} onOpenChange={setResetModalOpen}>
+        <DialogContent className="max-w-[440px] rounded-xl border-t-4 border-t-amber-600 p-6 shadow-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <KeyRound className="h-5 w-5 text-amber-600" />
+              Redefinir Senha de Usuário
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Definir uma nova senha para{' '}
+              <strong className="text-slate-700">
+                {userToReset?.nome_completo || userToReset?.email}
+              </strong>{' '}
+              sem necessidade de saber a senha atual dele.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault()
+              if (!userToReset) return
+
+              if (!newPasswordForUser.trim()) {
+                toast({
+                  title: 'Atenção',
+                  description: 'Informe a nova senha.',
+                  variant: 'destructive',
+                })
+                return
+              }
+
+              if (newPasswordForUser.length < 6) {
+                toast({
+                  title: 'Atenção',
+                  description: 'A nova senha deve ter no mínimo 6 caracteres.',
+                  variant: 'destructive',
+                })
+                return
+              }
+
+              if (newPasswordForUser !== confirmPasswordForUser) {
+                toast({
+                  title: 'Atenção',
+                  description: 'A confirmação de senha não coincide.',
+                  variant: 'destructive',
+                })
+                return
+              }
+
+              setResettingPassword(true)
+              try {
+                await adminResetUserPassword(userToReset.id, newPasswordForUser)
+                toast({
+                  title: 'Senha redefinida com sucesso!',
+                  description: `A nova senha foi gravada para o usuário ${userToReset.email}.`,
+                })
+                setResetModalOpen(false)
+                setUserToReset(null)
+                setNewPasswordForUser('')
+                setConfirmPasswordForUser('')
+              } catch (err: unknown) {
+                toast({
+                  title: 'Erro ao redefinir senha',
+                  description:
+                    err instanceof Error ? err.message : 'Falha na redefinição de senha.',
+                  variant: 'destructive',
+                })
+              } finally {
+                setResettingPassword(false)
+              }
+            }}
+            className="space-y-4 pt-2 text-xs"
+          >
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700 block">Nova Senha *</label>
+              <Input
+                type="password"
+                required
+                value={newPasswordForUser}
+                onChange={(e) => setNewPasswordForUser(e.target.value)}
+                placeholder="Mínimo de 6 caracteres (ex: Skip@Pass)"
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700 block">Confirmar Nova Senha *</label>
+              <Input
+                type="password"
+                required
+                value={confirmPasswordForUser}
+                onChange={(e) => setConfirmPasswordForUser(e.target.value)}
+                placeholder="Repita a nova senha"
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-800">
+              Como administrador, você pode trocar a senha deste usuário sem a senha anterior. O
+              usuário poderá utilizar esta nova senha imediatamente.
+            </div>
+
+            <DialogFooter className="pt-2 gap-2 sm:gap-0">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={resettingPassword}
+                onClick={() => setResetModalOpen(false)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={resettingPassword}
+                className="bg-amber-600 text-white hover:bg-amber-700 gap-1.5"
+              >
+                {resettingPassword ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Salvando...
+                  </>
+                ) : (
+                  'Salvar Nova Senha'
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
