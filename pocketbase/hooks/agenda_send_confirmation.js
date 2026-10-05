@@ -95,7 +95,7 @@ routerAdd(
     const dataHoraIso = appointment.getString('data_hora') // ex: 2026-10-05 09:00:00.000Z ou 2026-10-05T09:00:00.000Z
     const d = new Date(dataHoraIso)
 
-    // Formatar data e hora legível (Brasília UTC-3)
+    // Formatar data e hora legível (horário agendado no fuso America/Sao_Paulo)
     const pad = (n) => (n < 10 ? '0' + n : String(n))
     const ano = d.getUTCFullYear()
     const mes = pad(d.getUTCMonth() + 1)
@@ -113,9 +113,9 @@ routerAdd(
     const horaEnd = pad(dEnd.getUTCHours())
     const minEnd = pad(dEnd.getUTCMinutes())
 
-    // Formato UTC iCalendar: YYYYMMDDTHHmmssZ
-    const dtStartUtc = String(ano) + mes + dia + 'T' + hora + min + '00Z'
-    const dtEndUtc = String(anoEnd) + mesEnd + diaEnd + 'T' + horaEnd + minEnd + '00Z'
+    // Formato com TZID para o fuso America/Sao_Paulo (sem 'Z' no final para indicar horário local do TZID)
+    const dtStartLocal = String(ano) + mes + dia + 'T' + hora + min + '00'
+    const dtEndLocal = String(anoEnd) + mesEnd + diaEnd + 'T' + horaEnd + minEnd + '00'
     const nowUtc = new Date()
     const dtStamp =
       String(nowUtc.getUTCFullYear()) +
@@ -146,18 +146,30 @@ routerAdd(
     const safeAttendeeEmail = emailAgendado.replace(/[\r\n]+/g, '').trim()
     const safeAttendeeName = nomeAgendado.replace(/[";\r\n]+/g, ' ').trim()
 
-    // Conteúdo .ics padrão RFC 5545 compatível com Google Agenda, Outlook e Apple Calendar
+    // Conteúdo .ics padrão RFC 5545 com bloco VTIMEZONE America/Sao_Paulo canônico
+    // Garante que Google Agenda, Outlook e Apple Calendar atribuam exatamente o horário local correto
     const icsContent = [
       'BEGIN:VCALENDAR',
       'PRODID:-//CAMPEC//Agenda de Servicos//PT-BR',
       'VERSION:2.0',
       'CALSCALE:GREGORIAN',
       'METHOD:REQUEST',
+      'BEGIN:VTIMEZONE',
+      'TZID:America/Sao_Paulo',
+      'TZURL:http://tzurl.org/zoneinfo-outlook/America/Sao_Paulo',
+      'X-LIC-LOCATION:America/Sao_Paulo',
+      'BEGIN:STANDARD',
+      'TZOFFSETFROM:-0300',
+      'TZOFFSETTO:-0300',
+      'TZNAME:BRT',
+      'DTSTART:19700101T000000',
+      'END:STANDARD',
+      'END:VTIMEZONE',
       'BEGIN:VEVENT',
       'UID:' + uid,
       'DTSTAMP:' + dtStamp,
-      'DTSTART:' + dtStartUtc,
-      'DTEND:' + dtEndUtc,
+      'DTSTART;TZID=America/Sao_Paulo:' + dtStartLocal,
+      'DTEND;TZID=America/Sao_Paulo:' + dtEndLocal,
       'SUMMARY:' + safeSummary,
       'DESCRIPTION:' + description,
       'LOCATION:' + safeLocation,

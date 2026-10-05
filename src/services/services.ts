@@ -487,6 +487,93 @@ export async function sendAppointmentConfirmationEmail(appointmentId: string): P
 }
 
 /**
+ * Gera o conteúdo .ics padrão RFC 5545 para o fuso horário America/Sao_Paulo (horário de Brasília)
+ * Usado tanto para download direto no frontend quanto como helper client-side
+ */
+export function generateAppointmentIcs(params: {
+  appointmentId: string
+  dataHora: string // ISO string gravada, ex: "2026-10-05T09:00:00.000Z"
+  servicoTipo: string
+  prestadorNome: string
+  nomeAgendado: string
+  emailAgendado?: string
+  location?: string
+}): string {
+  const d = new Date(params.dataHora)
+  const pad = (n: number) => (n < 10 ? '0' + n : String(n))
+  const ano = d.getUTCFullYear()
+  const mes = pad(d.getUTCMonth() + 1)
+  const dia = pad(d.getUTCDate())
+  const hora = pad(d.getUTCHours())
+  const min = pad(d.getUTCMinutes())
+
+  const dEnd = new Date(d.getTime() + 60 * 60 * 1000)
+  const anoEnd = dEnd.getUTCFullYear()
+  const mesEnd = pad(dEnd.getUTCMonth() + 1)
+  const diaEnd = pad(dEnd.getUTCDate())
+  const horaEnd = pad(dEnd.getUTCHours())
+  const minEnd = pad(dEnd.getUTCMinutes())
+
+  const dtStartLocal = `${ano}${mes}${dia}T${hora}${min}00`
+  const dtEndLocal = `${anoEnd}${mesEnd}${diaEnd}T${horaEnd}${minEnd}00`
+
+  const nowUtc = new Date()
+  const dtStamp = `${nowUtc.getUTCFullYear()}${pad(nowUtc.getUTCMonth() + 1)}${pad(
+    nowUtc.getUTCDate(),
+  )}T${pad(nowUtc.getUTCHours())}${pad(nowUtc.getUTCMinutes())}00Z`
+
+  const uid = `agenda-${params.appointmentId}@saccampec.org.br`
+  const summary = `Atendimento ${(params.servicoTipo || 'ATENDIMENTO').toUpperCase()} - ${
+    params.prestadorNome || 'Profissional'
+  }`
+  const dataFormatada = `${dia}/${mes}/${ano}`
+  const horaFormatada = `${hora}:${min}`
+  const description = `Agendamento confirmado na CAMPEC.\\nProfissional: ${
+    params.prestadorNome
+  }\\nInteressado: ${params.nomeAgendado}\\nData: ${dataFormatada} às ${horaFormatada}h.`
+  const location = params.location || 'Sede da CAMPEC - Associação Beneficente'
+
+  const safeSummary = summary.replace(/[\r\n]+/g, ' ')
+  const safeLocation = location.replace(/[\r\n]+/g, ' ')
+  const safeAttendeeEmail = (params.emailAgendado || '').replace(/[\r\n]+/g, '').trim()
+  const safeAttendeeName = (params.nomeAgendado || 'Interessado').replace(/[";\r\n]+/g, ' ').trim()
+
+  return [
+    'BEGIN:VCALENDAR',
+    'PRODID:-//CAMPEC//Agenda de Servicos//PT-BR',
+    'VERSION:2.0',
+    'CALSCALE:GREGORIAN',
+    'METHOD:REQUEST',
+    'BEGIN:VTIMEZONE',
+    'TZID:America/Sao_Paulo',
+    'TZURL:http://tzurl.org/zoneinfo-outlook/America/Sao_Paulo',
+    'X-LIC-LOCATION:America/Sao_Paulo',
+    'BEGIN:STANDARD',
+    'TZOFFSETFROM:-0300',
+    'TZOFFSETTO:-0300',
+    'TZNAME:BRT',
+    'DTSTART:19700101T000000',
+    'END:STANDARD',
+    'END:VTIMEZONE',
+    'BEGIN:VEVENT',
+    `UID:${uid}`,
+    `DTSTAMP:${dtStamp}`,
+    `DTSTART;TZID=America/Sao_Paulo:${dtStartLocal}`,
+    `DTEND;TZID=America/Sao_Paulo:${dtEndLocal}`,
+    `SUMMARY:${safeSummary}`,
+    `DESCRIPTION:${description}`,
+    `LOCATION:${safeLocation}`,
+    'ORGANIZER;CN=CAMPEC:mailto:saccampec@gmail.com',
+    `ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;CN=${safeAttendeeName}:mailto:${safeAttendeeEmail}`,
+    'STATUS:CONFIRMED',
+    'SEQUENCE:0',
+    'TRANSP:OPAQUE',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n')
+}
+
+/**
  * Faz download do arquivo .ics gerado diretamente no navegador do usuário
  */
 export function downloadCalendarIcs(icsContent: string, filename = 'agendamento-campec.ics') {

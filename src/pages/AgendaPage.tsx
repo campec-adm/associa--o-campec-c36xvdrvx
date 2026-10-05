@@ -51,6 +51,7 @@ import {
   checkMemberAdimplencia,
   sendAppointmentConfirmationEmail,
   downloadCalendarIcs,
+  generateAppointmentIcs,
 } from '@/services/services'
 import { getAllMembersSimple } from '@/services/members'
 import { ServiceItem, Appointment, Member, ProfessionalSchedule } from '@/types/association'
@@ -750,12 +751,12 @@ export default function AgendaPage() {
       const res = await sendAppointmentConfirmationEmail(appId)
       if (res.success) {
         toast({
-          title: 'E-mail enviado!',
+          title: 'E-mail enviado com sucesso!',
           description: res.message || 'Convite enviado com sucesso.',
         })
       } else {
         toast({
-          title: 'Aviso',
+          title: 'Aviso de envio',
           description: res.message || 'O convite .ics pode ser baixado manualmente.',
           variant: 'default',
         })
@@ -763,14 +764,59 @@ export default function AgendaPage() {
 
       if (res.icsContent) {
         downloadCalendarIcs(res.icsContent, res.filename || 'agendamento-campec.ics')
+      } else if (selectedAppointment) {
+        // Fallback no client caso a rota não retorne icsContent
+        const fallbackIcs = generateAppointmentIcs({
+          appointmentId: selectedAppointment.id,
+          dataHora: selectedAppointment.data_hora,
+          servicoTipo:
+            selectedAppointment.expand?.service?.tipo || selectedService?.tipo || 'Atendimento',
+          prestadorNome:
+            selectedAppointment.expand?.service?.prestador ||
+            selectedService?.prestador ||
+            'Profissional',
+          nomeAgendado:
+            selectedAppointment.nome_cliente ||
+            selectedAppointment.expand?.member?.nome ||
+            'Interessado',
+          emailAgendado:
+            selectedAppointment.email_cliente || selectedAppointment.expand?.member?.email || '',
+        })
+        downloadCalendarIcs(fallbackIcs, 'agendamento-campec.ics')
       }
       fetchData()
     } catch (err: unknown) {
-      toast({
-        title: 'Erro',
-        description: err instanceof Error ? err.message : 'Falha na comunicação de e-mail.',
-        variant: 'destructive',
-      })
+      // Se a chamada de rede falhar completamente, ainda assim oferece o download do .ics
+      if (selectedAppointment) {
+        const fallbackIcs = generateAppointmentIcs({
+          appointmentId: selectedAppointment.id,
+          dataHora: selectedAppointment.data_hora,
+          servicoTipo:
+            selectedAppointment.expand?.service?.tipo || selectedService?.tipo || 'Atendimento',
+          prestadorNome:
+            selectedAppointment.expand?.service?.prestador ||
+            selectedService?.prestador ||
+            'Profissional',
+          nomeAgendado:
+            selectedAppointment.nome_cliente ||
+            selectedAppointment.expand?.member?.nome ||
+            'Interessado',
+          emailAgendado:
+            selectedAppointment.email_cliente || selectedAppointment.expand?.member?.email || '',
+        })
+        downloadCalendarIcs(fallbackIcs, 'agendamento-campec.ics')
+        toast({
+          title: 'Convite baixado manualmente',
+          description:
+            'Não foi possível disparar o e-mail, mas o arquivo .ics foi baixado no fuso correto.',
+        })
+      } else {
+        toast({
+          title: 'Erro',
+          description: err instanceof Error ? err.message : 'Falha na comunicação de e-mail.',
+          variant: 'destructive',
+        })
+      }
     } finally {
       setSendingEmail(false)
     }
