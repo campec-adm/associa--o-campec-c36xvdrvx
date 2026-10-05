@@ -12,6 +12,9 @@ import {
   Briefcase,
   Users2,
   Trash2,
+  Eye,
+  Mail,
+  AlertTriangle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -40,7 +43,11 @@ import {
   createAppointment,
   updateAppointment,
   deleteAppointment,
+  sendAppointmentConfirmationEmail,
+  generateAppointmentIcs,
+  downloadCalendarIcs,
 } from '@/services/services'
+import { formatCpf } from '@/lib/cpf'
 import { getAllMembersSimple } from '@/services/members'
 import {
   ServiceItem,
@@ -69,6 +76,9 @@ export default function ServicesPage() {
   // Modais
   const [appointmentModalOpen, setAppointmentModalOpen] = useState(false)
   const [serviceCrudModalOpen, setServiceCrudModalOpen] = useState(false)
+  const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null)
+  const [detailModalOpen, setDetailModalOpen] = useState(false)
+  const [sendingEmail, setSendingEmail] = useState(false)
   const [selectedSlotData, setSelectedSlotData] = useState<{
     serviceId: string
     dateStr: string
@@ -285,6 +295,10 @@ export default function ServicesPage() {
     try {
       await deleteAppointment(id)
       toast({ title: 'Agendamento removido' })
+      if (selectedAppointment?.id === id) {
+        setDetailModalOpen(false)
+        setSelectedAppointment(null)
+      }
       fetchData()
     } catch (err: unknown) {
       toast({
@@ -292,6 +306,78 @@ export default function ServicesPage() {
         description: err instanceof Error ? err.message : 'Falha ao remover.',
         variant: 'destructive',
       })
+    }
+  }
+
+  const handleOpenAppointmentDetails = (app: Appointment) => {
+    setSelectedAppointment(app)
+    setDetailModalOpen(true)
+  }
+
+  const handleSendEmailConfirmation = async (appId: string) => {
+    setSendingEmail(true)
+    try {
+      const res = await sendAppointmentConfirmationEmail(appId)
+      if (res.success) {
+        toast({
+          title: 'E-mail enviado com sucesso!',
+          description: res.message || 'Convite enviado com sucesso.',
+        })
+      } else {
+        toast({
+          title: 'Aviso de envio',
+          description: res.message || 'O convite .ics pode ser baixado manualmente.',
+          variant: 'default',
+        })
+      }
+
+      if (res.icsContent) {
+        downloadCalendarIcs(res.icsContent, res.filename || 'agendamento-campec.ics')
+      } else if (selectedAppointment) {
+        const fallbackIcs = generateAppointmentIcs({
+          appointmentId: selectedAppointment.id,
+          dataHora: selectedAppointment.data_hora,
+          servicoTipo: selectedAppointment.expand?.service?.tipo || 'Atendimento',
+          prestadorNome: selectedAppointment.expand?.service?.prestador || 'Profissional',
+          nomeAgendado:
+            selectedAppointment.nome_cliente ||
+            selectedAppointment.expand?.member?.nome ||
+            'Interessado',
+          emailAgendado:
+            selectedAppointment.email_cliente || selectedAppointment.expand?.member?.email || '',
+        })
+        downloadCalendarIcs(fallbackIcs, 'agendamento-campec.ics')
+      }
+      fetchData()
+    } catch (err: unknown) {
+      if (selectedAppointment) {
+        const fallbackIcs = generateAppointmentIcs({
+          appointmentId: selectedAppointment.id,
+          dataHora: selectedAppointment.data_hora,
+          servicoTipo: selectedAppointment.expand?.service?.tipo || 'Atendimento',
+          prestadorNome: selectedAppointment.expand?.service?.prestador || 'Profissional',
+          nomeAgendado:
+            selectedAppointment.nome_cliente ||
+            selectedAppointment.expand?.member?.nome ||
+            'Interessado',
+          emailAgendado:
+            selectedAppointment.email_cliente || selectedAppointment.expand?.member?.email || '',
+        })
+        downloadCalendarIcs(fallbackIcs, 'agendamento-campec.ics')
+        toast({
+          title: 'Convite baixado manualmente',
+          description:
+            'Não foi possível disparar o e-mail, mas o arquivo .ics foi baixado no fuso correto.',
+        })
+      } else {
+        toast({
+          title: 'Erro',
+          description: err instanceof Error ? err.message : 'Falha na comunicação de e-mail.',
+          variant: 'destructive',
+        })
+      }
+    } finally {
+      setSendingEmail(false)
     }
   }
 
@@ -309,11 +395,11 @@ export default function ServicesPage() {
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-[#0F3A4D] flex items-center gap-2">
             <CalendarDays className="h-7 w-7 text-[#2E9E6B]" />
-            Agenda Semanal de Atendimentos & Serviços
+            Agenda de Serviços
           </h2>
           <p className="text-sm text-slate-500">
-            Controle de consultas com advogados, turmas de pilates, massoterapia e validação de
-            conflitos.
+            Controle de agendamentos e consultas por profissional, envio de comprovante com convite
+            .ics e gestão de vagas.
           </p>
         </div>
 
@@ -470,10 +556,22 @@ export default function ServicesPage() {
                           </button>
                         </div>
                         <div className="font-semibold text-slate-800 mt-1 line-clamp-1">
-                          {app.expand?.member?.nome || 'Associado'}
+                          {app.nome_cliente || app.expand?.member?.nome || 'Associado'}
                         </div>
                         <div className="text-[11px] text-teal-800 capitalize line-clamp-1">
                           {app.expand?.service?.prestador} ({app.expand?.service?.tipo})
+                        </div>
+                        <div className="pt-2 mt-1.5 border-t border-teal-100 flex items-center justify-between">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleOpenAppointmentDetails(app)}
+                            className="h-6 px-2 text-[10px] gap-1 font-semibold border-teal-300 text-teal-900 bg-white hover:bg-teal-100/70 w-full"
+                          >
+                            <Eye className="h-3 w-3 text-teal-700" />
+                            <span>Mais detalhes</span>
+                          </Button>
                         </div>
                       </div>
                     ))
@@ -773,6 +871,176 @@ export default function ServicesPage() {
               Fechar
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal: Mais Detalhes do Agendamento */}
+      <Dialog open={detailModalOpen} onOpenChange={setDetailModalOpen}>
+        <DialogContent className="max-w-[480px] rounded-xl border-t-4 border-t-[#0F3A4D] p-6 shadow-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-[#0F3A4D] flex items-center justify-between">
+              <span>Detalhes do Agendamento</span>
+              {selectedAppointment && (
+                <Badge
+                  className={
+                    selectedAppointment.tipo_cliente === 'nao_socio'
+                      ? 'bg-red-100 text-red-800 border-red-200'
+                      : 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                  }
+                >
+                  {selectedAppointment.tipo_cliente === 'nao_socio'
+                    ? 'Não Sócio (🔴)'
+                    : 'Associado'}
+                </Badge>
+              )}
+            </DialogTitle>
+          </DialogHeader>
+
+          {selectedAppointment && (
+            <div className="space-y-4 py-2 text-xs">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500">Profissional:</span>
+                  <span className="font-bold text-[#0F3A4D]">
+                    {selectedAppointment.expand?.service?.prestador || 'Profissional'}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500">Serviço:</span>
+                  <span className="font-semibold uppercase text-teal-800">
+                    {selectedAppointment.expand?.service?.tipo || 'Atendimento'}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500">Data e Hora:</span>
+                  <span className="font-bold text-slate-800">
+                    {new Date(selectedAppointment.data_hora).toLocaleDateString('pt-BR', {
+                      timeZone: 'UTC',
+                    })}{' '}
+                    às{' '}
+                    {new Date(selectedAppointment.data_hora).toLocaleTimeString('pt-BR', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      timeZone: 'UTC',
+                    })}
+                    h
+                  </span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500">Nome do Agendado:</span>
+                  <span className="font-semibold text-slate-900">
+                    {selectedAppointment.nome_cliente ||
+                      selectedAppointment.expand?.member?.nome ||
+                      'Não informado'}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500">Tipo de Vínculo:</span>
+                  <span className="font-semibold">
+                    {selectedAppointment.tipo_cliente === 'nao_socio'
+                      ? 'Não Sócio'
+                      : 'Associado Titular'}
+                  </span>
+                </div>
+                {selectedAppointment.cpf_cliente && (
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-500">CPF:</span>
+                    <span className="font-mono">{formatCpf(selectedAppointment.cpf_cliente)}</span>
+                  </div>
+                )}
+                {selectedAppointment.telefone_cliente && (
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-500">Telefone:</span>
+                    <span>{selectedAppointment.telefone_cliente}</span>
+                  </div>
+                )}
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500">E-mail:</span>
+                  <span className="font-medium text-slate-800">
+                    {selectedAppointment.email_cliente ||
+                      selectedAppointment.expand?.member?.email ||
+                      'Não informado'}
+                  </span>
+                </div>
+                {selectedAppointment.observacao && (
+                  <div className="pt-2 border-t border-slate-200">
+                    <span className="text-slate-500 block mb-1">Observações:</span>
+                    <p className="text-slate-700 italic">{selectedAppointment.observacao}</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Status do Envio do Comprovante e Convite .ICS */}
+              {(() => {
+                const targetEmail =
+                  selectedAppointment.email_cliente || selectedAppointment.expand?.member?.email
+                const hasNoEmail = !targetEmail
+
+                return (
+                  <div
+                    className={`rounded-lg p-3 text-[11px] flex items-center justify-between gap-2.5 ${
+                      hasNoEmail
+                        ? 'bg-amber-50/90 border border-amber-200 text-amber-900'
+                        : 'bg-teal-50 border border-teal-200 text-teal-900'
+                    }`}
+                  >
+                    <div className="space-y-0.5">
+                      <span className="font-bold block flex items-center gap-1.5">
+                        {hasNoEmail ? (
+                          <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                        ) : (
+                          <Mail className="h-3.5 w-3.5 text-teal-700" />
+                        )}
+                        Status do Comprovante / Convite .ICS:
+                      </span>
+                      <span className="block">
+                        {selectedAppointment.email_enviado
+                          ? 'Comprovante com convite enviado com sucesso.'
+                          : hasNoEmail
+                            ? 'Sem e-mail informado (envio por e-mail não disponível).'
+                            : selectedAppointment.email_log || 'Aguardando envio ou não disparado.'}
+                      </span>
+                    </div>
+
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleSendEmailConfirmation(selectedAppointment.id)}
+                      disabled={sendingEmail}
+                      className={`h-7 text-[10px] gap-1 shrink-0 ${
+                        hasNoEmail
+                          ? 'border-amber-400 text-amber-900 hover:bg-amber-100 bg-white'
+                          : 'border-teal-400 text-teal-900 hover:bg-teal-100 bg-white'
+                      }`}
+                    >
+                      <Mail className="h-3 w-3" />
+                      {sendingEmail
+                        ? 'Processando...'
+                        : hasNoEmail
+                          ? 'Baixar .ICS'
+                          : 'Reenviar / Baixar .ICS'}
+                    </Button>
+                  </div>
+                )
+              })()}
+
+              <div className="pt-2 flex items-center justify-between border-t border-slate-100">
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => handleDeleteAppointment(selectedAppointment.id)}
+                  className="gap-1 text-xs"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Cancelar Agendamento
+                </Button>
+
+                <Button variant="outline" size="sm" onClick={() => setDetailModalOpen(false)}>
+                  Fechar
+                </Button>
+              </div>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </div>

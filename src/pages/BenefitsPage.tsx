@@ -1,22 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import {
-  Gift,
-  Plus,
-  ShieldCheck,
-  HeartHandshake,
-  Percent,
-  CheckCircle2,
-  XCircle,
-  Users,
-  Edit2,
-  Trash2,
-  UserPlus,
-  Unlink,
   FileCheck,
   Search,
   Check,
   X,
-  FileText,
   Clock,
   Printer,
   Archive,
@@ -25,6 +12,7 @@ import {
   Baby,
   Cross,
   Eye,
+  HeartHandshake,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -45,21 +33,11 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useToast } from '@/hooks/use-toast'
 import { formatCpf } from '@/lib/cpf'
 import { getCategoriaLabel } from '@/lib/constants/categories'
 import { printDedicatedHtml } from '@/lib/printHelper'
 import { useAuth } from '@/contexts/AuthContext'
-import {
-  getBenefits,
-  createBenefit,
-  updateBenefit,
-  deleteBenefit,
-  getBenefitMembers,
-  linkMemberBenefit,
-  unlinkMemberBenefit,
-} from '@/services/benefits'
 import {
   getBenefitRequests,
   approveBenefitRequest,
@@ -68,51 +46,21 @@ import {
   BENEFIT_TYPE_LABELS,
   SACCAMPEC_INFO,
 } from '@/services/benefitRequests'
-import { getAllMembersSimple } from '@/services/members'
-import {
-  Benefit,
-  MemberBenefit,
-  Member,
-  BenefitRequest,
-  BenefitRequestTipo,
-  BenefitRequestStatus,
-  IcatuFormsData,
-} from '@/types/association'
-import { printIcatuDedicatedForms } from '@/lib/icatuPrintHelper'
-import { sendIcatuEmail } from '@/services/benefitRequests'
+import { BenefitRequest, BenefitRequestTipo, BenefitRequestStatus } from '@/types/association'
 
 export default function BenefitsPage() {
   const { toast } = useToast()
-
-  const [benefits, setBenefits] = useState<Benefit[]>([])
-  const [loading, setLoading] = useState(true)
-
-  // Modais
-  const [benefitModalOpen, setBenefitModalOpen] = useState(false)
-  const [editingBenefit, setEditingBenefit] = useState<Benefit | null>(null)
-  const [formData, setFormData] = useState<Partial<Benefit>>({
-    nome: '',
-    descricao: '',
-    icone: 'ShieldCheck',
-    situacao: 'ativo',
-  })
-
-  // Modal de Associados Contemplados
-  const [membersModalOpen, setMembersModalOpen] = useState(false)
-  const [activeBenefit, setActiveBenefit] = useState<Benefit | null>(null)
-  const [benefitMembers, setBenefitMembers] = useState<MemberBenefit[]>([])
-  const [allMembers, setAllMembers] = useState<Member[]>([])
-  const [selectedMemberToLink, setSelectedMemberToLink] = useState('')
+  const { user } = useAuth()
 
   // Gestão de Requerimentos de Benefícios (Funeral Cônjuge, Natalidade, Solidariedade)
-  const { user } = useAuth()
-  const [activeTab, setActiveTab] = useState<'catalogo' | 'solicitacoes'>('solicitacoes')
   const [requests, setRequests] = useState<BenefitRequest[]>([])
   const [requestsLoading, setRequestsLoading] = useState(false)
   const [requestFilterStatus, setRequestFilterStatus] = useState<BenefitRequestStatus | 'todos'>(
     'todos',
   )
-  const [requestFilterTipo, setRequestFilterTipo] = useState<BenefitRequestTipo | 'todos'>('todos')
+  const [requestFilterTipo, setRequestFilterTipo] = useState<
+    'todos' | 'funeral_conjuge' | 'natalidade' | 'solidariedade'
+  >('todos')
   const [requestSearch, setRequestSearch] = useState('')
 
   // Modal de Detalhe e Decisão do Requerimento
@@ -122,33 +70,19 @@ export default function BenefitsPage() {
   const [motivoRejeicao, setMotivoRejeicao] = useState('')
   const [actionLoading, setActionLoading] = useState(false)
 
-  const fetchBenefitsList = useCallback(async () => {
-    try {
-      setLoading(true)
-      const res = await getBenefits()
-      setBenefits(res)
-    } catch (err) {
-      console.error(err)
-      toast({
-        title: 'Erro ao carregar benefícios',
-        description: 'Não foi possível buscar a lista.',
-        variant: 'destructive',
-      })
-    } finally {
-      setLoading(false)
-    }
-  }, [toast])
-
   const fetchRequestsList = useCallback(async () => {
     try {
       setRequestsLoading(true)
       const res = await getBenefitRequests({
         status: requestFilterStatus,
-        tipo: requestFilterTipo,
+        tipo: requestFilterTipo === 'todos' ? undefined : (requestFilterTipo as BenefitRequestTipo),
         search: requestSearch,
         perPage: 50,
       })
-      setRequests(res.items)
+      // A fila de benefícios é usada exclusivamente pelos 3 auxílios estatutários ativos
+      // funeral_titular apenas registra falecimento na Área do Associado
+      const filtered = res.items.filter((item) => item.tipo !== 'funeral_titular')
+      setRequests(filtered)
     } catch (err) {
       console.error(err)
       toast({
@@ -162,19 +96,20 @@ export default function BenefitsPage() {
   }, [requestFilterStatus, requestFilterTipo, requestSearch, toast])
 
   useEffect(() => {
-    fetchBenefitsList()
-    getAllMembersSimple().then(setAllMembers).catch(console.error)
-  }, [fetchBenefitsList])
-
-  useEffect(() => {
     fetchRequestsList()
   }, [fetchRequestsList])
+
+  // Contadores para os cards do topo
+  const totalCount = requests.length
+  const pendentesCount = requests.filter((r) => r.status === 'pendente').length
+  const aprovadasCount = requests.filter((r) => r.status === 'aprovada').length
+  const rejeitadasCount = requests.filter((r) => r.status === 'rejeitada').length
 
   // Aprovação com arquivamento automático na pasta de documentos
   const handleApprove = async (req: BenefitRequest) => {
     if (
       !confirm(
-        `Confirma a APROVAÇÃO do requerimento de ${BENEFIT_TYPE_LABELS[req.tipo].nomeCurto} para ${req.member_nome}?\n\nOs documentos anexados serão automaticamente arquivados na pasta de Documentos do Associado.`,
+        `Confirma a APROVAÇÃO do requerimento de ${BENEFIT_TYPE_LABELS[req.tipo]?.nomeCurto || 'Benefício'} para ${req.member_nome}?\n\nOs documentos anexados serão automaticamente arquivados na pasta de Documentos do Associado.`,
       )
     ) {
       return
@@ -240,12 +175,9 @@ export default function BenefitsPage() {
   // Impressão oficial do Requerimento Selecionado
   const handlePrintRequest = async (req: BenefitRequest) => {
     try {
-      if (req.tipo === 'funeral_titular') {
-        await printIcatuDedicatedForms(req)
-        return
-      }
-
       const meta = BENEFIT_TYPE_LABELS[req.tipo]
+      if (!meta) return
+
       const dataEmissao = new Date(req.created).toLocaleString('pt-BR')
       const dataFatoFormatada = req.data_fato
         ? new Date(req.data_fato + 'T00:00:00').toLocaleDateString('pt-BR')
@@ -462,614 +394,268 @@ export default function BenefitsPage() {
     }
   }
 
-  const handleOpenCreate = () => {
-    setEditingBenefit(null)
-    setFormData({
-      nome: '',
-      descricao: '',
-      icone: 'ShieldCheck',
-      situacao: 'ativo',
-    })
-    setBenefitModalOpen(true)
-  }
-
-  const handleOpenEdit = (b: Benefit) => {
-    setEditingBenefit(b)
-    setFormData({
-      nome: b.nome,
-      descricao: b.descricao,
-      icone: b.icone || 'ShieldCheck',
-      situacao: b.situacao,
-    })
-    setBenefitModalOpen(true)
-  }
-
-  const handleSaveBenefit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!formData.nome?.trim()) {
-      toast({ title: 'Atenção', description: 'O nome é obrigatório.', variant: 'destructive' })
-      return
-    }
-
-    try {
-      if (editingBenefit) {
-        await updateBenefit(editingBenefit.id, formData)
-        toast({ title: 'Sucesso', description: 'Benefício atualizado com sucesso!' })
-      } else {
-        await createBenefit(formData)
-        toast({ title: 'Sucesso', description: 'Benefício criado com sucesso!' })
-      }
-      setBenefitModalOpen(false)
-      fetchBenefitsList()
-    } catch (err: unknown) {
-      toast({
-        title: 'Erro ao salvar',
-        description: err instanceof Error ? err.message : 'Falha na operação.',
-        variant: 'destructive',
-      })
-    }
-  }
-
-  const handleDeleteBenefit = async (id: string) => {
-    if (!confirm('Deseja realmente excluir este benefício?')) return
-    try {
-      await deleteBenefit(id)
-      toast({ title: 'Sucesso', description: 'Benefício removido.' })
-      fetchBenefitsList()
-    } catch (err: unknown) {
-      toast({
-        title: 'Erro',
-        description: err instanceof Error ? err.message : 'Falha ao remover.',
-        variant: 'destructive',
-      })
-    }
-  }
-
-  const handleOpenMembers = async (b: Benefit) => {
-    setActiveBenefit(b)
-    setMembersModalOpen(true)
-    try {
-      const res = await getBenefitMembers(b.id)
-      setBenefitMembers(res)
-    } catch (err) {
-      console.error(err)
-    }
-  }
-
-  const handleLinkMember = async () => {
-    if (!activeBenefit || !selectedMemberToLink) return
-    try {
-      await linkMemberBenefit(selectedMemberToLink, activeBenefit.id)
-      toast({ title: 'Associado vinculado!', description: 'Benefício concedido com sucesso.' })
-      setSelectedMemberToLink('')
-      const res = await getBenefitMembers(activeBenefit.id)
-      setBenefitMembers(res)
-    } catch (err: unknown) {
-      toast({
-        title: 'Erro ao vincular',
-        description: err instanceof Error ? err.message : 'Falha ao vincular.',
-        variant: 'destructive',
-      })
-    }
-  }
-
-  const handleUnlink = async (mbId: string) => {
-    try {
-      await unlinkMemberBenefit(mbId)
-      toast({ title: 'Vínculo removido' })
-      if (activeBenefit) {
-        const res = await getBenefitMembers(activeBenefit.id)
-        setBenefitMembers(res)
-      }
-    } catch (err: unknown) {
-      toast({
-        title: 'Erro ao desvincular',
-        description: err instanceof Error ? err.message : 'Falha ao remover.',
-        variant: 'destructive',
-      })
-    }
-  }
-
-  const renderIcon = (name?: string) => {
-    if (name === 'HeartHandshake') return <HeartHandshake className="h-6 w-6 text-[#2E9E6B]" />
-    if (name === 'Percent') return <Percent className="h-6 w-6 text-[#E07B39]" />
-    return <ShieldCheck className="h-6 w-6 text-[#0F3A4D]" />
-  }
-
   return (
     <div className="space-y-6">
+      {/* Top Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-[#0F3A4D] flex items-center gap-2">
-            <Gift className="h-7 w-7 text-[#2E9E6B]" />
-            Catálogo de Benefícios & Convênios
+            <FileCheck className="h-7 w-7 text-[#2E9E6B]" />
+            Requerimentos de Benefícios
           </h2>
           <p className="text-sm text-slate-500">
-            Gerencie planos de saúde, seguro de vida, parcerias e vincule associados contemplados.
+            Fila de análise e homologação estatutária dos auxílios: Funeral do Cônjuge, Natalidade e
+            Solidariedade.
           </p>
         </div>
 
         <Button
-          onClick={handleOpenCreate}
-          className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-2 h-10 shadow-sm"
+          variant="outline"
+          size="sm"
+          onClick={fetchRequestsList}
+          disabled={requestsLoading}
+          className="text-xs h-9 gap-1.5 self-start sm:self-auto"
         >
-          <Plus className="h-4 w-4" />
-          Novo Benefício
+          {requestsLoading ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Clock className="h-3.5 w-3.5" />
+          )}
+          <span>Atualizar Fila</span>
         </Button>
       </div>
 
-      {/* Navegação por Abas: 1. Requerimentos de Benefícios (Novos) | 2. Catálogo de Benefícios & Convênios */}
-      <Tabs
-        value={activeTab}
-        onValueChange={(val) => setActiveTab(val as 'catalogo' | 'solicitacoes')}
-        className="w-full space-y-4"
-      >
-        <TabsList className="bg-slate-100 p-1">
-          <TabsTrigger value="solicitacoes" className="text-xs font-semibold gap-2">
-            <FileCheck className="h-4 w-4 text-teal-700" />
-            Requerimentos de Benefícios
-            {requests.filter((r) => r.status === 'pendente').length > 0 && (
-              <Badge className="bg-amber-500 text-white text-[10px] px-1.5 py-0 h-4">
-                {requests.filter((r) => r.status === 'pendente').length}
-              </Badge>
-            )}
-          </TabsTrigger>
-          <TabsTrigger value="catalogo" className="text-xs font-semibold gap-2">
-            <Gift className="h-4 w-4 text-teal-700" />
-            Catálogo & Convênios ({benefits.length})
-          </TabsTrigger>
-        </TabsList>
+      {/* Cards de Contadores de Status */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">
+            Total na Fila
+          </span>
+          <span className="text-2xl font-bold text-[#0F3A4D] mt-1 block">{totalCount}</span>
+          <span className="text-[11px] text-slate-400">Auxílios solicitados</span>
+        </div>
 
-        {/* ABA 1: REQUERIMENTOS DE BENEFÍCIOS */}
-        <TabsContent value="solicitacoes" className="space-y-4">
-          {/* Barra de Filtros */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-              <div className="relative flex-1 sm:w-72">
-                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-                <Input
-                  placeholder="Buscar associado, CPF ou motivo..."
-                  value={requestSearch}
-                  onChange={(e) => setRequestSearch(e.target.value)}
-                  className="pl-9 h-9 text-xs"
-                />
-              </div>
+        <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 shadow-xs">
+          <span className="text-xs font-semibold text-amber-800 uppercase tracking-wider block">
+            Pendentes de Análise
+          </span>
+          <span className="text-2xl font-bold text-amber-700 mt-1 block">{pendentesCount}</span>
+          <span className="text-[11px] text-amber-600">Aguardando parecer</span>
+        </div>
 
-              <Select
-                value={requestFilterStatus}
-                onValueChange={(val: BenefitRequestStatus | 'todos') => setRequestFilterStatus(val)}
-              >
-                <SelectTrigger className="w-36 h-9 text-xs">
-                  <SelectValue placeholder="Status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="todos">Todos os Status</SelectItem>
-                  <SelectItem value="pendente">Pendente</SelectItem>
-                  <SelectItem value="aprovada">Aprovada</SelectItem>
-                  <SelectItem value="rejeitada">Rejeitada</SelectItem>
-                  <SelectItem value="registrado_falecimento">Falecimento Registrado (Exclusão Pendente)</SelectItem>
-                </SelectContent>
-              </Select>
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-xs">
+          <span className="text-xs font-semibold text-emerald-800 uppercase tracking-wider block">
+            Aprovados
+          </span>
+          <span className="text-2xl font-bold text-emerald-700 mt-1 block">{aprovadasCount}</span>
+          <span className="text-[11px] text-emerald-600">Documentos arquivados</span>
+        </div>
 
-              <Select
-                value={requestFilterTipo}
-                onValueChange={(val: BenefitRequestTipo | 'todos') => setRequestFilterTipo(val)}
-              >
-                <SelectTrigger className="w-48 h-9 text-xs">
-                  <SelectValue placeholder="Tipo de Auxílio" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="todos">Todos os Auxílios</SelectItem>
-                  <SelectItem value="funeral_titular">Funeral do Titular (Icatu)</SelectItem>
-                  <SelectItem value="funeral_conjuge">Funeral do Cônjuge</SelectItem>
-                  <SelectItem value="natalidade">Natalidade</SelectItem>
-                  <SelectItem value="solidariedade">Solidariedade</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+        <div className="rounded-xl border border-red-200 bg-red-50/40 p-4 shadow-xs">
+          <span className="text-xs font-semibold text-red-800 uppercase tracking-wider block">
+            Rejeitados
+          </span>
+          <span className="text-2xl font-bold text-red-700 mt-1 block">{rejeitadasCount}</span>
+          <span className="text-[11px] text-red-600">Com justificativa</span>
+        </div>
+      </div>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={fetchRequestsList}
-              disabled={requestsLoading}
-              className="text-xs h-9 gap-1.5"
-            >
-              {requestsLoading ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Clock className="h-3.5 w-3.5" />
-              )}
-              <span>Atualizar</span>
-            </Button>
+      {/* Barra de Filtros */}
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="relative flex-1 sm:w-72">
+            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
+            <Input
+              placeholder="Buscar associado, CPF ou motivo..."
+              value={requestSearch}
+              onChange={(e) => setRequestSearch(e.target.value)}
+              className="pl-9 h-9 text-xs"
+            />
           </div>
 
-          {/* Listagem de Requerimentos */}
-          {requestsLoading ? (
-            <div className="p-12 text-center text-slate-500">
-              <Loader2 className="mx-auto h-6 w-6 animate-spin text-teal-700 mb-2" />
-              Carregando requerimentos de benefícios...
-            </div>
-          ) : requests.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-200 bg-white p-12 text-center text-slate-500">
-              <FileCheck className="mx-auto h-10 w-10 text-slate-400 mb-2" />
-              <p className="font-bold text-slate-700 text-sm">
-                Nenhum requerimento de benefício encontrado.
-              </p>
-              <p className="text-xs text-slate-500 mt-1">
-                Solicitações enviadas pela Área do Associado aparecerão nesta fila de análise.
-              </p>
-            </div>
-          ) : (
-            <div className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider text-[11px]">
-                    <tr>
-                      <th className="py-3 px-4">Benefício</th>
-                      <th className="py-3 px-4">Associado Solicitante</th>
-                      <th className="py-3 px-4">Data do Fato</th>
-                      <th className="py-3 px-4">Prazos</th>
-                      <th className="py-3 px-4">Status</th>
-                      <th className="py-3 px-4">Enviado em</th>
-                      <th className="py-3 px-4 text-right">Ações</th>
+          <Select
+            value={requestFilterStatus}
+            onValueChange={(val: BenefitRequestStatus | 'todos') => setRequestFilterStatus(val)}
+          >
+            <SelectTrigger className="w-36 h-9 text-xs">
+              <SelectValue placeholder="Status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todos">Todos os Status</SelectItem>
+              <SelectItem value="pendente">Pendente</SelectItem>
+              <SelectItem value="aprovada">Aprovada</SelectItem>
+              <SelectItem value="rejeitada">Rejeitada</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select
+            value={requestFilterTipo}
+            onValueChange={(val: 'todos' | 'funeral_conjuge' | 'natalidade' | 'solidariedade') =>
+              setRequestFilterTipo(val)
+            }
+          >
+            <SelectTrigger className="w-52 h-9 text-xs">
+              <SelectValue placeholder="Tipo de Auxílio" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todos">Todos os Auxílios</SelectItem>
+              <SelectItem value="funeral_conjuge">Funeral do Cônjuge</SelectItem>
+              <SelectItem value="natalidade">Natalidade</SelectItem>
+              <SelectItem value="solidariedade">Solidariedade</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <span className="text-xs text-slate-500 font-medium">
+          Exibindo {requests.length} registro(s)
+        </span>
+      </div>
+
+      {/* Listagem de Requerimentos */}
+      {requestsLoading ? (
+        <div className="p-12 text-center text-slate-500">
+          <Loader2 className="mx-auto h-6 w-6 animate-spin text-teal-700 mb-2" />
+          Carregando requerimentos de benefícios...
+        </div>
+      ) : requests.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-200 bg-white p-12 text-center text-slate-500">
+          <FileCheck className="mx-auto h-10 w-10 text-slate-400 mb-2" />
+          <p className="font-bold text-slate-700 text-sm">
+            Nenhum requerimento de benefício encontrado.
+          </p>
+          <p className="text-xs text-slate-500 mt-1">
+            Solicitações enviadas pela Área do Associado aparecerão nesta fila de análise.
+          </p>
+        </div>
+      ) : (
+        <div className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider text-[11px]">
+                <tr>
+                  <th className="py-3 px-4">Benefício</th>
+                  <th className="py-3 px-4">Associado Solicitante</th>
+                  <th className="py-3 px-4">Data do Fato</th>
+                  <th className="py-3 px-4">Prazos Estatutários</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Enviado em</th>
+                  <th className="py-3 px-4 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {requests.map((req) => {
+                  const meta = BENEFIT_TYPE_LABELS[req.tipo]
+                  return (
+                    <tr key={req.id} className="hover:bg-slate-50/60 transition-colors">
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2">
+                          {req.tipo === 'funeral_conjuge' && (
+                            <Cross className="h-4 w-4 text-teal-800 shrink-0" />
+                          )}
+                          {req.tipo === 'natalidade' && (
+                            <Baby className="h-4 w-4 text-pink-600 shrink-0" />
+                          )}
+                          {req.tipo === 'solidariedade' && (
+                            <HeartHandshake className="h-4 w-4 text-emerald-700 shrink-0" />
+                          )}
+                          <div>
+                            <span className="font-bold text-slate-900 block">
+                              {meta?.nomeCurto || req.tipo}
+                            </span>
+                            <span className="text-[10px] text-slate-500 font-mono">
+                              ID: {req.id}
+                            </span>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div>
+                          <span className="font-semibold text-slate-900 block">
+                            {req.member_nome}
+                          </span>
+                          <span className="text-[11px] text-slate-500 font-mono">
+                            CPF: {formatCpf(req.member_cpf)}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-slate-800 font-medium">
+                        {req.data_fato
+                          ? new Date(req.data_fato + 'T00:00:00').toLocaleDateString('pt-BR')
+                          : '—'}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="space-y-0.5 text-[10px]">
+                          <span
+                            className={`inline-block font-semibold ${req.carencia_valida ? 'text-emerald-700' : 'text-red-600'}`}
+                          >
+                            Carência 180d: {req.carencia_valida ? 'OK' : 'Violada'}
+                          </span>
+                          <br />
+                          <span
+                            className={`inline-block font-semibold ${req.prescricao_valida ? 'text-emerald-700' : 'text-red-600'}`}
+                          >
+                            Prescrição: {req.prescricao_valida ? 'OK' : 'Violada'}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <Badge
+                          className={
+                            req.status === 'pendente'
+                              ? 'bg-amber-100 text-amber-800 border-amber-300'
+                              : req.status === 'aprovada'
+                                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                : 'bg-red-100 text-red-800 border-red-300'
+                          }
+                        >
+                          {req.status === 'pendente'
+                            ? 'Pendente'
+                            : req.status === 'aprovada'
+                              ? 'Aprovada'
+                              : 'Rejeitada'}
+                        </Badge>
+                      </td>
+                      <td className="py-3 px-4 text-slate-500 text-[11px]">
+                        {new Date(req.created).toLocaleString('pt-BR', {
+                          dateStyle: 'short',
+                          timeStyle: 'short',
+                        })}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setSelectedRequest(req)
+                              setRejecting(false)
+                              setDetailModalOpen(true)
+                            }}
+                            className="h-7 text-xs gap-1 border-slate-300"
+                          >
+                            <Eye className="h-3.5 w-3.5 text-teal-800" />
+                            <span>Ver Detalhes</span>
+                          </Button>
+
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            title="Imprimir Requerimento Oficial"
+                            onClick={() => handlePrintRequest(req)}
+                            className="h-7 w-7 text-slate-600 hover:bg-slate-100"
+                          >
+                            <Printer className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {requests.map((req) => {
-                      const meta = BENEFIT_TYPE_LABELS[req.tipo]
-                      return (
-                        <tr key={req.id} className="hover:bg-slate-50/60 transition-colors">
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-2">
-                              {req.tipo === 'funeral_titular' && (
-                                <Cross className="h-4 w-4 text-[#0F3A4D]" />
-                              )}
-                              {req.tipo === 'funeral_conjuge' && (
-                                <Cross className="h-4 w-4 text-teal-800" />
-                              )}
-                              {req.tipo === 'natalidade' && (
-                                <Baby className="h-4 w-4 text-pink-600" />
-                              )}
-                              {req.tipo === 'solidariedade' && (
-                                <HeartHandshake className="h-4 w-4 text-emerald-700" />
-                              )}
-                              <div>
-                                <span className="font-bold text-slate-900 block">
-                                  {meta.nomeCurto}
-                                </span>
-                                <span className="text-[10px] text-slate-500 font-mono">
-                                  ID: {req.id}
-                                </span>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="py-3 px-4">
-                            <div>
-                              <span className="font-semibold text-slate-900 block">
-                                {req.member_nome}
-                              </span>
-                              <span className="text-[11px] text-slate-500 font-mono">
-                                CPF: {formatCpf(req.member_cpf)}
-                              </span>
-                            </div>
-                          </td>
-                          <td className="py-3 px-4 text-slate-800 font-medium">
-                            {req.data_fato
-                              ? new Date(req.data_fato + 'T00:00:00').toLocaleDateString('pt-BR')
-                              : '—'}
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="space-y-0.5 text-[10px]">
-                              <span
-                                className={`inline-block font-semibold ${req.carencia_valida ? 'text-emerald-700' : 'text-red-600'}`}
-                              >
-                                Carência 180d: {req.carencia_valida ? 'OK' : 'Violada'}
-                              </span>
-                              <br />
-                              <span
-                                className={`inline-block font-semibold ${req.prescricao_valida ? 'text-emerald-700' : 'text-red-600'}`}
-                              >
-                                Prescrição: {req.prescricao_valida ? 'OK' : 'Violada'}
-                              </span>
-                            </div>
-                          </td>
-                          <td className="py-3 px-4">
-                            <Badge
-                              className={
-                                req.status === 'pendente'
-                                  ? 'bg-amber-100 text-amber-800 border-amber-300'
-                                  : req.status === 'aprovada'
-                                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                    : req.status === 'registrado_falecimento'
-                                      ? 'bg-blue-100 text-blue-900 border-blue-300'
-                                      : 'bg-red-100 text-red-800 border-red-300'
-                              }
-                            >
-                              {req.status === 'pendente'
-                                ? 'Pendente'
-                                : req.status === 'aprovada'
-                                  ? 'Aprovada'
-                                  : req.status === 'registrado_falecimento'
-                                    ? 'Registrado — Exclusão pendente'
-                                    : 'Rejeitada'}
-                            </Badge>
-                          </td>
-                          <td className="py-3 px-4 text-slate-500 text-[11px]">
-                            {new Date(req.created).toLocaleString('pt-BR', {
-                              dateStyle: 'short',
-                              timeStyle: 'short',
-                            })}
-                          </td>
-                          <td className="py-3 px-4 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  setSelectedRequest(req)
-                                  setRejecting(false)
-                                  setDetailModalOpen(true)
-                                }}
-                                className="h-7 text-xs gap-1 border-slate-300"
-                              >
-                                <Eye className="h-3.5 w-3.5 text-teal-800" />
-                                <span>Ver Detalhes</span>
-                              </Button>
-
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                title="Imprimir Requerimento Oficial"
-                                onClick={() => handlePrintRequest(req)}
-                                className="h-7 w-7 text-slate-600 hover:bg-slate-100"
-                              >
-                                <Printer className="h-3.5 w-3.5" />
-                              </Button>
-                            </div>
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </TabsContent>
-
-        {/* ABA 2: CATÁLOGO DE BENEFÍCIOS */}
-        <TabsContent value="catalogo">
-          {loading ? (
-            <div className="p-12 text-center text-slate-500">Carregando benefícios...</div>
-          ) : benefits.length === 0 ? (
-            <div className="p-12 text-center text-slate-500">Nenhum benefício cadastrado.</div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {benefits.map((b) => (
-                <div
-                  key={b.id}
-                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:shadow-md transition-shadow"
-                >
-                  <div>
-                    <div className="flex items-center justify-between mb-3">
-                      <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-teal-50 border border-teal-100">
-                        {renderIcon(b.icone)}
-                      </div>
-                      <Badge
-                        variant="outline"
-                        className={
-                          b.situacao === 'ativo'
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                            : 'bg-slate-100 text-slate-500'
-                        }
-                      >
-                        {b.situacao === 'ativo' ? 'Ativo' : 'Inativo'}
-                      </Badge>
-                    </div>
-
-                    <h3 className="text-base font-bold text-[#1A2B3C] mb-1">{b.nome}</h3>
-                    <p className="text-xs text-slate-500 line-clamp-3">
-                      {b.descricao || 'Sem descrição cadastrada.'}
-                    </p>
-                  </div>
-
-                  <div className="pt-4 mt-4 border-t border-slate-100 flex items-center justify-between">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleOpenMembers(b)}
-                      className="h-8 text-xs gap-1.5 text-teal-900 border-teal-200 hover:bg-teal-50"
-                    >
-                      <Users className="h-3.5 w-3.5 text-[#2E9E6B]" />
-                      Associados Contemplados
-                    </Button>
-
-                    <div className="flex items-center gap-1">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => handleOpenEdit(b)}
-                        className="h-8 w-8 text-slate-600 hover:bg-slate-100"
-                      >
-                        <Edit2 className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => handleDeleteBenefit(b.id)}
-                        className="h-8 w-8 text-red-500 hover:bg-red-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </TabsContent>
-      </Tabs>
-
-      {/* Modal Criar / Editar Benefício */}
-      <Dialog open={benefitModalOpen} onOpenChange={setBenefitModalOpen}>
-        <DialogContent className="max-w-[500px] rounded-xl border-t-4 border-t-[#2E9E6B] p-6 shadow-2xl">
-          <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-[#0F3A4D]">
-              {editingBenefit ? 'Editar Benefício' : 'Novo Benefício'}
-            </DialogTitle>
-          </DialogHeader>
-
-          <form onSubmit={handleSaveBenefit} className="space-y-4 py-2 text-xs">
-            <div>
-              <label className="font-semibold text-slate-700 block mb-1">Nome do Benefício *</label>
-              <Input
-                required
-                value={formData.nome || ''}
-                onChange={(e) => setFormData({ ...formData, nome: e.target.value })}
-                placeholder="Ex: Convênio Farmácia"
-                className="h-9"
-              />
-            </div>
-
-            <div>
-              <label className="font-semibold text-slate-700 block mb-1">Descrição</label>
-              <Textarea
-                rows={3}
-                value={formData.descricao || ''}
-                onChange={(e) => setFormData({ ...formData, descricao: e.target.value })}
-                placeholder="Detalhes da cobertura ou desconto..."
-                className="text-xs"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Ícone</label>
-                <Select
-                  value={formData.icone || 'ShieldCheck'}
-                  onValueChange={(val) => setFormData({ ...formData, icone: val })}
-                >
-                  <SelectTrigger className="h-9">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ShieldCheck">Escudo / Seguro</SelectItem>
-                    <SelectItem value="HeartHandshake">Saúde / Apoio</SelectItem>
-                    <SelectItem value="Percent">Descontos / Convênio</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Situação</label>
-                <Select
-                  value={formData.situacao || 'ativo'}
-                  onValueChange={(val: 'ativo' | 'inativo') =>
-                    setFormData({ ...formData, situacao: val })
-                  }
-                >
-                  <SelectTrigger className="h-9">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ativo">Ativo</SelectItem>
-                    <SelectItem value="inativo">Inativo</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <DialogFooter className="pt-2">
-              <Button type="button" variant="outline" onClick={() => setBenefitModalOpen(false)}>
-                Cancelar
-              </Button>
-              <Button type="submit" className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D]">
-                Salvar Benefício
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Modal Associados Contemplados (N:N) */}
-      <Dialog open={membersModalOpen} onOpenChange={setMembersModalOpen}>
-        <DialogContent className="max-w-[650px] rounded-xl border-t-4 border-t-[#0F3A4D] p-6 shadow-2xl">
-          <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-[#0F3A4D] flex items-center gap-2">
-              <Users className="h-5 w-5 text-[#2E9E6B]" />
-              Associados Vinculados: {activeBenefit?.nome}
-            </DialogTitle>
-          </DialogHeader>
-
-          <div className="space-y-4 py-2 text-xs">
-            {/* Vincular Novo */}
-            <div className="flex items-center gap-2 rounded-lg bg-teal-50/60 p-3 border border-teal-200">
-              <Select value={selectedMemberToLink} onValueChange={setSelectedMemberToLink}>
-                <SelectTrigger className="h-9 bg-white flex-1 text-xs">
-                  <SelectValue placeholder="Selecione um associado para incluir..." />
-                </SelectTrigger>
-                <SelectContent className="max-h-56">
-                  {allMembers.map((m) => (
-                    <SelectItem key={m.id} value={m.id}>
-                      {m.nome} (CPF: {m.cpf || '-'})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Button
-                onClick={handleLinkMember}
-                disabled={!selectedMemberToLink}
-                className="bg-[#2E9E6B] text-white hover:bg-[#258257] gap-1 h-9 text-xs"
-              >
-                <UserPlus className="h-3.5 w-3.5" /> Vincular
-              </Button>
-            </div>
-
-            {/* Lista dos já vinculados */}
-            <div className="max-h-64 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100 bg-white">
-              {benefitMembers.length === 0 ? (
-                <div className="p-6 text-center text-slate-500">
-                  Nenhum associado vinculado a este benefício até o momento.
-                </div>
-              ) : (
-                benefitMembers.map((mb) => (
-                  <div
-                    key={mb.id}
-                    className="p-3 flex items-center justify-between hover:bg-slate-50"
-                  >
-                    <div>
-                      <div className="font-bold text-[#1A2B3C]">
-                        {mb.expand?.member?.nome || 'Associado'}
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        CPF: {mb.expand?.member?.cpf || '-'} &bull; Início:{' '}
-                        {mb.data_inicio
-                          ? new Date(mb.data_inicio).toLocaleDateString('pt-BR')
-                          : '-'}
-                      </div>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => handleUnlink(mb.id)}
-                      className="text-red-500 hover:bg-red-50 h-8 gap-1 text-xs"
-                    >
-                      <Unlink className="h-3.5 w-3.5" /> Desvincular
-                    </Button>
-                  </div>
-                ))
-              )}
-            </div>
+                  )
+                })}
+              </tbody>
+            </table>
           </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setMembersModalOpen(false)}>
-              Fechar
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        </div>
+      )}
 
       {/* Modal Detalhes e Decisão do Requerimento */}
       {selectedRequest && (
@@ -1078,13 +664,14 @@ export default function BenefitsPage() {
             <DialogHeader className="border-b border-slate-200 pb-3">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-teal-800 text-white">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-teal-800 text-white shrink-0">
                     <FileCheck className="h-5 w-5" />
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
                       <DialogTitle className="text-base font-bold text-slate-900">
-                        {BENEFIT_TYPE_LABELS[selectedRequest.tipo].tituloOficial}
+                        {BENEFIT_TYPE_LABELS[selectedRequest.tipo]?.tituloOficial ||
+                          'Requerimento de Benefício'}
                       </DialogTitle>
                       <Badge
                         className={
@@ -1092,19 +679,15 @@ export default function BenefitsPage() {
                             ? 'bg-amber-100 text-amber-800'
                             : selectedRequest.status === 'aprovada'
                               ? 'bg-emerald-100 text-emerald-800'
-                              : selectedRequest.status === 'registrado_falecimento'
-                                ? 'bg-blue-100 text-blue-900 border-blue-300'
-                                : 'bg-red-100 text-red-800'
+                              : 'bg-red-100 text-red-800'
                         }
                       >
-                        {selectedRequest.status === 'registrado_falecimento'
-                          ? 'REGISTRADO — EXCLUSÃO DO QUADRO PENDENTE'
-                          : selectedRequest.status.toUpperCase()}
+                        {selectedRequest.status.toUpperCase()}
                       </Badge>
                     </div>
                     <DialogDescription className="text-xs text-slate-500">
-                      Protocolo: <span className="font-mono">{selectedRequest.id}</span> &bull;
-                      Enviado por {selectedRequest.solicitado_por || 'Sistema'} em{' '}
+                      Protocolo: <span className="font-mono">{selectedRequest.id}</span> &bull;{' '}
+                      Enviado por {selectedRequest.solicitado_por || 'Área do Associado'} em{' '}
                       {new Date(selectedRequest.created).toLocaleString('pt-BR')}
                     </DialogDescription>
                   </div>
@@ -1114,7 +697,7 @@ export default function BenefitsPage() {
                   size="sm"
                   variant="outline"
                   onClick={() => handlePrintRequest(selectedRequest)}
-                  className="gap-1.5 text-xs"
+                  className="gap-1.5 text-xs shrink-0"
                 >
                   <Printer className="h-3.5 w-3.5" />
                   <span>Imprimir</span>
@@ -1156,781 +739,168 @@ export default function BenefitsPage() {
                 </div>
               </div>
 
-                  {selectedRequest.doc_solicitante && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_solicitante,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                    >
-                      <span className="truncate">Doc. Solicitante (RG/CPF)</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
-                  )}
-
-                  {selectedRequest.doc_obito && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_obito,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                    >
-                      <span className="truncate">Certidão de Óbito</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
-                  )}
-
-                  {selectedRequest.doc_casamento_uniao && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_casamento_uniao,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                    >
-                      <span className="truncate">Casamento / União Estável</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
-                  )}
-
-                  {selectedRequest.doc_nascimento && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_nascimento,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                    >
-                      <span className="truncate">Certidão de Nascimento</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
-                  )}
-
-                  {selectedRequest.doc_boletim_ocorrencia && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_boletim_ocorrencia,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                    >
-                      <span className="truncate">Boletim de Ocorrência</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
-                  )}
+              {/* Bloco 2: Bancários e PIX */}
+              <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2">
+                <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
+                  2. DADOS BANCÁRIOS DO ASSOCIADO PARA CRÉDITO DO BENEFÍCIO (TRANSFERÊNCIA OU PIX)
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div>
+                    <span className="text-slate-500 block">Banco:</span>
+                    <strong>{selectedRequest.banco || '—'}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">Agência / Conta:</span>
+                    <span>
+                      {selectedRequest.agencia || '—'} / {selectedRequest.conta || '—'}
+                      {selectedRequest.dgconta ? `-${selectedRequest.dgconta}` : ''}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">Chave PIX:</span>
+                    <span className="font-mono font-semibold">
+                      {selectedRequest.chave_pix || '—'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">Valor Solicitado:</span>
+                    <span>
+                      {selectedRequest.valor_solicitado
+                        ? `R$ ${selectedRequest.valor_solicitado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+                        : 'Conforme Tabela'}
+                    </span>
+                  </div>
                 </div>
               </div>
-=======
-              {/* Bloco 4: Documentos Anexados com Link de Abertura */}
-              {selectedRequest.tipo === 'funeral_titular' ? (
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
-                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                    <Archive className="h-4 w-4 text-teal-700" />
-                    4. Documentos e Formulários
-                  </p>
-                  <p className="text-[11px] text-slate-600">
-                    Nenhum documento é arquivado no sistema para o Funeral do Titular. O solicitante baixa os formulários pré-preenchidos e encaminha diretamente à corretora.
-                  </p>
-                </div>
-              ) : (
-                <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
-                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                    <Archive className="h-4 w-4 text-teal-700" />
-                    4. Documentos Anexados (com Marca d&apos;Água e Prontos para Arquivo)
-                  </p>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {selectedRequest.doc_solicitante && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_solicitante,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Doc. Solicitante (RG/CPF)</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
+              {/* Bloco 3: Dados Específicos do Fato */}
+              <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2">
+                <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
+                  3. Dados Específicos do Benefício
+                </p>
 
-                    {selectedRequest.doc_obito && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_obito,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Certidão de Óbito</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
+                {selectedRequest.tipo === 'funeral_conjuge' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <span className="text-slate-500 block">Cônjuge Falecido:</span>
+                      <strong>{selectedRequest.nome_conjuge || '—'}</strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">CPF do Cônjuge:</span>
+                      <strong className="font-mono">
+                        {selectedRequest.cpf_conjuge ? formatCpf(selectedRequest.cpf_conjuge) : '—'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Data de Falecimento:</span>
+                      <span>
+                        {selectedRequest.data_falecimento
+                          ? new Date(
+                              selectedRequest.data_falecimento + 'T00:00:00',
+                            ).toLocaleDateString('pt-BR')
+                          : '—'}
+                      </span>
+                    </div>
+                  </div>
+                )}
 
-                    {selectedRequest.doc_casamento_uniao && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_casamento_uniao,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Casamento / União Estável</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
+                {selectedRequest.tipo === 'natalidade' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <span className="text-slate-500 block">Nome da Criança:</span>
+                      <strong>{selectedRequest.nome_filho || '—'}</strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Nome da Mãe:</span>
+                      <strong>{selectedRequest.nome_mae || '—'}</strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Data de Nascimento:</span>
+                      <span>
+                        {selectedRequest.data_nascimento_filho
+                          ? new Date(
+                              selectedRequest.data_nascimento_filho + 'T00:00:00',
+                            ).toLocaleDateString('pt-BR')
+                          : '—'}
+                      </span>
+                    </div>
+                  </div>
+                )}
 
-                    {selectedRequest.doc_nascimento && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_nascimento,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Certidão de Nascimento</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-
-                    {selectedRequest.doc_boletim_ocorrencia && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_boletim_ocorrencia,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Boletim de Ocorrência</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
+                {selectedRequest.tipo === 'solidariedade' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <span className="text-slate-500 block">Tipo de Ocorrência:</span>
+                      <strong>{selectedRequest.tipo_ocorrencia || '—'}</strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Nº Boletim de Ocorrência:</span>
+                      <strong className="font-mono">{selectedRequest.numero_boletim || '—'}</strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Data do Fato:</span>
+                      <span>
+                        {selectedRequest.data_fato
+                          ? new Date(selectedRequest.data_fato + 'T00:00:00').toLocaleDateString(
+                              'pt-BR',
+                            )
+                          : '—'}
+                      </span>
+                    </div>
+                    {selectedRequest.descricao_fato && (
+                      <div className="col-span-3 pt-1">
+                        <span className="text-slate-500 block">Descrição:</span>
+                        <p className="text-slate-700">{selectedRequest.descricao_fato}</p>
+                      </div>
                     )}
                   </div>
-                </div>
-              )}
-=======
-              {/* Bloco 4: Documentos Anexados com Link de Abertura */}
-              {selectedRequest.tipo === 'funeral_titular' ? (
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
-                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                    <Archive className="h-4 w-4 text-teal-700" />
-                    4. Documentos e Formulários
-                  </p>
-                  <p className="text-[11px] text-slate-600">
-                    Nenhum documento é arquivado no sistema para o Funeral do Titular. O solicitante baixa os formulários pré-preenchidos e encaminha diretamente à corretora.
-                  </p>
-                </div>
-              ) : (
-                <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
-                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                    <Archive className="h-4 w-4 text-teal-700" />
-                    4. Documentos Anexados (com Marca d&apos;Água e Prontos para Arquivo)
-                  </p>
+                )}
+              </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {selectedRequest.doc_solicitante && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_solicitante,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Doc. Solicitante (RG/CPF)</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-
-                    {selectedRequest.doc_obito && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_obito,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Certidão de Óbito</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-
-                    {selectedRequest.doc_casamento_uniao && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_casamento_uniao,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Casamento / União Estável</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-
-                    {selectedRequest.doc_nascimento && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_nascimento,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Certidão de Nascimento</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-
-                    {selectedRequest.doc_boletim_ocorrencia && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_boletim_ocorrencia,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Boletim de Ocorrência</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
+              {/* Bloco 4: Auditoria de Prazos */}
+              <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2">
+                <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
+                  4. Auditoria de Prazos Estatutários
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div
+                    className={`rounded p-2 border ${
+                      selectedRequest.carencia_valida
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                        : 'border-red-200 bg-red-50 text-red-900'
+                    }`}
+                  >
+                    <strong>Carência (180 dias): </strong>
+                    <span>
+                      {selectedRequest.carencia_valida ? 'Cumprida' : 'Violada'} (
+                      {selectedRequest.carencia_dias_cumpridos} dias cumpridos)
+                    </span>
                   </div>
-                </div>
-              )}
-=======
-                  {selectedRequest.doc_solicitante && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_solicitante,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                    >
-                      <span className="truncate">Doc. Solicitante (RG/CPF)</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
-                  )}
 
-                  {selectedRequest.doc_obito && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_obito,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                    >
-                      <span className="truncate">Certidão de Óbito</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
-                  )}
-
-                  {selectedRequest.doc_casamento_uniao && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_casamento_uniao,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                    >
-                      <span className="truncate">Casamento / União Estável</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
-                  )}
-
-                  {selectedRequest.doc_nascimento && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_nascimento,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                    >
-                      <span className="truncate">Certidão de Nascimento</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
-                  )}
-
-                  {selectedRequest.doc_boletim_ocorrencia && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_boletim_ocorrencia,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                    >
-                      <span className="truncate">Boletim de Ocorrência</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
-                  )}
+                  <div
+                    className={`rounded p-2 border ${
+                      selectedRequest.prescricao_valida
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                        : 'border-red-200 bg-red-50 text-red-900'
+                    }`}
+                  >
+                    <strong>Prescrição Estatutária: </strong>
+                    <span>
+                      {selectedRequest.prescricao_valida ? 'Regular' : 'Prescrito'} (
+                      {selectedRequest.prescricao_dias_decorridos} dias decorridos do fato)
+                    </span>
+                  </div>
                 </div>
               </div>
-=======
-              {/* Bloco 4: Documentos Anexados com Link de Abertura */}
-              {selectedRequest.tipo === 'funeral_titular' ? (
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
-                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                    <Archive className="h-4 w-4 text-teal-700" />
-                    4. Documentos e Formulários
-                  </p>
-                  <p className="text-[11px] text-slate-600">
-                    Nenhum documento é arquivado no sistema para o Funeral do Titular. O solicitante baixa os formulários pré-preenchidos e encaminha diretamente à corretora.
-                  </p>
-                </div>
-              ) : (
-                <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
-                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                    <Archive className="h-4 w-4 text-teal-700" />
-                    4. Documentos Anexados (com Marca d&apos;Água e Prontos para Arquivo)
-                  </p>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {selectedRequest.doc_solicitante && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_solicitante,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Doc. Solicitante (RG/CPF)</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
+              {/* Bloco 5: Documentos Anexados com Link de Abertura */}
+              <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+                <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                  <Archive className="h-4 w-4 text-teal-700" />
+                  5. Documentos Anexados (com Marca d&apos;Água e Prontos para Arquivo)
+                </p>
 
-                    {selectedRequest.doc_obito && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_obito,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Certidão de Óbito</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-
-                    {selectedRequest.doc_casamento_uniao && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_casamento_uniao,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Casamento / União Estável</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-
-                    {selectedRequest.doc_nascimento && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_nascimento,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Certidão de Nascimento</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-
-                    {selectedRequest.doc_boletim_ocorrencia && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_boletim_ocorrencia,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Boletim de Ocorrência</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              )}
-=======
-              {/* Bloco 4: Documentos Anexados com Link de Abertura */}
-              {selectedRequest.tipo === 'funeral_titular' ? (
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
-                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                    <Archive className="h-4 w-4 text-teal-700" />
-                    4. Documentos e Formulários
-                  </p>
-                  <p className="text-[11px] text-slate-600">
-                    Nenhum documento é arquivado no sistema para o Funeral do Titular. O solicitante baixa os formulários pré-preenchidos e encaminha diretamente à corretora.
-                  </p>
-                </div>
-              ) : (
-                <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
-                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                    <Archive className="h-4 w-4 text-teal-700" />
-                    4. Documentos Anexados (com Marca d&apos;Água e Prontos para Arquivo)
-                  </p>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {selectedRequest.doc_solicitante && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_solicitante,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Doc. Solicitante (RG/CPF)</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-
-                    {selectedRequest.doc_obito && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_obito,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Certidão de Óbito</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-
-                    {selectedRequest.doc_casamento_uniao && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_casamento_uniao,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Casamento / União Estável</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-
-                    {selectedRequest.doc_nascimento && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_nascimento,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Certidão de Nascimento</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-
-                    {selectedRequest.doc_boletim_ocorrencia && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_boletim_ocorrencia,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Boletim de Ocorrência</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              )}
-=======
-                  {selectedRequest.doc_solicitante && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_solicitante,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                    >
-                      <span className="truncate">Doc. Solicitante (RG/CPF)</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
-                  )}
-
-                  {selectedRequest.doc_obito && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_obito,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                    >
-                      <span className="truncate">Certidão de Óbito</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
-                  )}
-
-                  {selectedRequest.doc_casamento_uniao && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_casamento_uniao,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                    >
-                      <span className="truncate">Casamento / União Estável</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
-                  )}
-
-                  {selectedRequest.doc_nascimento && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_nascimento,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                    >
-                      <span className="truncate">Certidão de Nascimento</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
-                  )}
-
-                  {selectedRequest.doc_boletim_ocorrencia && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_boletim_ocorrencia,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                    >
-                      <span className="truncate">Boletim de Ocorrência</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
-                  )}
-                </div>
-              </div>
-=======
-                    {selectedRequest.doc_boletim_ocorrencia && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_boletim_ocorrencia,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Boletim de Ocorrência</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              )}
-=======
-              {/* Bloco 4: Documentos Anexados com Link de Abertura */}
-              {selectedRequest.tipo === 'funeral_titular' ? (
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
-                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                    <Archive className="h-4 w-4 text-teal-700" />
-                    4. Documentos e Formulários
-                  </p>
-                  <p className="text-[11px] text-slate-600">
-                    Nenhum documento é arquivado no sistema para o Funeral do Titular. O solicitante baixa os formulários pré-preenchidos e encaminha diretamente à corretora.
-                  </p>
-                </div>
-              ) : (
-                <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
-                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                    <Archive className="h-4 w-4 text-teal-700" />
-                    4. Documentos Anexados (com Marca d&apos;Água e Prontos para Arquivo)
-                  </p>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {selectedRequest.doc_solicitante && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_solicitante,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Doc. Solicitante (RG/CPF)</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-
-                    {selectedRequest.doc_obito && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_obito,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Certidão de Óbito</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-
-                    {selectedRequest.doc_casamento_uniao && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_casamento_uniao,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Casamento / União Estável</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-
-                    {selectedRequest.doc_nascimento && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_nascimento,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Certidão de Nascimento</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-
-                    {selectedRequest.doc_boletim_ocorrencia && (
-                      <a
-                        href={getBenefitRequestFileUrl(
-                          selectedRequest,
-                          selectedRequest.doc_boletim_ocorrencia,
-                          true,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
-                      >
-                        <span className="truncate">Boletim de Ocorrência</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              )}
-=======
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {selectedRequest.doc_solicitante && (
                     <a
                       href={getBenefitRequestFileUrl(

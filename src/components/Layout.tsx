@@ -160,8 +160,8 @@ export default function Layout() {
     {
       type: 'single',
       to: '/servicos',
-      label: 'Serviços & Convênios',
-      icon: Briefcase,
+      label: 'Agenda de Serviços',
+      icon: CalendarDays,
       roles: ['admin', 'analista', 'atendente'],
     },
     {
@@ -271,7 +271,7 @@ export default function Layout() {
     if (path.startsWith('/mensalidades')) return 'Controle de Mensalidades'
     if (path.startsWith('/beneficios')) return 'Benefícios da Associação'
     if (path.startsWith('/agenda')) return 'Agenda Semanal de Atendimentos'
-    if (path.startsWith('/servicos')) return 'Serviços & Convênios Cadastrados'
+    if (path.startsWith('/servicos')) return 'Agenda de Serviços'
     if (path.startsWith('/usuarios')) return 'Administração de Usuários'
     if (path.startsWith('/motivos-exclusao')) return 'Motivos de Exclusão'
     if (path.startsWith('/perfis')) return 'Perfis de Usuário'
