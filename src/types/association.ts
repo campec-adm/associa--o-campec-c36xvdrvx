@@ -444,8 +444,106 @@ export interface AdhesionRequest {
   updated: string
 }
 
-export type BenefitRequestTipo = 'funeral_conjuge' | 'natalidade' | 'solidariedade'
+export type BenefitRequestTipo =
+  | 'funeral_conjuge'
+  | 'natalidade'
+  | 'solidariedade'
+  | 'funeral_titular'
 export type BenefitRequestStatus = 'pendente' | 'aprovada' | 'rejeitada'
+
+export interface IcatuSinistroDados {
+  cobertura?: string
+  solicitanteTipo?: string
+  solicitanteNome?: string
+  solicitanteCpf?: string
+  solicitanteTelefone?: string
+  solicitanteCelular?: string
+  solicitanteEmail?: string
+  solicitanteParentesco?: string
+  dataOcorrencia?: string
+  descricaoOcorrencia?: string
+  houveIntervencaoPolicial?: boolean
+  intervencaoTipo?: string
+  houveInqueritoPolicial?: boolean
+  inqueritoDelegacia?: string
+  responsavelNome?: string
+  responsavelCpf?: string
+  responsavelEmail?: string
+  responsavelTelefone?: string
+  responsavelParentesco?: string
+  local?: string
+  dataAssinatura?: string
+}
+
+export interface IcatuHerdeiroItem {
+  nome: string
+  parentesco: string
+  dataNascimento: string
+}
+
+export interface IcatuHerdeirosDados {
+  ramo?: 'Previdência' | 'Vida'
+  estadoCivil?: string
+  deixouCompanheiro?: boolean
+  dataInicioUniao?: string
+  nomeConjugeCompanheiro?: string
+  deixouBensParticulares?: boolean
+  deixouFilhos?: boolean
+  quantidadeFilhos?: number | string
+  deixouMaeViva?: boolean
+  deixouPaiVivo?: boolean
+  herdeiros?: IcatuHerdeiroItem[]
+  responsavelNome?: string
+  responsavelCpf?: string
+  responsavelTelefone?: string
+  responsavelEmail?: string
+  responsavelParentesco?: string
+  local?: string
+  dataAssinatura?: string
+}
+
+export interface IcatuPagamentoDados {
+  ramo?: 'Previdência' | 'Vida'
+  liberarReservaCertificados?: string
+  beneficiarioNome?: string
+  beneficiarioDataNasc?: string
+  beneficiarioNacionalidade?: string
+  beneficiarioResidenteBrasil?: boolean
+  beneficiarioEmail?: string
+  beneficiarioAfinidade?: string
+  endereco?: string
+  numero?: string
+  complemento?: string
+  bairro?: string
+  cidade?: string
+  uf?: string
+  cep?: string
+  telefone?: string
+  celular?: string
+  bancoNumeroNome?: string
+  agenciaDigito?: string
+  contaNumeroDv?: string
+  tipoConta?: 'corrente' | 'poupanca'
+  contaExterior?: boolean
+  routingNumber?: string
+  swiftCode?: string
+  paisConta?: string
+  moedaCredito?: string
+  outrosDadosExterior?: string
+  responsavelNome?: string
+  responsavelCpf?: string
+  responsavelTelefone?: string
+  responsavelEmail?: string
+  responsavelParentesco?: string
+  local?: string
+  dataAssinatura?: string
+}
+
+export interface IcatuFormsData {
+  sinistro: IcatuSinistroDados
+  herdeiros: IcatuHerdeirosDados
+  pagamento: IcatuPagamentoDados
+}
 
 export interface BenefitRequest {
   id: string
@@ -506,6 +604,13 @@ export interface BenefitRequest {
   // Arquivamento
   arquivado_documentos?: boolean
   arquivado_em?: string
+
+  // Dados específicos Icatu (Auxílio Funeral do Titular)
+  icatu_dados_json?: IcatuFormsData
+  email_enviado_seguradora?: boolean
+  email_enviado_em?: string
+  email_destinatario?: string
+  email_log?: string
 
   // Auditoria
   solicitado_por?: string

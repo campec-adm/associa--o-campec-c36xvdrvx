@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-05T16:37:56.535Z",
+  "generatedAt": "2026-10-05T17:48:12.018Z",
   "collections": [
     {
       "name": "users",
@@ -1999,7 +1999,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["funeral_conjuge", "natalidade", "solidariedade"]
+          "selectValues": ["funeral_conjuge", "natalidade", "solidariedade", "funeral_titular"]
         },
         {
           "name": "status",
@@ -2280,6 +2280,36 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "icatu_dados_json",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "email_enviado_seguradora",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "email_enviado_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "email_destinatario",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "email_log",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

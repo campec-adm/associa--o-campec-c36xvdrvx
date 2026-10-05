@@ -51,25 +51,7 @@ import {
 import { checkMemberAdimplencia } from '@/services/services'
 import { Member, Dependent, BenefitRequestTipo } from '@/types/association'
 import { BenefitRequestModal } from '@/components/BenefitRequestModal'
-
-interface ComingSoonAuxilio {
-  title: string
-  subtitle: string
-  description: string
-  icon: React.ComponentType<{ className?: string }>
-  badgeText: string
-}
-
-const AUXILIOS_CONFIG: Record<string, ComingSoonAuxilio> = {
-  funeral_titular: {
-    title: 'Solicitação de Auxílio Funeral do Titular',
-    subtitle: 'Benefício Assistencial Funeral para Associado Titular (Icatu Seguros)',
-    description:
-      'O formulário oficial do Auxílio Funeral do Titular é fornecido pela seguradora Icatu Seguros. O sistema pré-preencherá os dados do associado assim que os campos finais da apólice forem integrados. Permanece em breve.',
-    icon: Cross,
-    badgeText: 'Auxílio Funeral Titular',
-  },
-}
+import { IcatuFuneralTitularModal } from '@/components/IcatuFuneralTitularModal'
 
 export default function MemberAreaPage() {
   const navigate = useNavigate()
@@ -88,10 +70,10 @@ export default function MemberAreaPage() {
   } | null>(null)
   const [loadingDetails, setLoadingDetails] = useState(false)
 
-  // Modal para o auxílio funeral do titular (permanece 'Em breve' - Icatu)
-  const [selectedAuxilioKey, setSelectedAuxilioKey] = useState<string | null>(null)
+  // Modal oficial Icatu para Auxílio Funeral do Titular (Ativo)
+  const [icatuModalOpen, setIcatuModalOpen] = useState(false)
 
-  // Modal para os 3 auxílios funcionais com Requerimento Oficial
+  // Modal para os outros 3 auxílios funcionais com Requerimento Oficial
   const [benefitModalOpen, setBenefitModalOpen] = useState(false)
   const [activeBenefitTipo, setActiveBenefitTipo] = useState<BenefitRequestTipo>('funeral_conjuge')
 
@@ -358,9 +340,6 @@ export default function MemberAreaPage() {
     const clean = normalizeCpf(member.cpf)
     navigate(`/agenda?cpf=${clean}`)
   }
-
-  const currentAuxilio = selectedAuxilioKey ? AUXILIOS_CONFIG[selectedAuxilioKey] : null
-  const AuxilioIcon = currentAuxilio?.icon || Cross
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
@@ -833,37 +812,38 @@ export default function MemberAreaPage() {
                 </CardContent>
               </Card>
 
-              {/* CARD 3: Solicitação de Auxílio Funeral do Titular */}
+              {/* CARD 3: Solicitação de Auxílio Funeral do Titular (FORMULÁRIO ICATU ATIVO) */}
               <Card
-                onClick={() => setSelectedAuxilioKey('funeral_titular')}
-                className="group relative cursor-pointer border-slate-200 bg-white shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:border-teal-600 hover:shadow-md"
+                onClick={() => setIcatuModalOpen(true)}
+                className="group relative cursor-pointer border-teal-200 bg-white shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:border-teal-600 hover:shadow-md"
               >
+                <div className="absolute right-4 top-4 rounded-full bg-teal-50 p-2 text-teal-800 transition-colors group-hover:bg-teal-800 group-hover:text-white">
+                  <ArrowRight className="h-4 w-4" />
+                </div>
                 <CardHeader className="pb-2">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-slate-800 text-white shadow-sm">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#0F3A4D] text-white shadow-sm">
                     <Cross className="h-6 w-6" />
                   </div>
                   <div className="flex items-center justify-between pt-2">
                     <CardTitle className="text-base font-bold text-slate-900">
                       Auxílio Funeral do Titular
                     </CardTitle>
-                    <Badge
-                      variant="outline"
-                      className="border-amber-300 bg-amber-50 text-[10px] text-amber-800"
-                    >
-                      Em breve
+                    <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px]">
+                      Modelo Icatu Ativo
                     </Badge>
                   </div>
                   <CardDescription className="text-xs text-slate-500">
-                    Benefício assistencial aos herdeiros / dependentes
+                    Cobertura Icatu Seguros (3 formulários oficiais)
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="pt-0">
                   <p className="text-xs text-slate-600">
-                    Abertura e acompanhamento de solicitação de cobertura de auxílio funeral para o
-                    associado titular.
+                    Aviso de Sinistro, Declaração de Herdeiros e Autorização de Pagamento
+                    pré-preenchidos, com fotos com marca d&apos;água e envio automático para a
+                    seguradora.
                   </p>
-                  <div className="mt-3 flex items-center text-xs font-semibold text-slate-700 group-hover:text-teal-800">
-                    <span>Ver detalhes do serviço</span>
+                  <div className="mt-3 flex items-center text-xs font-semibold text-teal-800">
+                    <span>Preencher Formulários Icatu</span>
                     <ChevronRight className="ml-1 h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
                   </div>
                 </CardContent>
@@ -990,61 +970,6 @@ export default function MemberAreaPage() {
         </>
       )}
 
-      {/* DIÁLOGO MODAL: ESTADO "SOLICITAÇÃO DISPONÍVEL EM BREVE" (EXCLUSIVO AUXÍLIO FUNERAL DO TITULAR - ICATU) */}
-      <Dialog
-        open={!!selectedAuxilioKey}
-        onOpenChange={(open) => {
-          if (!open) setSelectedAuxilioKey(null)
-        }}
-      >
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-800">
-              <AuxilioIcon className="h-6 w-6" />
-            </div>
-            <DialogTitle className="text-center text-lg font-bold text-slate-900">
-              {currentAuxilio?.title}
-            </DialogTitle>
-            <DialogDescription className="text-center text-xs text-slate-500">
-              {currentAuxilio?.subtitle}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-2">
-            <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-900">
-              <div className="flex items-center gap-2 font-bold text-amber-800">
-                <Clock className="h-4 w-4" />
-                <span>Formulário Icatu Seguros &bull; Aguardando Modelo Oficial</span>
-              </div>
-              <p className="mt-1.5 leading-relaxed text-amber-950/80">
-                O Auxílio Funeral do Titular é operado através da seguradora parceira{' '}
-                <strong>Icatu Seguros</strong>. O formulário padrão da Icatu está em fase de
-                homologação final. Os dados do associado <strong>{member?.nome}</strong> serão
-                pré-preenchidos automaticamente assim que o modelo for liberado.
-              </p>
-            </div>
-
-            <div className="space-y-2 rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs text-slate-600">
-              <p className="font-semibold text-slate-800">Associado identificado:</p>
-              <p>
-                <strong>{member?.nome}</strong> &bull; CPF: {member ? formatCpf(member.cpf) : ''}
-              </p>
-              <p className="text-[11px] text-slate-500">{currentAuxilio?.description}</p>
-            </div>
-          </div>
-
-          <DialogFooter className="sm:justify-center">
-            <Button
-              type="button"
-              onClick={() => setSelectedAuxilioKey(null)}
-              className="bg-slate-800 text-white hover:bg-slate-900"
-            >
-              Compreendido
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       {/* MODAL DE REQUERIMENTO DE BENEFÍCIOS (FUNERAL CÔNJUGE, NATALIDADE, SOLIDARIEDADE) */}
       {member && (
         <BenefitRequestModal
@@ -1052,6 +977,16 @@ export default function MemberAreaPage() {
           onClose={() => setBenefitModalOpen(false)}
           member={member}
           initialTipo={activeBenefitTipo}
+        />
+      )}
+
+      {/* MODAL OFICIAL ICATU SEGUROS (AUXÍLIO FUNERAL DO TITULAR) */}
+      {member && (
+        <IcatuFuneralTitularModal
+          isOpen={icatuModalOpen}
+          onClose={() => setIcatuModalOpen(false)}
+          member={member}
+          dependents={dependents}
         />
       )}
     </div>

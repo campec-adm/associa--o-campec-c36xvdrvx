@@ -85,6 +85,17 @@ export const BENEFIT_TYPE_LABELS: Record<
     ],
     prazoPrescricaoDesc: '30 dias a contar da data do fato/ocorrência',
   },
+  funeral_titular: {
+    tituloOficial: 'SOLICITAÇÃO DE AUXÍLIO FUNERAL DO ASSOCIADO TITULAR (ICATU SEGUROS)',
+    nomeCurto: 'Auxílio Funeral do Titular',
+    descricao:
+      'Benefício e cobertura securitária Icatu Seguros com preenchimento unificado dos 3 formulários oficiais (Aviso de Sinistro, Declaração de Herdeiros Legais e Autorização de Pagamento PF).',
+    documentosExigidos: [
+      'Documento de identificação com foto do solicitante',
+      'Certidão de Óbito do associado titular',
+    ],
+    prazoPrescricaoDesc: '12 meses a contar da data de falecimento',
+  },
 }
 
 /**
@@ -249,6 +260,10 @@ export interface SubmitBenefitRequestInput {
   tipo_ocorrencia?: string
   numero_boletim?: string
 
+  // Icatu payload
+  icatu_dados_json?: Record<string, unknown>
+  target_email?: string
+
   // Documentos (arquivos File já prontos, marca d'água aplicada se foto)
   doc_solicitante?: File
   doc_obito?: File
@@ -301,6 +316,10 @@ export async function submitBenefitRequest(
         'Foto do Boletim de Ocorrência Policial (B.O.) ou Laudo Oficial é obrigatória.',
       )
     }
+  } else if (input.tipo === 'funeral_titular') {
+    if (!input.doc_obito) {
+      throw new Error('Foto da Certidão de Óbito do associado titular é obrigatória.')
+    }
   }
 
   const formData = new FormData()
@@ -345,6 +364,10 @@ export async function submitBenefitRequest(
   if (input.tipo_ocorrencia) formData.append('tipo_ocorrencia', input.tipo_ocorrencia)
   if (input.numero_boletim) formData.append('numero_boletim', input.numero_boletim)
 
+  if (input.icatu_dados_json) {
+    formData.append('icatu_dados_json', JSON.stringify(input.icatu_dados_json))
+  }
+
   // Auditoria de prazos
   formData.append('carencia_dias_cumpridos', String(deadlineCheck.carenciaDiasCumpridos))
   formData.append('carencia_valida', String(deadlineCheck.carenciaOk))
@@ -369,7 +392,45 @@ export async function submitBenefitRequest(
     }
   }
 
-  return await pb.collection('benefit_requests').create<BenefitRequest>(formData)
+  const createdRecord = await pb.collection('benefit_requests').create<BenefitRequest>(formData)
+
+  // Se for funeral_titular, disparar envio automático de e-mail para a seguradora Icatu
+  if (input.tipo === 'funeral_titular') {
+    try {
+      await pb.send('/backend/v1/benefits/send-icatu-email', {
+        method: 'POST',
+        body: {
+          requestId: createdRecord.id,
+          targetEmail: input.target_email || 'katya.checkpointseguros@gmail.com',
+        },
+      })
+    } catch (mailErr) {
+      console.warn('Disparo do e-mail Icatu via hook registrou alerta:', mailErr)
+    }
+  }
+
+  return createdRecord
+}
+
+/**
+ * Dispara reenvio manual de e-mail com os formulários Icatu
+ */
+export async function sendIcatuEmail(
+  requestId: string,
+  targetEmail = 'katya.checkpointseguros@gmail.com',
+) {
+  return await pb.send<{
+    success: boolean
+    message: string
+    targetEmail: string
+    requestId: string
+  }>('/backend/v1/benefits/send-icatu-email', {
+    method: 'POST',
+    body: {
+      requestId,
+      targetEmail,
+    },
+  })
 }
 
 /**

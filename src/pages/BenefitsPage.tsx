@@ -76,7 +76,10 @@ import {
   BenefitRequest,
   BenefitRequestTipo,
   BenefitRequestStatus,
+  IcatuFormsData,
 } from '@/types/association'
+import { printIcatuDedicatedForms } from '@/lib/icatuPrintHelper'
+import { sendIcatuEmail } from '@/services/benefitRequests'
 
 export default function BenefitsPage() {
   const { toast } = useToast()
@@ -237,6 +240,11 @@ export default function BenefitsPage() {
   // Impressão oficial do Requerimento Selecionado
   const handlePrintRequest = async (req: BenefitRequest) => {
     try {
+      if (req.tipo === 'funeral_titular') {
+        await printIcatuDedicatedForms(req)
+        return
+      }
+
       const meta = BENEFIT_TYPE_LABELS[req.tipo]
       const dataEmissao = new Date(req.created).toLocaleString('pt-BR')
       const dataFatoFormatada = req.data_fato
@@ -651,6 +659,7 @@ export default function BenefitsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="todos">Todos os Auxílios</SelectItem>
+                  <SelectItem value="funeral_titular">Funeral do Titular (Icatu)</SelectItem>
                   <SelectItem value="funeral_conjuge">Funeral do Cônjuge</SelectItem>
                   <SelectItem value="natalidade">Natalidade</SelectItem>
                   <SelectItem value="solidariedade">Solidariedade</SelectItem>
@@ -712,6 +721,9 @@ export default function BenefitsPage() {
                         <tr key={req.id} className="hover:bg-slate-50/60 transition-colors">
                           <td className="py-3 px-4">
                             <div className="flex items-center gap-2">
+                              {req.tipo === 'funeral_titular' && (
+                                <Cross className="h-4 w-4 text-[#0F3A4D]" />
+                              )}
                               {req.tipo === 'funeral_conjuge' && (
                                 <Cross className="h-4 w-4 text-teal-800" />
                               )}
@@ -1215,7 +1227,71 @@ export default function BenefitsPage() {
                   </div>
                 </div>
 
-                {/* Específicos */}
+                {/* Específicos Icatu / Funeral do Titular */}
+                {selectedRequest.tipo === 'funeral_titular' && (
+                  <div className="pt-2 border-t border-teal-100 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-teal-900 text-[11px] uppercase">
+                        Formulários Oficiais Icatu Seguros
+                      </span>
+                      <Badge
+                        className={
+                          selectedRequest.email_enviado_seguradora
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }
+                      >
+                        {selectedRequest.email_enviado_seguradora
+                          ? 'E-mail Seguradora Enviado'
+                          : 'E-mail Pendente/Aviso'}
+                      </Badge>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-white p-2.5 rounded border border-teal-200">
+                      <div>
+                        <span className="text-slate-500 block">Solicitante:</span>
+                        <strong>
+                          {selectedRequest.solicitado_por ||
+                            selectedRequest.icatu_dados_json?.sinistro?.solicitanteNome ||
+                            '—'}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">CPF Solicitante:</span>
+                        <span className="font-mono">
+                          {selectedRequest.icatu_dados_json?.sinistro?.solicitanteCpf
+                            ? formatCpf(selectedRequest.icatu_dados_json.sinistro.solicitanteCpf)
+                            : '—'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">E-mail Notificado:</span>
+                        <span className="font-mono truncate block">
+                          {selectedRequest.email_destinatario ||
+                            'katya.checkpointseguros@gmail.com'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="text-[11px] text-slate-600">
+                        Os 3 formulários oficiais (Aviso de Sinistro, Declaração de Herdeiros e
+                        Autorização de Pagamento PF) estão prontos para impressão A4.
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => printIcatuDedicatedForms(selectedRequest)}
+                        className="text-xs h-7 gap-1 border-teal-300 text-teal-800"
+                      >
+                        <Printer className="h-3 w-3" />
+                        <span>Imprimir 3 Formulários Icatu</span>
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Específicos Funeral Cônjuge */}
                 {selectedRequest.tipo === 'funeral_conjuge' && (
                   <div className="pt-2 border-t border-teal-100 grid grid-cols-2 gap-2">
                     <div>
