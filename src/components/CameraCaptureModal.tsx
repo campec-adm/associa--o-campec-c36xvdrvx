@@ -17,6 +17,8 @@ import {
   SwitchCamera,
   Loader2,
   ShieldCheck,
+  ExternalLink,
+  Lock,
 } from 'lucide-react'
 import { drawDiagonalWatermark, getDefaultWatermarkText } from '@/lib/watermark'
 
@@ -47,7 +49,13 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>(defaultFacingMode)
   const [capturedDataUrl, setCapturedDataUrl] = useState<string | null>(null)
   const [isLoadingCamera, setIsLoadingCamera] = useState(false)
-  const [cameraError, setCameraError] = useState<string | null>(null)
+  const [cameraError, setCameraError] = useState<{
+    title: string
+    message: string
+    isIframeOrSecurity?: boolean
+    isPermissionDenied?: boolean
+    isNoCamera?: boolean
+  } | null>(null)
   const [hasMultipleCameras, setHasMultipleCameras] = useState(false)
 
   // Encerra todas as tracks da câmera ativa
@@ -74,16 +82,51 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       setCameraError(null)
       setIsLoadingCamera(true)
 
+      // Detecta se a página está rodando dentro de um iframe
+      let isInIframe = false
+      try {
+        isInIframe = window.self !== window.top
+      } catch {
+        // Se lançou SecurityError ao acessar window.top, está em iframe cross-origin
+        isInIframe = true
+      }
+
+      const isSecure =
+        typeof window !== 'undefined' &&
+        (window.isSecureContext ||
+          window.location.protocol === 'https:' ||
+          window.location.hostname === 'localhost' ||
+          window.location.hostname === '127.0.0.1')
+
       // Checa suporte no navegador
       if (
         typeof navigator === 'undefined' ||
         !navigator.mediaDevices ||
-        !navigator.mediaDevices.getUserMedia
+        typeof navigator.mediaDevices.getUserMedia !== 'function'
       ) {
         setIsLoadingCamera(false)
-        setCameraError(
-          'Seu navegador ou dispositivo não possui suporte para acesso direto à câmera (getUserMedia não disponível ou conexão não segura/sem HTTPS).',
-        )
+        if (isInIframe) {
+          setCameraError({
+            title: 'Câmera Bloqueada no Painel Embutido',
+            message:
+              'A câmera não pode ser inicializada dentro da janela embutida (iframe do painel de desenvolvimento). Por segurança do navegador, a câmera exige abertura em aba própria fora do iframe.',
+            isIframeOrSecurity: true,
+          })
+        } else if (!isSecure) {
+          setCameraError({
+            title: 'Conexão Não Segura (Requer HTTPS)',
+            message:
+              'O navegador bloqueia o acesso à câmera em conexões sem criptografia HTTPS. Acesse o sistema através do endereço seguro (https://).',
+            isIframeOrSecurity: true,
+          })
+        } else {
+          setCameraError({
+            title: 'Navegador Sem Suporte à Câmera',
+            message:
+              'Seu navegador ou dispositivo não possui suporte para acesso direto à câmera via getUserMedia.',
+            isIframeOrSecurity: isInIframe,
+          })
+        }
         return
       }
 
@@ -129,23 +172,64 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
         }
       } catch (err: any) {
         console.error('Erro ao acessar a câmera:', err)
-        let errorMsg = 'Não foi possível acessar a câmera do dispositivo.'
 
-        if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+        const errorName = err?.name || ''
+        const errorText = String(err?.message || '')
+
+        let errorTitle = 'Câmera Não Disponível'
+        let errorMsg = 'Não foi possível acessar a câmera do dispositivo.'
+        let isIframeOrSecurity = false
+        let isPermissionDenied = false
+        let isNoCamera = false
+
+        if (
+          errorName === 'SecurityError' ||
+          errorText.toLowerCase().includes('permission policy') ||
+          errorText.toLowerCase().includes('permissions policy') ||
+          errorText.toLowerCase().includes('feature policy') ||
+          errorText.toLowerCase().includes('delegation')
+        ) {
+          errorTitle = 'Câmera Bloqueada no Painel Embutido'
           errorMsg =
-            'Acesso à câmera bloqueado. Por favor, clique no ícone de cadeado/permissões ao lado do endereço do site no navegador e permita o uso da câmera para continuar.'
-        } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
-          errorMsg = 'Nenhuma câmera foi encontrada conectada ao seu computador ou smartphone.'
-        } else if (err.name === 'NotReadableError' || err.name === 'TrackStartError') {
+            'A página está rodando embutida em um painel (iframe) que bloqueia a permissão de câmera. Abra o sistema direto na aba do navegador para usar a câmera normalmente.'
+          isIframeOrSecurity = true
+        } else if (errorName === 'NotAllowedError' || errorName === 'PermissionDeniedError') {
+          if (isInIframe) {
+            errorTitle = 'Acesso à Câmera Bloqueado pelo Painel'
+            errorMsg =
+              'O navegador bloqueou a permissão da câmera, possivelmente devido à página estar embutida no painel de visualização (iframe). Abra o sistema diretamente na aba do navegador fora do painel embutido.'
+            isIframeOrSecurity = true
+            isPermissionDenied = true
+          } else {
+            errorTitle = 'Permissão de Câmera Negada'
+            errorMsg =
+              'O acesso à câmera foi recusado. Clique no ícone de cadeado ou configurações de site ao lado do endereço (URL) no navegador e altere a permissão da Câmera para "Permitir", depois tente novamente.'
+            isPermissionDenied = true
+          }
+        } else if (errorName === 'NotFoundError' || errorName === 'DevicesNotFoundError') {
+          errorTitle = 'Nenhuma Câmera Encontrada'
           errorMsg =
-            'A câmera já está sendo utilizada por outro aplicativo ou aba. Feche outros programas que usam a câmera e tente novamente.'
-        } else if (err.name === 'OverconstrainedError') {
-          errorMsg = 'A câmera não suporta as configurações solicitadas de resolução ou orientação.'
-        } else if (err.message) {
-          errorMsg = `Erro na câmera: ${err.message}`
+            'Nenhuma câmera ou webcam foi detectada no seu aparelho. Conecte uma webcam ou acesse a Área do Associado pelo smartphone com câmera integrada para fotografar o documento impresso.'
+          isNoCamera = true
+        } else if (errorName === 'NotReadableError' || errorName === 'TrackStartError') {
+          errorTitle = 'Câmera Ocupada por Outro Aplicativo'
+          errorMsg =
+            'A câmera já está sendo utilizada por outro aplicativo (como Teams, Zoom, Meet) ou outra aba do navegador. Feche outros aplicativos e clique em Tentar Novamente.'
+        } else if (errorName === 'OverconstrainedError') {
+          errorTitle = 'Configuração de Câmera Incompatível'
+          errorMsg =
+            'O sensor de vídeo do dispositivo não suportou a resolução padrão solicitada. Tentaremos novamente com configurações automáticas.'
+        } else if (errorText) {
+          errorMsg = `Detalhes técnicos: ${errorText}`
         }
 
-        setCameraError(errorMsg)
+        setCameraError({
+          title: errorTitle,
+          message: errorMsg,
+          isIframeOrSecurity,
+          isPermissionDenied,
+          isNoCamera,
+        })
       } finally {
         setIsLoadingCamera(false)
       }
@@ -177,11 +261,25 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     startCamera(next)
   }
 
+  // Abre a URL atual diretamente em uma nova aba do navegador (fora de iframe)
+  const handleOpenInNewTab = () => {
+    try {
+      const url = window.location.href
+      window.open(url, '_blank', 'noopener,noreferrer')
+    } catch (err) {
+      console.error('Falha ao abrir nova aba:', err)
+    }
+  }
+
   // Capturar foto do vídeo para o canvas aplicando a marca d'água queimada diretamente
   const handleCapture = () => {
     const video = videoRef.current
     if (!video || !video.videoWidth || !video.videoHeight) {
-      setCameraError('Câmera ainda não inicializada. Aguarde o vídeo carregar.')
+      setCameraError({
+        title: 'Câmera em Inicialização',
+        message:
+          'A câmera ainda não transmitiu o sinal de vídeo. Aguarde um instante e tente novamente.',
+      })
       return
     }
 
@@ -191,7 +289,10 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
 
     const ctx = canvas.getContext('2d')
     if (!ctx) {
-      setCameraError('Erro ao processar imagem capturada.')
+      setCameraError({
+        title: 'Erro de Processamento',
+        message: 'Não foi possível gerar a imagem no canvas do navegador.',
+      })
       return
     }
 
@@ -288,23 +389,69 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
 
               {/* Overlay de erro / permissão negada */}
               {cameraError && !isLoadingCamera && (
-                <div className="absolute inset-0 bg-slate-900/90 flex flex-col items-center justify-center text-white gap-3 p-6 text-center">
-                  <div className="h-12 w-12 rounded-full bg-red-500/20 text-red-400 flex items-center justify-center">
-                    <VideoOff className="h-6 w-6" />
-                  </div>
-                  <div className="space-y-1 max-w-sm">
-                    <h4 className="text-sm font-bold text-red-300">Câmera não disponível</h4>
-                    <p className="text-xs text-slate-300 leading-relaxed">{cameraError}</p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => startCamera(facingMode)}
-                    className="mt-2 text-xs bg-white/10 text-white border-white/20 hover:bg-white/20 gap-1.5"
+                <div className="absolute inset-0 bg-slate-900/95 flex flex-col items-center justify-center text-white gap-3 p-5 sm:p-6 text-center overflow-y-auto">
+                  <div
+                    className={`h-12 w-12 rounded-full flex items-center justify-center shrink-0 ${
+                      cameraError.isIframeOrSecurity
+                        ? 'bg-amber-500/20 text-amber-300'
+                        : 'bg-red-500/20 text-red-400'
+                    }`}
                   >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    Tentar Novamente
-                  </Button>
+                    {cameraError.isIframeOrSecurity ? (
+                      <Lock className="h-6 w-6" />
+                    ) : cameraError.isPermissionDenied ? (
+                      <AlertTriangle className="h-6 w-6" />
+                    ) : (
+                      <VideoOff className="h-6 w-6" />
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5 max-w-md">
+                    <h4
+                      className={`text-sm font-bold ${
+                        cameraError.isIframeOrSecurity ? 'text-amber-300' : 'text-red-300'
+                      }`}
+                    >
+                      {cameraError.title}
+                    </h4>
+                    <p className="text-xs text-slate-300 leading-relaxed">{cameraError.message}</p>
+                  </div>
+
+                  {/* Orientação e ação concreta para contexto embutido/iframe */}
+                  {cameraError.isIframeOrSecurity && (
+                    <div className="w-full max-w-md bg-amber-950/60 border border-amber-500/40 rounded-lg p-3 text-left space-y-1.5 text-[11px] text-amber-100">
+                      <p className="font-bold flex items-center gap-1.5 text-amber-300">
+                        <ExternalLink className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                        Ação Recomendada:
+                      </p>
+                      <p className="text-amber-200/90 leading-snug">
+                        Abra o sistema direto na aba do navegador (fora do painel embutido) para
+                        usar a câmera com permissão total do sistema.
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
+                    {cameraError.isIframeOrSecurity && (
+                      <Button
+                        type="button"
+                        onClick={handleOpenInNewTab}
+                        className="text-xs bg-[#2E9E6B] hover:bg-emerald-600 text-white font-bold gap-1.5 shadow"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        Abrir em Nova Aba
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => startCamera(facingMode)}
+                      className="text-xs bg-white/10 text-white border-white/20 hover:bg-white/20 gap-1.5"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Tentar Novamente
+                    </Button>
+                  </div>
                 </div>
               )}
 

@@ -11,6 +11,7 @@ import {
   Loader2,
   VideoOff,
   Sparkles,
+  ExternalLink,
 } from 'lucide-react'
 import { CameraCaptureModal } from '@/components/CameraCaptureModal'
 import { getBenefitWatermarkText } from '@/lib/watermark'
@@ -48,33 +49,22 @@ export const BenefitDocumentPhotoCapture: React.FC<BenefitDocumentPhotoCapturePr
 
   // Testa suporte da API de câmera no navegador/dispositivo
   const checkCameraSupport = useCallback(async (): Promise<boolean> => {
+    // Não bloqueamos a abertura do modal preventivamente com base em enumerateDevices vazio
+    // porque navegadores protegem labels e tipos antes da primeira permissão ou em iframes.
+    // Deixamos o CameraCaptureModal abrir e tentar getUserMedia diretamente com diagnóstico rico.
     if (
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices ||
       typeof navigator.mediaDevices.getUserMedia !== 'function'
     ) {
+      // Se a API getUserMedia não existir de todo (ex: navegador muito antigo ou sem HTTPS),
+      // sinaliza para aviso, mas ainda permite que o modal tente reportar o erro específico
       setHasCameraSupport(false)
       return false
     }
 
-    try {
-      // Verifica se existem dispositivos de entrada de vídeo
-      if (typeof navigator.mediaDevices.enumerateDevices === 'function') {
-        const devices = await navigator.mediaDevices.enumerateDevices()
-        const videoInputs = devices.filter((d) => d.kind === 'videoinput')
-        if (devices.length > 0 && videoInputs.length === 0) {
-          setHasCameraSupport(false)
-          return false
-        }
-      }
-      setHasCameraSupport(true)
-      return true
-    } catch {
-      // Se a enumeração falhar (ex.: permissão ainda não solicitada),
-      // mantém suporte presumido até a tentativa de abertura
-      setHasCameraSupport(true)
-      return true
-    }
+    setHasCameraSupport(true)
+    return true
   }, [])
 
   useEffect(() => {
@@ -97,12 +87,17 @@ export const BenefitDocumentPhotoCapture: React.FC<BenefitDocumentPhotoCapturePr
 
   const handleOpenCapture = async () => {
     if (disabled) return
-    const supported = await checkCameraSupport()
-    if (!supported) {
-      setShowNoCameraWarning(true)
-      return
-    }
+    // Abre diretamente o modal de captura para que o getUserMedia rode
+    // e o usuário receba o diagnóstico real (permissão, iframe, câmera ocupada, etc.)
     setCameraModalOpen(true)
+  }
+
+  const handleOpenInNewTab = () => {
+    try {
+      window.open(window.location.href, '_blank', 'noopener,noreferrer')
+    } catch (err) {
+      console.error(err)
+    }
   }
 
   const handleCapture = (capturedFile: File) => {
@@ -199,17 +194,25 @@ export const BenefitDocumentPhotoCapture: React.FC<BenefitDocumentPhotoCapturePr
             </p>
           )}
 
-          {/* Aviso se o dispositivo não possui câmera */}
+          {/* Aviso se o dispositivo não possui câmera ou suporte */}
           {hasCameraSupport === false && (
             <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-[11px] text-amber-900 flex items-start gap-2">
               <VideoOff className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-              <div className="space-y-0.5">
-                <span className="font-bold block">Nenhuma câmera detectada neste aparelho</span>
+              <div className="space-y-1">
+                <span className="font-bold block">Acesso direto à câmera restrito</span>
                 <p className="text-amber-800 leading-snug">
-                  Para cumprir a regra de segurança, tire a foto do documento impresso utilizando um
-                  aparelho com câmera (smartphone ou computador com webcam). O envio por arquivo do
-                  dispositivo não é permitido.
+                  Se estiver usando a visualização embutida ou conexão sem HTTPS, abra o sistema em
+                  uma nova aba do navegador para autorizar a câmera. O documento deve ser
+                  fotografado pela câmera para cumprir o regulamento de segurança.
                 </p>
+                <button
+                  type="button"
+                  onClick={handleOpenInNewTab}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-teal-800 hover:text-teal-900 underline mt-0.5"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  Abrir sistema em nova aba
+                </button>
               </div>
             </div>
           )}
@@ -384,9 +387,14 @@ export const BenefitDocumentPhotoCapture: React.FC<BenefitDocumentPhotoCapturePr
               </strong>
               , não sendo permitida a busca ou seleção de arquivos salvos no dispositivo.
             </p>
-            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950 font-medium">
-              <p className="font-bold text-amber-900 mb-1">Como proceder:</p>
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950 font-medium space-y-2">
+              <p className="font-bold text-amber-900">Como proceder:</p>
               <ul className="list-disc pl-4 space-y-1 text-[11px] text-amber-900">
+                <li>
+                  Se estiver no painel de visualização embutido,{' '}
+                  <strong>abra o sistema direto na aba do navegador</strong> fora do painel
+                  embutido.
+                </li>
                 <li>
                   Acesse esta mesma página (<strong>Área do Associado</strong>) através de um{' '}
                   <strong>smartphone</strong> com câmera ou computador com <strong>webcam</strong>.
@@ -403,11 +411,20 @@ export const BenefitDocumentPhotoCapture: React.FC<BenefitDocumentPhotoCapturePr
             </div>
           </div>
 
-          <div className="flex justify-end pt-2 border-t border-slate-100">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-2 border-t border-slate-100">
             <Button
               type="button"
+              onClick={handleOpenInNewTab}
+              className="w-full sm:w-auto text-xs bg-[#2E9E6B] hover:bg-emerald-600 text-white font-bold gap-1.5"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Abrir em Nova Aba
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
               onClick={() => setShowNoCameraWarning(false)}
-              className="bg-slate-800 text-white hover:bg-slate-900 text-xs"
+              className="w-full sm:w-auto text-xs"
             >
               Entendido
             </Button>

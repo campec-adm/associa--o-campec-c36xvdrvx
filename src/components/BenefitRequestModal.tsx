@@ -376,7 +376,7 @@ export function BenefitRequestModal({
           <!-- Bloco 2: Dados Bancários para Crédito -->
           <div class="print-card">
             <div class="print-card-header">
-              <h3 class="print-card-title">2. Dados Bancários para Crédito / Depósito do Benefício</h3>
+              <h3 class="print-card-title">2. DADOS BANCÁRIOS DO ASSOCIADO PARA CRÉDITO DO BENEFÍCIO (TRANSFERÊNCIA OU PIX)</h3>
             </div>
             <div class="data-grid">
               <div>
@@ -758,7 +758,7 @@ export function BenefitRequestModal({
             <div className="border-b border-slate-200 pb-1.5">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
                 <CreditCard className="h-4 w-4 text-teal-700" />
-                2. Dados Bancários para Crédito do Benefício (Transferência ou PIX)
+                2. DADOS BANCÁRIOS DO ASSOCIADO PARA CRÉDITO DO BENEFÍCIO (TRANSFERÊNCIA OU PIX)
               </h3>
             </div>
 

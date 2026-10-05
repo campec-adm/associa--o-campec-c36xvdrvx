@@ -372,7 +372,7 @@ export default function BenefitsPage() {
 
           <div class="print-card">
             <div class="print-card-header">
-              <h3 class="print-card-title">2. Dados Bancários para Crédito / PIX</h3>
+              <h3 class="print-card-title">2. DADOS BANCÁRIOS DO ASSOCIADO PARA CRÉDITO DO BENEFÍCIO (TRANSFERÊNCIA OU PIX)</h3>
             </div>
             <div class="data-grid">
               <div>
@@ -1138,7 +1138,7 @@ export default function BenefitsPage() {
               {/* Bloco 2: Bancários e PIX */}
               <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2">
                 <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
-                  2. Dados Bancários / Chave PIX
+                  2. DADOS BANCÁRIOS DO ASSOCIADO PARA CRÉDITO DO BENEFÍCIO (TRANSFERÊNCIA OU PIX)
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <div>
