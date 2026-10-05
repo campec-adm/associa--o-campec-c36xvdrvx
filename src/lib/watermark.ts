@@ -37,9 +37,20 @@ export function getWatermarkDateFormatted(date: Date = new Date()): string {
 /**
  * Monta o texto padrão da marca d'água da SACCAMPEC
  */
-export function getDefaultWatermarkText(dateStr?: string): string {
+export function getDefaultWatermarkText(
+  dateStr?: string,
+  context = 'Cadastro de associados',
+): string {
   const data = dateStr || getWatermarkDateFormatted()
-  return `Uso exclusivo SACCAMPEC · Cadastro de associados · ${data}`
+  return `Uso exclusivo SACCAMPEC · ${context} · ${data}`
+}
+
+/**
+ * Monta o texto oficial de marca d'água para o Requerimento de Benefícios
+ * Regra: "Uso exclusivo SACCAMPEC · Requerimento de Benefícios · [data]"
+ */
+export function getBenefitWatermarkText(dateStr?: string): string {
+  return getDefaultWatermarkText(dateStr, 'Requerimento de Benefícios')
 }
 
 /**

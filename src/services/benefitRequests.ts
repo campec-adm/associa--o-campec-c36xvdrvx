@@ -276,6 +276,33 @@ export async function submitBenefitRequest(
     throw new Error(deadlineCheck.errors.join(' | '))
   }
 
+  // Validação estrita de documentos obrigatórios por foto conforme regra de negócio:
+  // "em todos os formulários de solicitação de auxílio os documentos devem ser obrigatórios e anexados por foto e não buscar documento."
+  if (!input.doc_solicitante) {
+    throw new Error(
+      'Foto do documento de identificação do solicitante (RG/CPF com foto) é obrigatória.',
+    )
+  }
+
+  if (input.tipo === 'funeral_conjuge') {
+    if (!input.doc_obito) {
+      throw new Error('Foto da Certidão de Óbito do cônjuge é obrigatória.')
+    }
+    if (!input.doc_casamento_uniao) {
+      throw new Error('Foto da Certidão de Casamento ou Declaração de União Estável é obrigatória.')
+    }
+  } else if (input.tipo === 'natalidade') {
+    if (!input.doc_nascimento) {
+      throw new Error('Foto da Certidão de Nascimento da criança é obrigatória.')
+    }
+  } else if (input.tipo === 'solidariedade') {
+    if (!input.doc_boletim_ocorrencia) {
+      throw new Error(
+        'Foto do Boletim de Ocorrência Policial (B.O.) ou Laudo Oficial é obrigatória.',
+      )
+    }
+  }
+
   const formData = new FormData()
   formData.append('tipo', input.tipo)
   formData.append('status', 'pendente')
@@ -527,7 +554,9 @@ export async function rejectBenefitRequest(
  */
 export async function processDocumentWatermark(file: File): Promise<File> {
   if (file.type.startsWith('image/')) {
-    return await applyWatermarkToImageFile(file)
+    return await applyWatermarkToImageFile(file, {
+      customText: `Uso exclusivo SACCAMPEC · Requerimento de Benefícios · ${new Date().toLocaleDateString('pt-BR')}`,
+    })
   }
   return file
 }

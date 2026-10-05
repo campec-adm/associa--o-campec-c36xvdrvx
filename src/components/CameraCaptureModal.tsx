@@ -28,6 +28,7 @@ interface CameraCaptureModalProps {
   description?: string
   defaultFacingMode?: 'user' | 'environment'
   fileNamePrefix?: string
+  watermarkText?: string
 }
 
 export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
@@ -38,6 +39,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   description = 'Posicione o documento ou seu rosto em frente à câmera e clique em Capturar.',
   defaultFacingMode = 'environment',
   fileNamePrefix = 'foto_captura',
+  watermarkText,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -197,8 +199,8 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
 
     // Queima a marca d'água permanente diagonal sobre a imagem
-    const watermarkText = getDefaultWatermarkText()
-    drawDiagonalWatermark(ctx, canvas.width, canvas.height, watermarkText)
+    const effectiveWatermark = watermarkText || getDefaultWatermarkText()
+    drawDiagonalWatermark(ctx, canvas.width, canvas.height, effectiveWatermark)
 
     const dataUrl = canvas.toDataURL('image/jpeg', 0.9)
     setCapturedDataUrl(dataUrl)

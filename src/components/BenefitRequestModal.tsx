@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react'
 import {
   FileText,
   Printer,
-  Upload,
+  Camera,
   CheckCircle2,
   AlertTriangle,
   XCircle,
@@ -22,7 +22,9 @@ import {
   Baby,
   Cross,
   Sparkles,
+  Lock,
 } from 'lucide-react'
+import { BenefitDocumentPhotoCapture } from '@/components/BenefitDocumentPhotoCapture'
 import {
   Dialog,
   DialogContent,
@@ -107,9 +109,9 @@ export function BenefitRequestModal({
   const [fileCasamento, setFileCasamento] = useState<File | null>(null)
   const [fileNascimento, setFileNascimento] = useState<File | null>(null)
   const [fileBoletim, setFileBoletim] = useState<File | null>(null)
-  const [filesOutros, setFilesOutros] = useState<File[]>([])
+  const [fileOutrosFoto, setFileOutrosFoto] = useState<File | null>(null)
 
-  const [processingFiles, setProcessingFiles] = useState(false)
+  const [showValidationErrors, setShowValidationErrors] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [isPrinting, setIsPrinting] = useState(false)
 
@@ -142,7 +144,8 @@ export function BenefitRequestModal({
       setFileCasamento(null)
       setFileNascimento(null)
       setFileBoletim(null)
-      setFilesOutros([])
+      setFileOutrosFoto(null)
+      setShowValidationErrors(false)
     }
   }, [isOpen, initialTipo, member])
 
@@ -163,37 +166,59 @@ export function BenefitRequestModal({
 
   const metaTipo = BENEFIT_TYPE_LABELS[tipo]
 
-  // Trata upload de arquivo com aplicação automática de marca d'água em imagens
-  const handleFileUpload = async (
-    e: React.ChangeEvent<HTMLInputElement>,
-    setter: (f: File | null) => void,
-    fieldLabel: string,
-  ) => {
-    const file = e.target.files?.[0]
-    if (!file) return
+  // Cálculo dinâmico dos documentos obrigatórios conforme o tipo de auxílio
+  const docStatus = useMemo(() => {
+    const reqList: Array<{
+      id: string
+      label: string
+      attached: boolean
+    }> = []
 
-    setProcessingFiles(true)
-    try {
-      const processed = await processDocumentWatermark(file)
-      setter(processed)
-      toast({
-        title: 'Documento anexado',
-        description: file.type.startsWith('image/')
-          ? `${fieldLabel} protegido com marca d'água oficial SACCAMPEC.`
-          : `${fieldLabel} carregado com sucesso.`,
+    // 1. Documento do Solicitante (sempre obrigatório em todos)
+    reqList.push({
+      id: 'doc_solicitante',
+      label: 'Foto do Documento de Identificação do Solicitante (RG/CPF)',
+      attached: !!fileSolicitante,
+    })
+
+    if (tipo === 'funeral_conjuge') {
+      reqList.push({
+        id: 'doc_obito',
+        label: 'Foto da Certidão de Óbito do Cônjuge',
+        attached: !!fileObito,
       })
-    } catch (err) {
-      console.error(err)
-      toast({
-        title: 'Erro ao processar arquivo',
-        description: 'Não foi possível carregar o documento.',
-        variant: 'destructive',
+      reqList.push({
+        id: 'doc_casamento_uniao',
+        label: 'Foto da Certidão de Casamento ou Declaração de União Estável',
+        attached: !!fileCasamento,
       })
-    } finally {
-      setProcessingFiles(false)
-      e.target.value = ''
+    } else if (tipo === 'natalidade') {
+      reqList.push({
+        id: 'doc_nascimento',
+        label: 'Foto da Certidão de Nascimento do Filho(a)',
+        attached: !!fileNascimento,
+      })
+    } else if (tipo === 'solidariedade') {
+      reqList.push({
+        id: 'doc_boletim_ocorrencia',
+        label: 'Foto do Boletim de Ocorrência Policial (B.O.) / Laudo',
+        attached: !!fileBoletim,
+      })
     }
-  }
+
+    const total = reqList.length
+    const attachedCount = reqList.filter((d) => d.attached).length
+    const missingDocs = reqList.filter((d) => !d.attached)
+    const isComplete = missingDocs.length === 0
+
+    return {
+      list: reqList,
+      total,
+      attachedCount,
+      missingDocs,
+      isComplete,
+    }
+  }, [tipo, fileSolicitante, fileObito, fileCasamento, fileNascimento, fileBoletim])
 
   // Impressão Oficial do Requerimento usando printDedicatedHtml
   const handlePrint = async () => {
@@ -443,56 +468,16 @@ export function BenefitRequestModal({
 
   // Validação dos documentos exigidos por tipo
   const validateRequiredDocs = (): boolean => {
-    if (!fileSolicitante) {
+    if (!docStatus.isComplete) {
+      setShowValidationErrors(true)
+      const missingNames = docStatus.missingDocs.map((d) => d.label).join(', ')
       toast({
-        title: 'Documento Obrigatório',
-        description: 'Anexe o documento de identificação do solicitante (RG/CPF com foto).',
+        title: 'Documentos Obrigatórios Pendentes',
+        description: `Tire a foto de todos os documentos exigidos para liberar o envio. Faltam: ${missingNames}`,
         variant: 'destructive',
       })
       return false
     }
-
-    if (tipo === 'funeral_conjuge') {
-      if (!fileObito) {
-        toast({
-          title: 'Certidão de Óbito Obrigatória',
-          description: 'Anexe a Certidão de Óbito do cônjuge para prosseguir.',
-          variant: 'destructive',
-        })
-        return false
-      }
-      if (!fileCasamento) {
-        toast({
-          title: 'Certidão de Casamento/União Obrigatória',
-          description: 'Anexe a Certidão de Casamento ou Declaração de União Estável.',
-          variant: 'destructive',
-        })
-        return false
-      }
-    }
-
-    if (tipo === 'natalidade') {
-      if (!fileNascimento) {
-        toast({
-          title: 'Certidão de Nascimento Obrigatória',
-          description: 'Anexe a Certidão de Nascimento do recém-nascido.',
-          variant: 'destructive',
-        })
-        return false
-      }
-    }
-
-    if (tipo === 'solidariedade') {
-      if (!fileBoletim) {
-        toast({
-          title: 'Boletim de Ocorrência Obrigatório',
-          description: 'Anexe o Boletim de Ocorrência (B.O.) ou Laudo Oficial da ocorrência.',
-          variant: 'destructive',
-        })
-        return false
-      }
-    }
-
     return true
   }
 
@@ -519,7 +504,7 @@ export function BenefitRequestModal({
       return
     }
 
-    // Valida documentos
+    // Validação estrita de documentos: Todos são obrigatórios e por foto
     if (!validateRequiredDocs()) {
       return
     }
@@ -595,7 +580,7 @@ export function BenefitRequestModal({
         doc_casamento_uniao: fileCasamento || undefined,
         doc_nascimento: fileNascimento || undefined,
         doc_boletim_ocorrencia: fileBoletim || undefined,
-        doc_outros: filesOutros.length > 0 ? filesOutros : undefined,
+        doc_outros: fileOutrosFoto ? [fileOutrosFoto] : undefined,
 
         solicitado_por: user?.name || user?.email || 'Área do Associado',
       })
@@ -1081,293 +1066,168 @@ export function BenefitRequestModal({
             )}
           </div>
 
-          {/* SESSÃO 4: DOCUMENTOS EXIGIDOS COM MARCA D'ÁGUA AUTOMÁTICA */}
-          <div className="space-y-3">
-            <div className="border-b border-slate-200 pb-1.5 flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-                <Upload className="h-4 w-4 text-teal-700" />
-                4. Anexos de Documentos (Fotos e PDFs)
-              </h3>
-              <span className="text-[11px] text-teal-800 font-medium">
-                Marca d&apos;água institucional SACCAMPEC gravada automaticamente em fotos
-              </span>
+          {/* SESSÃO 4: DOCUMENTOS EXIGIDOS OBRIGATÓRIOS EXCLUSIVAMENTE POR FOTO */}
+          <div className="space-y-4">
+            <div className="border-b border-slate-200 pb-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                  <Camera className="h-4 w-4 text-teal-700" />
+                  4. Documentos Obrigatórios — Captura Exclusiva por Foto da Câmera
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Regra institucional: todos os documentos são obrigatórios e devem ser fotografados
+                  pela câmera. Seleção de arquivos do dispositivo não é permitida.
+                </p>
+              </div>
+
+              {/* Contador de Documentos Anexados / Faltantes */}
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-xs font-semibold text-slate-700">Progresso:</span>
+                <Badge
+                  className={`text-xs px-2.5 py-0.5 gap-1.5 font-bold ${
+                    docStatus.isComplete
+                      ? 'bg-emerald-600 text-white border-emerald-700'
+                      : 'bg-amber-100 text-amber-900 border-amber-300'
+                  }`}
+                >
+                  {docStatus.isComplete ? (
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  ) : (
+                    <Clock className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {docStatus.attachedCount} de {docStatus.total} documentos anexados
+                  </span>
+                </Badge>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {/* Doc Solicitante (Sempre obrigatório) */}
-              <div className="border border-slate-200 rounded-lg p-3 bg-white space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-800">
-                    Doc. do Solicitante (RG/CPF) <span className="text-red-500">*</span>
-                  </span>
-                  {fileSolicitante && (
-                    <Badge className="bg-emerald-100 text-emerald-800 text-[10px] gap-1">
-                      <CheckCircle2 className="h-3 w-3" /> Anexado
-                    </Badge>
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-500">
-                  Documento oficial com foto do associado solicitante.
-                </p>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="doc-solicitante-input"
-                    type="file"
-                    accept="image/*,application/pdf"
-                    className="hidden"
-                    onChange={(e) =>
-                      handleFileUpload(e, setFileSolicitante, 'Documento do Solicitante')
-                    }
+            {/* Alerta de Documentos Faltantes quando o usuário tentar enviar ou houver pendência */}
+            {!docStatus.isComplete && (
+              <div
+                className={`rounded-lg p-3 text-xs border transition-colors ${
+                  showValidationErrors
+                    ? 'border-rose-400 bg-rose-50 text-rose-900'
+                    : 'border-amber-200 bg-amber-50/70 text-amber-900'
+                }`}
+              >
+                <div className="flex items-center gap-2 font-bold mb-1">
+                  <AlertTriangle
+                    className={`h-4 w-4 shrink-0 ${
+                      showValidationErrors ? 'text-rose-600' : 'text-amber-600'
+                    }`}
                   />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={processingFiles}
-                    onClick={() => document.getElementById('doc-solicitante-input')?.click()}
-                    className="w-full text-xs gap-1.5"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    <span>{fileSolicitante ? 'Substituir Arquivo' : 'Escolher Arquivo'}</span>
-                  </Button>
+                  <span>
+                    {showValidationErrors
+                      ? 'ENVIO BLOQUEADO — FALTAM DOCUMENTOS OBRIGATÓRIOS:'
+                      : 'DOCUMENTOS OBRIGATÓRIOS PENDENTES PARA ESTE AUXÍLIO:'}
+                  </span>
                 </div>
-                {fileSolicitante && (
-                  <p className="text-[11px] text-teal-800 truncate font-mono">
-                    {fileSolicitante.name}
-                  </p>
-                )}
+                <p className="text-[11px] leading-relaxed">
+                  Para enviar este Requerimento de {metaTipo.nomeCurto}, fotografe com a câmera os
+                  seguintes documentos pendentes:{' '}
+                  <strong>{docStatus.missingDocs.map((d) => d.label).join(' · ')}</strong>.
+                </p>
               </div>
+            )}
+
+            {/* Grid de captura dos documentos por foto */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {/* Doc Solicitante (Sempre obrigatório) */}
+              <BenefitDocumentPhotoCapture
+                label="Doc. de Identificação do Titular"
+                description="RG ou CNH com foto do associado solicitante."
+                file={fileSolicitante}
+                onChange={setFileSolicitante}
+                disabled={submitting}
+                required
+                filePrefix="doc_solicitante"
+                hasErrorHighlight={showValidationErrors && !fileSolicitante}
+              />
 
               {/* Funeral: Certidão de Óbito */}
               {tipo === 'funeral_conjuge' && (
-                <div className="border border-slate-200 rounded-lg p-3 bg-white space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-800">
-                      Certidão de Óbito <span className="text-red-500">*</span>
-                    </span>
-                    {fileObito && (
-                      <Badge className="bg-emerald-100 text-emerald-800 text-[10px] gap-1">
-                        <CheckCircle2 className="h-3 w-3" /> Anexado
-                      </Badge>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-slate-500">
-                    Certidão de óbito do cônjuge/companheiro(a).
-                  </p>
-                  <input
-                    id="doc-obito-input"
-                    type="file"
-                    accept="image/*,application/pdf"
-                    className="hidden"
-                    onChange={(e) => handleFileUpload(e, setFileObito, 'Certidão de Óbito')}
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={processingFiles}
-                    onClick={() => document.getElementById('doc-obito-input')?.click()}
-                    className="w-full text-xs gap-1.5"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    <span>{fileObito ? 'Substituir Arquivo' : 'Escolher Arquivo'}</span>
-                  </Button>
-                  {fileObito && (
-                    <p className="text-[11px] text-teal-800 truncate font-mono">{fileObito.name}</p>
-                  )}
-                </div>
+                <BenefitDocumentPhotoCapture
+                  label="Certidão de Óbito do Cônjuge"
+                  description="Certidão de óbito expedida pelo cartório de registro civil."
+                  file={fileObito}
+                  onChange={setFileObito}
+                  disabled={submitting}
+                  required
+                  filePrefix="doc_certidao_obito"
+                  hasErrorHighlight={showValidationErrors && !fileObito}
+                />
               )}
 
               {/* Funeral: Certidão de Casamento ou União Estável */}
               {tipo === 'funeral_conjuge' && (
-                <div className="border border-slate-200 rounded-lg p-3 bg-white space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-800">
-                      Casamento / União Estável <span className="text-red-500">*</span>
-                    </span>
-                    {fileCasamento && (
-                      <Badge className="bg-emerald-100 text-emerald-800 text-[10px] gap-1">
-                        <CheckCircle2 className="h-3 w-3" /> Anexado
-                      </Badge>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-slate-500">
-                    Comprovação do vínculo matrimonial ou união pública.
-                  </p>
-                  <input
-                    id="doc-casamento-input"
-                    type="file"
-                    accept="image/*,application/pdf"
-                    className="hidden"
-                    onChange={(e) => handleFileUpload(e, setFileCasamento, 'Certidão de Casamento')}
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={processingFiles}
-                    onClick={() => document.getElementById('doc-casamento-input')?.click()}
-                    className="w-full text-xs gap-1.5"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    <span>{fileCasamento ? 'Substituir Arquivo' : 'Escolher Arquivo'}</span>
-                  </Button>
-                  {fileCasamento && (
-                    <p className="text-[11px] text-teal-800 truncate font-mono">
-                      {fileCasamento.name}
-                    </p>
-                  )}
-                </div>
+                <BenefitDocumentPhotoCapture
+                  label="Certidão de Casamento / União Estável"
+                  description="Comprovação do vínculo conjugal ou declaração formal de união estável."
+                  file={fileCasamento}
+                  onChange={setFileCasamento}
+                  disabled={submitting}
+                  required
+                  filePrefix="doc_casamento_uniao"
+                  hasErrorHighlight={showValidationErrors && !fileCasamento}
+                />
               )}
 
               {/* Natalidade: Certidão de Nascimento */}
               {tipo === 'natalidade' && (
-                <div className="border border-slate-200 rounded-lg p-3 bg-white space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-800">
-                      Certidão de Nascimento <span className="text-red-500">*</span>
-                    </span>
-                    {fileNascimento && (
-                      <Badge className="bg-emerald-100 text-emerald-800 text-[10px] gap-1">
-                        <CheckCircle2 className="h-3 w-3" /> Anexado
-                      </Badge>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-slate-500">
-                    Certidão de nascimento da criança constando a filiação.
-                  </p>
-                  <input
-                    id="doc-nascimento-input"
-                    type="file"
-                    accept="image/*,application/pdf"
-                    className="hidden"
-                    onChange={(e) =>
-                      handleFileUpload(e, setFileNascimento, 'Certidão de Nascimento')
-                    }
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={processingFiles}
-                    onClick={() => document.getElementById('doc-nascimento-input')?.click()}
-                    className="w-full text-xs gap-1.5"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    <span>{fileNascimento ? 'Substituir Arquivo' : 'Escolher Arquivo'}</span>
-                  </Button>
-                  {fileNascimento && (
-                    <p className="text-[11px] text-teal-800 truncate font-mono">
-                      {fileNascimento.name}
-                    </p>
-                  )}
-                </div>
+                <BenefitDocumentPhotoCapture
+                  label="Certidão de Nascimento do Filho(a)"
+                  description="Certidão de nascimento da criança constando o associado na filiação."
+                  file={fileNascimento}
+                  onChange={setFileNascimento}
+                  disabled={submitting}
+                  required
+                  filePrefix="doc_certidao_nascimento"
+                  hasErrorHighlight={showValidationErrors && !fileNascimento}
+                />
               )}
 
               {/* Solidariedade: Boletim de Ocorrência */}
               {tipo === 'solidariedade' && (
-                <div className="border border-slate-200 rounded-lg p-3 bg-white space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-800">
-                      Boletim de Ocorrência (B.O.) <span className="text-red-500">*</span>
-                    </span>
-                    {fileBoletim && (
-                      <Badge className="bg-emerald-100 text-emerald-800 text-[10px] gap-1">
-                        <CheckCircle2 className="h-3 w-3" /> Anexado
-                      </Badge>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-slate-500">
-                    Registro policial ou laudo oficial comprobatório do sinistro.
-                  </p>
-                  <input
-                    id="doc-boletim-input"
-                    type="file"
-                    accept="image/*,application/pdf"
-                    className="hidden"
-                    onChange={(e) => handleFileUpload(e, setFileBoletim, 'Boletim de Ocorrência')}
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={processingFiles}
-                    onClick={() => document.getElementById('doc-boletim-input')?.click()}
-                    className="w-full text-xs gap-1.5"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    <span>{fileBoletim ? 'Substituir Arquivo' : 'Escolher Arquivo'}</span>
-                  </Button>
-                  {fileBoletim && (
-                    <p className="text-[11px] text-teal-800 truncate font-mono">
-                      {fileBoletim.name}
-                    </p>
-                  )}
-                </div>
+                <BenefitDocumentPhotoCapture
+                  label="Boletim de Ocorrência Policial (B.O.)"
+                  description="Registro policial oficial (B.O.) ou Laudo comprobatório do sinistro/fato."
+                  file={fileBoletim}
+                  onChange={setFileBoletim}
+                  disabled={submitting}
+                  required
+                  filePrefix="doc_boletim_ocorrencia"
+                  hasErrorHighlight={showValidationErrors && !fileBoletim}
+                />
               )}
 
-              {/* Documentos Complementares / Notas Fiscais */}
-              <div className="border border-slate-200 rounded-lg p-3 bg-white space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-800">
-                    Outros Anexos (Notas, Laudos)
-                  </span>
-                  {filesOutros.length > 0 && (
-                    <Badge variant="secondary" className="text-[10px]">
-                      {filesOutros.length} anexo(s)
-                    </Badge>
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-500">
-                  Notas fiscais de funerária, fotos de sinistro ou outros comprovantes.
-                </p>
-                <input
-                  id="doc-outros-input"
-                  type="file"
-                  multiple
-                  accept="image/*,application/pdf"
-                  className="hidden"
-                  onChange={async (e) => {
-                    const files = Array.from(e.target.files || [])
-                    if (files.length === 0) return
-                    setProcessingFiles(true)
-                    try {
-                      const processedList: File[] = []
-                      for (const f of files) {
-                        const p = await processDocumentWatermark(f)
-                        processedList.push(p)
-                      }
-                      setFilesOutros((prev) => [...prev, ...processedList].slice(0, 5))
-                    } finally {
-                      setProcessingFiles(false)
-                      e.target.value = ''
-                    }
-                  }}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={processingFiles}
-                  onClick={() => document.getElementById('doc-outros-input')?.click()}
-                  className="w-full text-xs gap-1.5"
-                >
-                  <Upload className="h-3.5 w-3.5" />
-                  <span>Adicionar Anexo(s)</span>
-                </Button>
-                {filesOutros.length > 0 && (
-                  <p className="text-[10px] text-slate-500">
-                    {filesOutros.map((f) => f.name).join(', ')}
-                  </p>
-                )}
-              </div>
+              {/* Anexo Complementar Opcional por Foto (ex: notas funerárias, fotos do sinistro) */}
+              <BenefitDocumentPhotoCapture
+                label="Comprovante Complementar (Opcional)"
+                description="Nota fiscal, laudo médico ou foto adicional relacionada ao fato."
+                file={fileOutrosFoto}
+                onChange={setFileOutrosFoto}
+                disabled={submitting}
+                required={false}
+                filePrefix="doc_complementar"
+              />
             </div>
           </div>
 
           <DialogFooter className="border-t border-slate-200 pt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="text-xs text-slate-500">
-              Ao enviar, a solicitação ficará disponível na tela de Benefícios para aprovação da
-              diretoria e os anexos serão arquivados na pasta do associado.
+              {docStatus.isComplete ? (
+                <span className="text-emerald-700 font-semibold flex items-center gap-1">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Todos os documentos exigidos foram fotografados com a marca d&apos;água oficial.
+                </span>
+              ) : (
+                <span className="text-amber-800 font-medium flex items-center gap-1">
+                  <Lock className="h-3.5 w-3.5 text-amber-600" />
+                  Botão de envio bloqueado enquanto faltar qualquer documento (
+                  {docStatus.attachedCount} de {docStatus.total} anexados).
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
@@ -1376,8 +1236,15 @@ export function BenefitRequestModal({
               </Button>
               <Button
                 type="submit"
-                disabled={submitting || processingFiles || !dataFato || !deadlineCheck.isValid}
-                className="bg-teal-800 text-white hover:bg-teal-900 shadow-sm gap-2"
+                disabled={
+                  submitting || !dataFato || !deadlineCheck.isValid || !docStatus.isComplete
+                }
+                title={
+                  !docStatus.isComplete
+                    ? `Anexe todos os ${docStatus.total} documentos obrigatórios por foto para liberar o envio.`
+                    : undefined
+                }
+                className="bg-teal-800 text-white hover:bg-teal-900 shadow-sm gap-2 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed"
               >
                 {submitting ? (
                   <>

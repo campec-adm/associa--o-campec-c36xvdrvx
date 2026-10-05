@@ -899,7 +899,7 @@ export default function MemberAreaPage() {
                 <CardContent className="pt-0">
                   <p className="text-xs text-slate-600">
                     Abertura da solicitação para o cônjuge cadastrado, validação de carência (180d)
-                    e anexo de certidão de óbito e casamento.
+                    e envio obrigatório de fotos dos documentos com marca d&apos;água.
                   </p>
                   <div className="mt-3 flex items-center text-xs font-semibold text-teal-800">
                     <span>Preencher Requerimento</span>
@@ -937,8 +937,8 @@ export default function MemberAreaPage() {
                 </CardHeader>
                 <CardContent className="pt-0">
                   <p className="text-xs text-slate-600">
-                    Solicitação do benefício mediante apresentação da certidão de nascimento, dados
-                    bancários/PIX e validação de prazos.
+                    Solicitação do benefício mediante foto obrigatória da certidão de nascimento,
+                    dados bancários/PIX e validação de prazos.
                   </p>
                   <div className="mt-3 flex items-center text-xs font-semibold text-pink-800">
                     <span>Preencher Requerimento</span>
@@ -976,8 +976,8 @@ export default function MemberAreaPage() {
                 </CardHeader>
                 <CardContent className="pt-0">
                   <p className="text-xs text-slate-600">
-                    Amparo solidário para casos excepcionais com anexo de B.O./Laudo, prazo de
-                    prescrição de 30 dias e carência de 180 dias.
+                    Amparo solidário para casos excepcionais com foto obrigatória de B.O./Laudo,
+                    prazo de prescrição de 30 dias e carência de 180 dias.
                   </p>
                   <div className="mt-3 flex items-center text-xs font-semibold text-emerald-800">
                     <span>Preencher Requerimento</span>
