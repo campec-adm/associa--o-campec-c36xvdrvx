@@ -86,13 +86,12 @@ export const BENEFIT_TYPE_LABELS: Record<
     prazoPrescricaoDesc: '30 dias a contar da data do fato/ocorrência',
   },
   funeral_titular: {
-    tituloOficial: 'SOLICITAÇÃO DE AUXÍLIO FUNERAL DO ASSOCIADO TITULAR (ICATU SEGUROS)',
+    tituloOficial: 'COMUNICADO DE FALECIMENTO DO TITULAR — EXCLUSÃO DO QUADRO PENDENTE',
     nomeCurto: 'Auxílio Funeral do Titular',
     descricao:
-      'Benefício e cobertura securitária Icatu Seguros com preenchimento unificado dos 3 formulários oficiais (Aviso de Sinistro, Declaração de Herdeiros Legais e Autorização de Pagamento PF).',
+      'Registro do falecimento para exclusão do quadro associativo e disponibilização dos 3 formulários Icatu (Aviso de Sinistro, Declaração de Herdeiros Legais e Autorização de Pagamento PF) para preenchimento pelo solicitante e envio à seguradora.',
     documentosExigidos: [
-      'Documento de identificação com foto do solicitante',
-      'Certidão de Óbito do associado titular',
+      'Documentos e formulários são de responsabilidade exclusiva do solicitante junto à corretora',
     ],
     prazoPrescricaoDesc: '12 meses a contar da data de falecimento',
   },
@@ -291,40 +290,43 @@ export async function submitBenefitRequest(
     throw new Error(deadlineCheck.errors.join(' | '))
   }
 
-  // Validação estrita de documentos obrigatórios por foto conforme regra de negócio:
-  // "em todos os formulários de solicitação de auxílio os documentos devem ser obrigatórios e anexados por foto e não buscar documento."
-  if (!input.doc_solicitante) {
-    throw new Error(
-      'Foto do documento de identificação do solicitante (RG/CPF com foto) é obrigatória.',
-    )
-  }
-
-  if (input.tipo === 'funeral_conjuge') {
-    if (!input.doc_obito) {
-      throw new Error('Foto da Certidão de Óbito do cônjuge é obrigatória.')
-    }
-    if (!input.doc_casamento_uniao) {
-      throw new Error('Foto da Certidão de Casamento ou Declaração de União Estável é obrigatória.')
-    }
-  } else if (input.tipo === 'natalidade') {
-    if (!input.doc_nascimento) {
-      throw new Error('Foto da Certidão de Nascimento da criança é obrigatória.')
-    }
-  } else if (input.tipo === 'solidariedade') {
-    if (!input.doc_boletim_ocorrencia) {
+  // Validação estrita de documentos obrigatórios por foto (apenas para os outros auxílios).
+  // No Funeral do Titular, conforme nova regra de negócio, não salvamos formulários nem documentos:
+  // os documentos são de responsabilidade exclusiva do solicitante junto à corretora.
+  if (input.tipo !== 'funeral_titular') {
+    if (!input.doc_solicitante) {
       throw new Error(
-        'Foto do Boletim de Ocorrência Policial (B.O.) ou Laudo Oficial é obrigatória.',
+        'Foto do documento de identificação do solicitante (RG/CPF com foto) é obrigatória.',
       )
     }
-  } else if (input.tipo === 'funeral_titular') {
-    if (!input.doc_obito) {
-      throw new Error('Foto da Certidão de Óbito do associado titular é obrigatória.')
+
+    if (input.tipo === 'funeral_conjuge') {
+      if (!input.doc_obito) {
+        throw new Error('Foto da Certidão de Óbito do cônjuge é obrigatória.')
+      }
+      if (!input.doc_casamento_uniao) {
+        throw new Error(
+          'Foto da Certidão de Casamento ou Declaração de União Estável é obrigatória.',
+        )
+      }
+    } else if (input.tipo === 'natalidade') {
+      if (!input.doc_nascimento) {
+        throw new Error('Foto da Certidão de Nascimento da criança é obrigatória.')
+      }
+    } else if (input.tipo === 'solidariedade') {
+      if (!input.doc_boletim_ocorrencia) {
+        throw new Error(
+          'Foto do Boletim de Ocorrência Policial (B.O.) ou Laudo Oficial é obrigatória.',
+        )
+      }
     }
   }
+
+  const statusInicial = input.tipo === 'funeral_titular' ? 'registrado_falecimento' : 'pendente'
 
   const formData = new FormData()
   formData.append('tipo', input.tipo)
-  formData.append('status', 'pendente')
+  formData.append('status', statusInicial)
   if (input.memberId) formData.append('member', input.memberId)
   formData.append('member_cpf', cleanCpf)
   formData.append('member_nome', input.member_nome)
@@ -394,20 +396,8 @@ export async function submitBenefitRequest(
 
   const createdRecord = await pb.collection('benefit_requests').create<BenefitRequest>(formData)
 
-  // Se for funeral_titular, disparar envio automático de e-mail para a seguradora Icatu
-  if (input.tipo === 'funeral_titular') {
-    try {
-      await pb.send('/backend/v1/benefits/send-icatu-email', {
-        method: 'POST',
-        body: {
-          requestId: createdRecord.id,
-          targetEmail: input.target_email || 'katya.checkpointseguros@gmail.com',
-        },
-      })
-    } catch (mailErr) {
-      console.warn('Disparo do e-mail Icatu via hook registrou alerta:', mailErr)
-    }
-  }
+  // Nota: No Funeral do Titular não há mais envio automático de e-mail para a corretora pelo sistema.
+  // O solicitante baixa os formulários e procura diretamente a corretora.
 
   return createdRecord
 }

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-05T17:48:12.018Z",
+  "generatedAt": "2026-10-05T18:12:09.960Z",
   "collections": [
     {
       "name": "users",
@@ -2006,7 +2006,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["pendente", "aprovada", "rejeitada"]
+          "selectValues": ["pendente", "aprovada", "rejeitada", "registrado_falecimento"]
         },
         {
           "name": "member",

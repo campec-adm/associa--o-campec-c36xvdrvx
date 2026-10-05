@@ -32,25 +32,24 @@ import {
   CheckCircle2,
   FileText,
   Printer,
-  Send,
   Loader2,
-  ShieldCheck,
-  UserCheck,
-  CreditCard,
   Plus,
   Trash2,
-  Clock,
+  Download,
+  Mail,
+  Info,
+  ShieldCheck,
+  Check,
   ExternalLink,
+  PhoneCall,
+  UserCheck,
 } from 'lucide-react'
 import { formatCpf, normalizeCpf, isValidCpf } from '@/lib/cpf'
 import {
   validateBenefitDeadlines,
   submitBenefitRequest,
-  processDocumentWatermark,
   DeadlinesValidationResult,
-  SACCAMPEC_INFO,
 } from '@/services/benefitRequests'
-import { BenefitDocumentPhotoCapture } from '@/components/BenefitDocumentPhotoCapture'
 import { printIcatuDedicatedForms } from '@/lib/icatuPrintHelper'
 import { useToast } from '@/hooks/use-toast'
 
@@ -62,6 +61,28 @@ export interface IcatuFuneralTitularModalProps {
   onSuccess?: (createdRequest: BenefitRequest) => void
 }
 
+/**
+ * Constantes informativas dos procedimentos de sinistro Icatu Seguros.
+ * Espaço estruturado para o "quadro informativo dos procedimentos" que o usuário
+ * poderá complementar ou editar futuramente.
+ */
+export const ICATU_CORRETORA_INFO = {
+  corretoraNome: 'Checkpoint Seguros',
+  responsavelNome: 'Katya',
+  email: 'katya.checkpointseguros@gmail.com',
+  observacoes:
+    'Os formulários preenchidos e assinados (com firma reconhecida quando cabível) e a documentação física/digital comprobatória devem ser encaminhados diretamente à corretora credenciada.',
+  quadroInformativoProcedimentosHtml: `
+    <div class="space-y-2 text-xs text-slate-700 leading-relaxed">
+      <p><strong>1. Documentos Oficiais Preenchidos:</strong> Faça o download dos 3 formulários Icatu (Aviso de Sinistro, Declaração de Herdeiros Legais e Autorização de Pagamento PF) já pré-preenchidos pelo sistema com base no cadastro do associado.</p>
+      <p><strong>2. Conferência e Assinaturas:</strong> O solicitante/herdeiro legal deve conferir todas as informações, complementar à mão eventuais dados faltantes e assinar cada um dos formulários. Reconheça firma em cartório caso exigido pela seguradora.</p>
+      <p><strong>3. Documentos Obrigatórios a Anexar:</strong> Providencie cópia nítida do documento de identificação com foto do solicitante/beneficiário (RG/CNH), Certidão de Óbito do associado titular, certidão de casamento/declaração de união estável (se houver cônjuge) e comprovante dos dados bancários do recebedor.</p>
+      <p><strong>4. Envio Direto à Corretora:</strong> Com os 3 formulários assinados e os documentos em mãos, entre em contato direto com a corretora credenciada através do e-mail <strong>katya.checkpointseguros@gmail.com</strong> para dar início ao processo de liquidação da cobertura do auxílio funeral.</p>
+      <p><strong>5. Situação perante a Associação:</strong> A partir do registro do falecimento, não há mais vínculo associativo com a entidade e a retaguarda administrativa providenciará a baixa no quadro de associados.</p>
+    </div>
+  `,
+}
+
 export function IcatuFuneralTitularModal({
   isOpen,
   onClose,
@@ -70,11 +91,12 @@ export function IcatuFuneralTitularModal({
   onSuccess,
 }: IcatuFuneralTitularModalProps) {
   const { toast } = useToast()
-  const [activeTab, setActiveTab] = useState<'sinistro' | 'herdeiros' | 'pagamento' | 'documentos'>(
-    'sinistro',
-  )
+  const [activeTab, setActiveTab] = useState<'sinistro' | 'herdeiros' | 'pagamento'>('sinistro')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isPrinting, setIsPrinting] = useState(false)
+
+  // Estado que controla se o registro de falecimento foi concluído (tela final de orientação)
+  const [completedRequest, setCompletedRequest] = useState<BenefitRequest | null>(null)
 
   // Auditoria de Carência e Prescrição
   const [dataFalecimento, setDataFalecimento] = useState<string>(
@@ -98,7 +120,7 @@ export function IcatuFuneralTitularModal({
   const [solicitanteEmail, setSolicitanteEmail] = useState('')
   const [solicitanteParentesco, setSolicitanteParentesco] = useState('Filho(a)')
   const [descricaoOcorrencia, setDescricaoOcorrencia] = useState(
-    'Falecimento do associado titular e acionamento dos procedimentos do auxílio funeral.',
+    'Falecimento do associado titular e acionamento dos procedimentos do auxílio funeral junto à corretora Icatu.',
   )
   const [houveIntervencaoPolicial, setHouveIntervencaoPolicial] = useState(false)
   const [intervencaoTipo, setIntervencaoTipo] = useState('')
@@ -157,14 +179,6 @@ export function IcatuFuneralTitularModal({
   )
   const [tipoConta, setTipoConta] = useState<'corrente' | 'poupanca'>('corrente')
 
-  // Documentos fotográficos obrigatórios
-  const [docSolicitanteFile, setDocSolicitanteFile] = useState<File | null>(null)
-  const [docObitoFile, setDocObitoFile] = useState<File | null>(null)
-  const [docOutrosFiles, setDocOutrosFiles] = useState<File[]>([])
-
-  // E-mail de destino (oficial da corretora Icatu)
-  const [targetEmail, setTargetEmail] = useState('katya.checkpointseguros@gmail.com')
-
   // Efeito para reavaliar carência e prescrição ao alterar a data de falecimento
   useEffect(() => {
     const res = validateBenefitDeadlines('funeral_titular', member.adesao, dataFalecimento)
@@ -174,6 +188,7 @@ export function IcatuFuneralTitularModal({
   // Pré-preenchimento ao abrir o modal com base no associado e seus dependentes
   useEffect(() => {
     if (isOpen && member) {
+      setCompletedRequest(null)
       // Pré-carrega herdeiros a partir dos dependentes cadastrados do titular
       const initialHerdeiros: IcatuHerdeiroItem[] = dependents.map((d) => ({
         nome: d.nome || '',
@@ -307,14 +322,14 @@ export function IcatuFuneralTitularModal({
     },
   })
 
-  // Dispara impressão A4 dedicada dos 3 formulários Icatu
-  const handlePrintForms = async () => {
+  // Dispara geração / download / impressão dos 3 formulários Icatu pré-preenchidos (SEM marca d'água)
+  const handleDownloadForms = async () => {
     setIsPrinting(true)
     try {
       const dummyReq: BenefitRequest = {
-        id: 'PREVIA-' + (member.cpf || 'NOVO'),
+        id: completedRequest ? completedRequest.id : 'PREVIA-' + (member.cpf || 'TITULAR'),
         tipo: 'funeral_titular',
-        status: 'pendente',
+        status: completedRequest ? completedRequest.status : 'registrado_falecimento',
         member: member.id,
         member_cpf: member.cpf,
         member_nome: member.nome,
@@ -330,15 +345,17 @@ export function IcatuFuneralTitularModal({
         conta: contaNumeroDv,
         descricao_fato: descricaoOcorrencia,
         icatu_dados_json: buildIcatuPayload(),
-        created: new Date().toISOString(),
-        updated: new Date().toISOString(),
+        created: completedRequest ? completedRequest.created : new Date().toISOString(),
+        updated: completedRequest ? completedRequest.updated : new Date().toISOString(),
       }
+      // O printIcatuDedicatedForms gera o HTML fiel A4 dos 3 formulários Icatu sem marca d'água,
+      // abrindo a caixa de diálogo de impressão nativa (permitindo Salvar como PDF ou Imprimir).
       await printIcatuDedicatedForms(dummyReq)
     } catch (printErr) {
       console.error(printErr)
       toast({
-        title: 'Erro ao imprimir formulários',
-        description: 'Não foi possível renderizar a impressão dos 3 formulários Icatu.',
+        title: 'Erro ao gerar formulários',
+        description: 'Não foi possível renderizar a impressão/download dos formulários Icatu.',
         variant: 'destructive',
       })
     } finally {
@@ -346,11 +363,11 @@ export function IcatuFuneralTitularModal({
     }
   }
 
-  // Validação e Envio Definitivo
+  // Concluir e registrar o falecimento do associado
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    // 1. Validar prazos
+    // 1. Validar prazos estatutários
     if (!deadlinesCheck.isValid) {
       toast({
         title: 'Bloqueio de Prazos Estatutários',
@@ -360,11 +377,11 @@ export function IcatuFuneralTitularModal({
       return
     }
 
-    // 2. Validar preenchimento dos campos obrigatórios
+    // 2. Validar preenchimento dos campos obrigatórios do solicitante/informante
     if (!solicitanteNome.trim()) {
       toast({
         title: 'Campo Obrigatório',
-        description: 'Informe o Nome Completo do Solicitante no Aviso de Sinistro.',
+        description: 'Informe o Nome Completo do Informante/Solicitante no Aviso de Sinistro.',
         variant: 'destructive',
       })
       setActiveTab('sinistro')
@@ -375,32 +392,20 @@ export function IcatuFuneralTitularModal({
     if (!cleanSolCpf || cleanSolCpf.length < 11 || !isValidCpf(cleanSolCpf)) {
       toast({
         title: 'CPF do Solicitante Inválido',
-        description: 'Informe um CPF válido com 11 dígitos para o Solicitante.',
+        description: 'Informe um CPF válido com 11 dígitos para o Solicitante/Informante.',
         variant: 'destructive',
       })
       setActiveTab('sinistro')
       return
     }
 
-    // 3. Documentos Obrigatórios EXCLUSIVAMENTE POR FOTO
-    if (!docSolicitanteFile) {
+    if (!solicitanteTelefone.trim() && !solicitanteCelular.trim() && !solicitanteEmail.trim()) {
       toast({
-        title: 'Documento Obrigatório Faltando',
-        description: 'É obrigatório capturar a foto do Documento de Identificação do Solicitante.',
+        title: 'Contato do Solicitante Obrigatório',
+        description: 'Informe ao menos um telefone, celular ou e-mail de contato do informante.',
         variant: 'destructive',
       })
-      setActiveTab('documentos')
-      return
-    }
-
-    if (!docObitoFile) {
-      toast({
-        title: 'Certidão de Óbito Obrigatória',
-        description:
-          'É obrigatório capturar a foto da Certidão de Óbito do Associado Titular para prosseguir.',
-        variant: 'destructive',
-      })
-      setActiveTab('documentos')
+      setActiveTab('sinistro')
       return
     }
 
@@ -418,6 +423,9 @@ export function IcatuFuneralTitularModal({
         dg = parts[1] || ''
       }
 
+      // Gravação simplificada: apenas o registro do falecimento e os dados informados,
+      // com status "registrado_falecimento" (exclusão do quadro pendente), SEM arquivamento
+      // de arquivos na pasta do associado e SEM envio de e-mail para a corretora.
       const created = await submitBenefitRequest({
         tipo: 'funeral_titular',
         memberId: member.id,
@@ -436,26 +444,24 @@ export function IcatuFuneralTitularModal({
         data_fato: dataFalecimento,
         data_falecimento: dataFalecimento,
         descricao_fato: descricaoOcorrencia,
-        doc_solicitante: docSolicitanteFile,
-        doc_obito: docObitoFile,
-        doc_outros: docOutrosFiles,
         icatu_dados_json: icatuData as unknown as Record<string, unknown>,
-        target_email: targetEmail.trim(),
         solicitado_por: solicitanteNome.trim(),
       })
 
+      setCompletedRequest(created)
+
       toast({
-        title: 'Solicitação Enviada com Sucesso!',
-        description: `Os 3 formulários Icatu foram registrados (Protocolo ${created.id}), arquivados na pasta do associado e encaminhados por e-mail para ${targetEmail}.`,
+        title: 'Falecimento Registrado com Sucesso!',
+        description:
+          'Informação gravada para a retaguarda administrativa providenciar a exclusão do quadro. Baixe agora os formulários pré-preenchidos para seguir com a corretora.',
       })
 
       if (onSuccess) onSuccess(created)
-      onClose()
     } catch (err: unknown) {
       console.error(err)
       toast({
-        title: 'Erro ao registrar solicitação',
-        description: err instanceof Error ? err.message : 'Falha na submissão da solicitação.',
+        title: 'Erro ao registrar falecimento',
+        description: err instanceof Error ? err.message : 'Falha na submissão do registro.',
         variant: 'destructive',
       })
     } finally {
@@ -483,11 +489,11 @@ export function IcatuFuneralTitularModal({
                   </span>
                 </div>
                 <DialogTitle className="text-lg font-bold text-white mt-0.5">
-                  Solicitação de Auxílio Funeral do Titular
+                  Auxílio Funeral do Titular — Formulários Icatu & Comunicado
                 </DialogTitle>
                 <DialogDescription className="text-xs text-teal-100">
-                  Preenchimento unificado dos 3 formulários oficiais Icatu &bull; Associado:{' '}
-                  <strong className="text-white">{member.nome}</strong>
+                  Pré-preenchimento dos 3 formulários Icatu e registro do falecimento &bull;
+                  Associado: <strong className="text-white">{member.nome}</strong>
                 </DialogDescription>
               </div>
             </div>
@@ -497,1031 +503,1098 @@ export function IcatuFuneralTitularModal({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={handlePrintForms}
+                onClick={handleDownloadForms}
                 disabled={isPrinting}
-                className="bg-white/10 hover:bg-white/20 text-white border-white/20 text-xs h-9 gap-1.5"
+                className="bg-white/10 hover:bg-white/20 text-white border-white/20 text-xs h-9 gap-1.5 shadow-sm"
               >
                 {isPrinting ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <Printer className="h-3.5 w-3.5" />
+                  <Download className="h-3.5 w-3.5 text-teal-300" />
                 )}
-                <span>Imprimir 3 Formulários A4</span>
+                <span>Baixar Formulários (PDF/Impressão)</span>
               </Button>
             </div>
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-6 text-xs">
-          {/* QUADRO DE AUDITORIA DE PRAZOS EM TEMPO REAL */}
-          <div
-            className={`rounded-xl border p-4 transition-colors ${
-              deadlinesCheck.isValid
-                ? 'bg-emerald-50/60 border-emerald-200 text-emerald-950'
-                : 'bg-red-50/70 border-red-200 text-red-950'
-            }`}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-2.5">
-                {deadlinesCheck.isValid ? (
-                  <CheckCircle2 className="h-5 w-5 text-emerald-600 mt-0.5 shrink-0" />
-                ) : (
-                  <AlertTriangle className="h-5 w-5 text-red-600 mt-0.5 shrink-0" />
-                )}
-                <div>
-                  <h4 className="font-bold text-sm">
-                    {deadlinesCheck.isValid
-                      ? 'Prazos Estatutários Regulares — Envio Habilitado'
-                      : 'Alerta de Violação de Prazos Estatutários — Envio Bloqueado'}
-                  </h4>
-                  <p className="text-[11px] mt-0.5 opacity-90">
-                    Carência exigida: 180 dias da adesão ({member.adesao || 'Não cadastrada'})
-                    &bull; Prescrição máxima: 12 meses da data do falecimento.
+        {/* SE O FLUXO FOI CONCLUÍDO COM SUCESSO: EXIBE A TELA FINAL DE ORIENTAÇÃO AO SOLICITANTE */}
+        {completedRequest ? (
+          <div className="p-6 space-y-6 text-xs">
+            {/* Banner de Sucesso */}
+            <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-teal-50/40 to-slate-50 p-6 shadow-sm">
+              <div className="flex items-start gap-4">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-md">
+                  <Check className="h-7 w-7" />
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-lg font-bold text-slate-900">
+                      Registro de Falecimento Concluído com Sucesso
+                    </h3>
+                    <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px]">
+                      Exclusão do Quadro Pendente
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    A informação do falecimento do titular foi registrada sob o protocolo{' '}
+                    <strong className="font-mono text-slate-800">{completedRequest.id}</strong>. A
+                    retaguarda administrativa da associação foi notificada para proceder com a
+                    devida exclusão do quadro associativo.
                   </p>
                 </div>
               </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <Badge
-                  className={
-                    deadlinesCheck.carenciaOk
-                      ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                      : 'bg-red-100 text-red-800 border-red-300'
-                  }
-                >
-                  Carência 180d: {deadlinesCheck.carenciaOk ? 'OK' : 'Violada'} (
-                  {deadlinesCheck.carenciaDiasCumpridos}d)
-                </Badge>
-                <Badge
-                  className={
-                    deadlinesCheck.prescricaoOk
-                      ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                      : 'bg-red-100 text-red-800 border-red-300'
-                  }
-                >
-                  Prescrição 12m: {deadlinesCheck.prescricaoOk ? 'OK' : 'Violada'} (
-                  {deadlinesCheck.prescricaoDiasDecorridos}d)
-                </Badge>
-              </div>
             </div>
 
-            {!deadlinesCheck.isValid && (
-              <div className="mt-2.5 rounded-lg bg-red-100/80 p-2.5 text-[11px] font-semibold text-red-900 border border-red-200">
-                {deadlinesCheck.errors.map((err, i) => (
-                  <p key={i}>&bull; {err}</p>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* DADOS BÁSICOS DO SINISTRO / DATA FALECIMENTO */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 rounded-xl border border-slate-200 bg-slate-50/50 p-4">
-            <div>
-              <Label className="text-xs font-semibold text-slate-700">
-                Data do Falecimento / Sinistro *
-              </Label>
-              <Input
-                type="date"
-                required
-                value={dataFalecimento}
-                onChange={(e) => setDataFalecimento(e.target.value)}
-                className="mt-1 h-9 text-xs bg-white"
-              />
-              <p className="text-[10px] text-slate-500 mt-1">Data base para apuração do sinistro</p>
-            </div>
-
-            <div>
-              <Label className="text-xs font-semibold text-slate-700">
-                Destinatário Oficial (Checkpoint/Icatu) *
-              </Label>
-              <Input
-                type="email"
-                required
-                value={targetEmail}
-                onChange={(e) => setTargetEmail(e.target.value)}
-                placeholder="katya.checkpointseguros@gmail.com"
-                className="mt-1 h-9 text-xs bg-white font-mono"
-              />
-              <p className="text-[10px] text-slate-500 mt-1">
-                E-mail para envio automático ao concluir
-              </p>
-            </div>
-
-            <div>
-              <Label className="text-xs font-semibold text-slate-700">
-                Local e Data Assinatura
-              </Label>
-              <div className="flex gap-2 mt-1">
-                <Input
-                  value={localCidade}
-                  onChange={(e) => setLocalCidade(e.target.value)}
-                  placeholder="São Paulo - SP"
-                  className="h-9 text-xs bg-white flex-1"
-                />
-                <Input
-                  type="date"
-                  value={dataAssinatura}
-                  onChange={(e) => setDataAssinatura(e.target.value)}
-                  className="h-9 text-xs bg-white w-32"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* ABAS DOS 3 FORMULÁRIOS ICATU + DOCUMENTOS */}
-          <Tabs
-            value={activeTab}
-            onValueChange={(v) =>
-              setActiveTab(v as 'sinistro' | 'herdeiros' | 'pagamento' | 'documentos')
-            }
-            className="w-full space-y-4"
-          >
-            <TabsList className="grid grid-cols-4 bg-slate-100 p-1 rounded-xl h-auto">
-              <TabsTrigger
-                value="sinistro"
-                className="text-xs font-semibold py-2.5 data-[state=active]:bg-white data-[state=active]:text-teal-900"
-              >
-                1. Aviso de Sinistro
-              </TabsTrigger>
-              <TabsTrigger
-                value="herdeiros"
-                className="text-xs font-semibold py-2.5 data-[state=active]:bg-white data-[state=active]:text-teal-900"
-              >
-                2. Declaração Herdeiros
-              </TabsTrigger>
-              <TabsTrigger
-                value="pagamento"
-                className="text-xs font-semibold py-2.5 data-[state=active]:bg-white data-[state=active]:text-teal-900"
-              >
-                3. Autorização Pagamento
-              </TabsTrigger>
-              <TabsTrigger
-                value="documentos"
-                className="text-xs font-semibold py-2.5 data-[state=active]:bg-white data-[state=active]:text-teal-900"
-              >
-                4. Fotos Documentos *
-              </TabsTrigger>
-            </TabsList>
-
-            {/* ABA 1: AVISO DE SINISTRO (ICATU_Aviso_de_Sinistro_v4) */}
-            <TabsContent
-              value="sinistro"
-              className="space-y-4 rounded-xl border border-slate-200 bg-white p-5"
-            >
-              <div className="border-b border-slate-100 pb-2">
-                <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
-                  Formulário 1: Aviso de Sinistro (Icatu Seguros V4)
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  Preenchimento com dados do titular falecido, qualificação do solicitante e
-                  circunstâncias do sinistro.
+            {/* Ação Principal: Baixar os 3 Formulários Prontos */}
+            <div className="rounded-xl border border-teal-200 bg-teal-50/50 p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <h4 className="text-sm font-bold text-teal-950 flex items-center gap-2">
+                  <Download className="h-4 w-4 text-teal-700" />
+                  Baixar os 3 Formulários Icatu Pré-Preenchidos
+                </h4>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Gere o arquivo pronto para impressão A4 sem marcas d&apos;água (Aviso de Sinistro,
+                  Declaração de Herdeiros e Autorização de Pagamento PF).
                 </p>
               </div>
 
-              {/* Dados do titular pré-preenchidos */}
-              <div className="rounded-lg bg-teal-50/50 border border-teal-100 p-3.5 space-y-2">
-                <span className="font-bold text-teal-900 text-[11px] uppercase tracking-wide block">
-                  Dados do Participante / Segurado (Pré-preenchidos pelo sistema)
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <span className="text-slate-500 block text-[10px]">Nome Completo:</span>
-                    <strong className="text-slate-900">{member.nome}</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block text-[10px]">CPF:</span>
-                    <strong className="font-mono text-slate-900">{formatCpf(member.cpf)}</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block text-[10px]">Data de Nascimento:</span>
-                    <span>
-                      {member.dtanasc
-                        ? new Date(member.dtanasc + 'T00:00:00').toLocaleDateString('pt-BR')
-                        : 'Não cadastrada'}
+              <Button
+                type="button"
+                onClick={handleDownloadForms}
+                disabled={isPrinting}
+                className="bg-[#0F3A4D] hover:bg-[#0c2f3e] text-white text-xs h-10 px-4 gap-2 shrink-0 shadow"
+              >
+                {isPrinting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Download className="h-4 w-4" />
+                )}
+                <span>Baixar Formulários (PDF / Impressão)</span>
+              </Button>
+            </div>
+
+            {/* Quadro de Contato Direto com a Corretora */}
+            <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3 shadow-xs">
+              <div className="flex items-center gap-2 text-slate-900 font-bold text-sm">
+                <Mail className="h-5 w-5 text-teal-700" />
+                <span>Trâmite Direto com a Corretora Credenciada</span>
+              </div>
+
+              <div className="rounded-lg bg-slate-50 border border-slate-200 p-4 space-y-2">
+                <p className="text-xs text-slate-700">
+                  Conforme determinação estatutária,{' '}
+                  <strong>não há mais vínculo associativo</strong> com a associação a partir do
+                  falecimento. Os formulários e documentos são de responsabilidade exclusiva do
+                  solicitante/beneficiário, que deve tratar diretamente com a corretora responsável
+                  pela Icatu Seguros:
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                  <div className="p-3 bg-white rounded-lg border border-slate-200">
+                    <span className="text-[10px] text-slate-500 uppercase font-semibold block">
+                      Corretora Credenciada
+                    </span>
+                    <strong className="text-slate-900 text-sm">
+                      {ICATU_CORRETORA_INFO.corretoraNome}
+                    </strong>
+                    <span className="text-xs text-slate-600 block mt-0.5">
+                      Responsável: {ICATU_CORRETORA_INFO.responsavelNome}
                     </span>
                   </div>
-                </div>
-              </div>
 
-              {/* Cobertura Acionada */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <Label className="text-xs font-semibold">Cobertura Acionada (Icatu)</Label>
-                  <Select value={sinistroCobertura} onValueChange={setSinistroCobertura}>
-                    <SelectTrigger className="h-9 text-xs mt-1">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Morte Natural">Morte Natural (Titular)</SelectItem>
-                      <SelectItem value="Morte Acidental">Morte Acidental (Titular)</SelectItem>
-                      <SelectItem value="Morte Natural do Cônjuge">
-                        Morte Natural do Cônjuge
-                      </SelectItem>
-                      <SelectItem value="Morte Acidental do Cônjuge">
-                        Morte Acidental do Cônjuge
-                      </SelectItem>
-                      <SelectItem value="Outras">Outras Coberturas</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <Label className="text-xs font-semibold">Qualificação do Solicitante</Label>
-                  <Select value={solicitanteTipo} onValueChange={setSolicitanteTipo}>
-                    <SelectTrigger className="h-9 text-xs mt-1">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Beneficiário">Beneficiário / Herdeiro</SelectItem>
-                      <SelectItem value="Procurador">Procurador (com procuração)</SelectItem>
-                      <SelectItem value="Curador">Curador (com curatela)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              {/* Dados do Solicitante */}
-              <div className="border-t border-slate-100 pt-3 space-y-3">
-                <h4 className="font-bold text-slate-800 text-xs">Dados do Solicitante</h4>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <Label className="text-xs font-semibold">Nome Completo do Solicitante *</Label>
-                    <Input
-                      required
-                      value={solicitanteNome}
-                      onChange={(e) => setSolicitanteNome(e.target.value)}
-                      placeholder="Ex: Maria dos Santos"
-                      className="mt-1 h-9 text-xs"
-                    />
-                  </div>
-
-                  <div>
-                    <Label className="text-xs font-semibold">CPF do Solicitante *</Label>
-                    <Input
-                      required
-                      value={formatCpf(solicitanteCpf)}
-                      onChange={(e) => setSolicitanteCpf(normalizeCpf(e.target.value).slice(0, 11))}
-                      placeholder="000.000.000-00"
-                      className="mt-1 h-9 text-xs font-mono"
-                    />
-                  </div>
-
-                  <div>
-                    <Label className="text-xs font-semibold">Parentesco com o Titular</Label>
-                    <Input
-                      value={solicitanteParentesco}
-                      onChange={(e) => setSolicitanteParentesco(e.target.value)}
-                      placeholder="Ex: Filho(a), Cônjuge, Pai, Mãe"
-                      className="mt-1 h-9 text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <Label className="text-xs font-semibold">Telefone</Label>
-                    <Input
-                      value={solicitanteTelefone}
-                      onChange={(e) => setSolicitanteTelefone(e.target.value)}
-                      placeholder="(11) 3333-0000"
-                      className="mt-1 h-9 text-xs"
-                    />
-                  </div>
-
-                  <div>
-                    <Label className="text-xs font-semibold">Celular</Label>
-                    <Input
-                      value={solicitanteCelular}
-                      onChange={(e) => setSolicitanteCelular(e.target.value)}
-                      placeholder="(11) 99999-0000"
-                      className="mt-1 h-9 text-xs"
-                    />
-                  </div>
-
-                  <div>
-                    <Label className="text-xs font-semibold">E-mail</Label>
-                    <Input
-                      type="email"
-                      value={solicitanteEmail}
-                      onChange={(e) => setSolicitanteEmail(e.target.value)}
-                      placeholder="solicitante@email.com"
-                      className="mt-1 h-9 text-xs"
-                    />
+                  <div className="p-3 bg-white rounded-lg border border-slate-200">
+                    <span className="text-[10px] text-slate-500 uppercase font-semibold block">
+                      E-mail de Contato Oficial
+                    </span>
+                    <a
+                      href={`mailto:${ICATU_CORRETORA_INFO.email}?subject=Sinistro Auxílio Funeral - ${encodeURIComponent(member.nome)}`}
+                      className="text-teal-800 font-mono font-bold text-xs hover:underline flex items-center gap-1 mt-1"
+                    >
+                      <Mail className="h-3.5 w-3.5 text-teal-700" />
+                      {ICATU_CORRETORA_INFO.email}
+                    </a>
                   </div>
                 </div>
               </div>
+            </div>
 
-              {/* Dados do Sinistro / Descrição */}
-              <div className="border-t border-slate-100 pt-3 space-y-3">
-                <Label className="text-xs font-semibold">
-                  Descrição legível de como ocorreu o sinistro e providências tomadas
-                </Label>
-                <Textarea
-                  rows={3}
-                  value={descricaoOcorrencia}
-                  onChange={(e) => setDescricaoOcorrencia(e.target.value)}
-                  placeholder="Relato detalhado do fato e providências fúnebres..."
-                  className="text-xs"
-                />
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-                  <div className="space-y-1.5 rounded-lg border border-slate-200 p-3 bg-slate-50/50">
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        id="chk-policia"
-                        checked={houveIntervencaoPolicial}
-                        onChange={(e) => setHouveIntervencaoPolicial(e.target.checked)}
-                        className="rounded border-slate-300 text-teal-800"
-                      />
-                      <label htmlFor="chk-policia" className="font-semibold text-xs cursor-pointer">
-                        Houve intervenção policial?
-                      </label>
-                    </div>
-                    {houveIntervencaoPolicial && (
-                      <Input
-                        value={intervencaoTipo}
-                        onChange={(e) => setIntervencaoTipo(e.target.value)}
-                        placeholder="Tipo de intervenção policial (ex: Polícia Militar, IML)"
-                        className="mt-2 h-8 text-xs bg-white"
-                      />
-                    )}
-                  </div>
-
-                  <div className="space-y-1.5 rounded-lg border border-slate-200 p-3 bg-slate-50/50">
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        id="chk-inquerito"
-                        checked={houveInqueritoPolicial}
-                        onChange={(e) => setHouveInqueritoPolicial(e.target.checked)}
-                        className="rounded border-slate-300 text-teal-800"
-                      />
-                      <label
-                        htmlFor="chk-inquerito"
-                        className="font-semibold text-xs cursor-pointer"
-                      >
-                        Houve inquérito policial?
-                      </label>
-                    </div>
-                    {houveInqueritoPolicial && (
-                      <Input
-                        value={inqueritoDelegacia}
-                        onChange={(e) => setInqueritoDelegacia(e.target.value)}
-                        placeholder="Em qual delegacia / DP?"
-                        className="mt-2 h-8 text-xs bg-white"
-                      />
-                    )}
-                  </div>
+            {/* QUADRO INFORMATIVO DOS PROCEDIMENTOS (Estrutura pronta para expansão futura) */}
+            <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3 shadow-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <div className="flex items-center gap-2 text-slate-900 font-bold text-sm">
+                  <Info className="h-5 w-5 text-teal-700" />
+                  <span>Quadro Informativo dos Procedimentos</span>
                 </div>
+                <Badge variant="outline" className="text-[10px] text-slate-500">
+                  Orientações ao Requerente
+                </Badge>
               </div>
 
-              {/* Representante Legal adicional (opcional) */}
-              <div className="border-t border-slate-100 pt-3 space-y-3">
-                <span className="font-bold text-slate-700 text-[11px] uppercase tracking-wide block">
-                  Dados do Responsável / Representante Legal (Caso necessário)
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                  <div>
-                    <Label className="text-xs">Nome Responsável</Label>
-                    <Input
-                      value={responsavelNome}
-                      onChange={(e) => setResponsavelNome(e.target.value)}
-                      placeholder="Nome completo"
-                      className="mt-1 h-8 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs">CPF Responsável</Label>
-                    <Input
-                      value={formatCpf(responsavelCpf)}
-                      onChange={(e) => setResponsavelCpf(normalizeCpf(e.target.value).slice(0, 11))}
-                      placeholder="000.000.000-00"
-                      className="mt-1 h-8 text-xs font-mono"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs">Grau de Parentesco</Label>
-                    <Input
-                      value={responsavelParentesco}
-                      onChange={(e) => setResponsavelParentesco(e.target.value)}
-                      placeholder="Mãe, Pai, Curador, Procurador"
-                      className="mt-1 h-8 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs">Telefone / E-mail</Label>
-                    <Input
-                      value={responsavelTelefone}
-                      onChange={(e) => setResponsavelTelefone(e.target.value)}
-                      placeholder="(11) 90000-0000"
-                      className="mt-1 h-8 text-xs"
-                    />
-                  </div>
-                </div>
-              </div>
-            </TabsContent>
+              <div
+                dangerouslySetInnerHTML={{
+                  __html: ICATU_CORRETORA_INFO.quadroInformativoProcedimentosHtml,
+                }}
+              />
+            </div>
 
-            {/* ABA 2: DECLARAÇÃO DE HERDEIROS LEGAIS (ICATU_Declaracao_Herdeiros_Legais_V3) */}
-            <TabsContent
-              value="herdeiros"
-              className="space-y-4 rounded-xl border border-slate-200 bg-white p-5"
+            {/* Botão de Fechar */}
+            <div className="border-t border-slate-200 pt-4 flex items-center justify-end">
+              <Button
+                type="button"
+                onClick={onClose}
+                className="bg-[#0F3A4D] hover:bg-[#0c2f3e] text-white text-xs h-9 px-6"
+              >
+                Concluir e Fechar
+              </Button>
+            </div>
+          </div>
+        ) : (
+          /* FORMULÁRIO DE PREENCHIMENTO E AUDITORIA */
+          <form onSubmit={handleSubmit} className="p-6 space-y-6 text-xs">
+            {/* QUADRO DE AUDITORIA DE PRAZOS EM TEMPO REAL */}
+            <div
+              className={`rounded-xl border p-4 transition-colors ${
+                deadlinesCheck.isValid
+                  ? 'bg-emerald-50/60 border-emerald-200 text-emerald-950'
+                  : 'bg-red-50/70 border-red-200 text-red-950'
+              }`}
             >
-              <div className="border-b border-slate-100 pb-2">
-                <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
-                  Formulário 2: Declaração de Herdeiros Legais (Icatu Seguros V3)
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  Espelha as perguntas de estado civil, bens particulares, pais e filhos vivos,
-                  alimentando a tabela de herdeiros.
-                </p>
-              </div>
-
-              {/* Ramo e Estado Civil */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <Label className="text-xs font-semibold">Opção / Ramo Icatu</Label>
-                  <Select
-                    value={herdeirosRamo}
-                    onValueChange={(val: 'Vida' | 'Previdência') => setHerdeirosRamo(val)}
-                  >
-                    <SelectTrigger className="h-9 text-xs mt-1">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Vida">Vida (Seguro de Vida)</SelectItem>
-                      <SelectItem value="Previdência">Previdência</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <Label className="text-xs font-semibold">Estado Civil do Segurado</Label>
-                  <Select value={estadoCivil} onValueChange={setEstadoCivil}>
-                    <SelectTrigger className="h-9 text-xs mt-1">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Solteiro(a)">Solteiro(a)</SelectItem>
-                      <SelectItem value="Casado(a)">Casado(a)</SelectItem>
-                      <SelectItem value="Separado(a) / Divorciado(a)">
-                        Separado(a) / Divorciado(a)
-                      </SelectItem>
-                      <SelectItem value="Viúvo(a)">Viúvo(a)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <Label className="text-xs font-semibold">Deixou Companheiro(a)?</Label>
-                  <Select
-                    value={deixouCompanheiro ? 'sim' : 'nao'}
-                    onValueChange={(v) => setDeixouCompanheiro(v === 'sim')}
-                  >
-                    <SelectTrigger className="h-9 text-xs mt-1">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="nao">Não</SelectItem>
-                      <SelectItem value="sim">Sim (União Estável)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              {deixouCompanheiro && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-slate-50 rounded-lg border border-slate-200">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  {deadlinesCheck.isValid ? (
+                    <CheckCircle2 className="h-5 w-5 text-emerald-600 mt-0.5 shrink-0" />
+                  ) : (
+                    <AlertTriangle className="h-5 w-5 text-red-600 mt-0.5 shrink-0" />
+                  )}
                   <div>
-                    <Label className="text-xs font-semibold">Nome do Cônjuge/Companheiro(a)</Label>
-                    <Input
-                      value={nomeConjugeCompanheiro}
-                      onChange={(e) => setNomeConjugeCompanheiro(e.target.value)}
-                      placeholder="Nome completo do companheiro(a)"
-                      className="mt-1 h-9 text-xs bg-white"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs font-semibold">Data de Início da União Estável</Label>
-                    <Input
-                      type="date"
-                      value={dataInicioUniao}
-                      onChange={(e) => setDataInicioUniao(e.target.value)}
-                      className="mt-1 h-9 text-xs bg-white"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* Perguntas Icatu sobre Bens e Parentes Vivos */}
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3 bg-slate-50 rounded-lg border border-slate-200">
-                <div>
-                  <Label className="text-xs font-semibold">Bens Particulares?</Label>
-                  <Select
-                    value={deixouBensParticulares ? 'sim' : 'nao'}
-                    onValueChange={(v) => setDeixouBensParticulares(v === 'sim')}
-                  >
-                    <SelectTrigger className="h-8 text-xs mt-1 bg-white">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="nao">Não</SelectItem>
-                      <SelectItem value="sim">Sim</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <Label className="text-xs font-semibold">Deixou Filhos?</Label>
-                  <Select
-                    value={deixouFilhos ? 'sim' : 'nao'}
-                    onValueChange={(v) => setDeixouFilhos(v === 'sim')}
-                  >
-                    <SelectTrigger className="h-8 text-xs mt-1 bg-white">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="nao">Não</SelectItem>
-                      <SelectItem value="sim">Sim</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <Label className="text-xs font-semibold">Deixou Mãe Viva?</Label>
-                  <Select
-                    value={deixouMaeViva ? 'sim' : 'nao'}
-                    onValueChange={(v) => setDeixouMaeViva(v === 'sim')}
-                  >
-                    <SelectTrigger className="h-8 text-xs mt-1 bg-white">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="nao">Não</SelectItem>
-                      <SelectItem value="sim">Sim</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <Label className="text-xs font-semibold">Deixou Pai Vivo?</Label>
-                  <Select
-                    value={deixouPaiVivo ? 'sim' : 'nao'}
-                    onValueChange={(v) => setDeixouPaiVivo(v === 'sim')}
-                  >
-                    <SelectTrigger className="h-8 text-xs mt-1 bg-white">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="nao">Não</SelectItem>
-                      <SelectItem value="sim">Sim</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              {deixouFilhos && (
-                <div className="w-48">
-                  <Label className="text-xs font-semibold">Quantidade Total de Filhos</Label>
-                  <Input
-                    type="number"
-                    min="1"
-                    value={quantidadeFilhos}
-                    onChange={(e) => setQuantidadeFilhos(e.target.value)}
-                    className="mt-1 h-8 text-xs"
-                  />
-                </div>
-              )}
-
-              {/* TABELA DE HERDEIROS LEGAIS */}
-              <div className="border-t border-slate-100 pt-3 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h4 className="font-bold text-slate-800 text-xs uppercase">
-                      Dados dos Herdeiros Legais (Alimentado por Dependentes e Editável)
+                    <h4 className="font-bold text-sm">
+                      {deadlinesCheck.isValid
+                        ? 'Prazos Estatutários Regulares — Registro Habilitado'
+                        : 'Alerta de Violação de Prazos Estatutários — Registro Bloqueado'}
                     </h4>
-                    <p className="text-[10px] text-slate-500">
-                      Caso o segurado tenha mais herdeiros, adicione-os na tabela abaixo.
+                    <p className="text-[11px] mt-0.5 opacity-90">
+                      Carência exigida: 180 dias da adesão ({member.adesao || 'Não cadastrada'})
+                      &bull; Prescrição máxima: 12 meses da data do falecimento.
                     </p>
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={handleAddHerdeiro}
-                    className="h-7 text-xs gap-1 border-teal-300 text-teal-800"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Adicionar Herdeiro</span>
-                  </Button>
                 </div>
 
-                {herdeirosLista.length === 0 ? (
-                  <div className="p-4 text-center rounded-lg border border-dashed border-slate-200 text-slate-500 text-xs">
-                    Nenhum herdeiro ou dependente listado no momento. Clique em &ldquo;Adicionar
-                    Herdeiro&rdquo;.
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {herdeirosLista.map((h, idx) => (
-                      <div
-                        key={idx}
-                        className="flex flex-col sm:flex-row items-center gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50"
-                      >
-                        <div className="flex-1 w-full">
-                          <Input
-                            placeholder="Nome Completo do Herdeiro"
-                            value={h.nome}
-                            onChange={(e) => handleUpdateHerdeiro(idx, 'nome', e.target.value)}
-                            className="h-8 text-xs bg-white"
-                          />
-                        </div>
-                        <div className="w-full sm:w-48">
-                          <Input
-                            placeholder="Grau Parentesco / Afinidade"
-                            value={h.parentesco}
-                            onChange={(e) =>
-                              handleUpdateHerdeiro(idx, 'parentesco', e.target.value)
-                            }
-                            className="h-8 text-xs bg-white"
-                          />
-                        </div>
-                        <div className="w-full sm:w-36">
-                          <Input
-                            type="date"
-                            value={h.dataNascimento}
-                            onChange={(e) =>
-                              handleUpdateHerdeiro(idx, 'dataNascimento', e.target.value)
-                            }
-                            className="h-8 text-xs bg-white"
-                          />
-                        </div>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleRemoveHerdeiro(idx)}
-                          className="h-8 w-8 text-red-500 hover:bg-red-50 shrink-0"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <div className="flex items-center gap-2 shrink-0">
+                  <Badge
+                    className={
+                      deadlinesCheck.carenciaOk
+                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                        : 'bg-red-100 text-red-800 border-red-300'
+                    }
+                  >
+                    Carência 180d: {deadlinesCheck.carenciaOk ? 'OK' : 'Violada'} (
+                    {deadlinesCheck.carenciaDiasCumpridos}d)
+                  </Badge>
+                  <Badge
+                    className={
+                      deadlinesCheck.prescricaoOk
+                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                        : 'bg-red-100 text-red-800 border-red-300'
+                    }
+                  >
+                    Prescrição 12m: {deadlinesCheck.prescricaoOk ? 'OK' : 'Violada'} (
+                    {deadlinesCheck.prescricaoDiasDecorridos}d)
+                  </Badge>
+                </div>
               </div>
-            </TabsContent>
 
-            {/* ABA 3: AUTORIZAÇÃO DE PAGAMENTO PF (ICATU_Autorizacao_Pagamento_PF_V7) */}
-            <TabsContent
-              value="pagamento"
-              className="space-y-4 rounded-xl border border-slate-200 bg-white p-5"
-            >
-              <div className="border-b border-slate-100 pb-2">
-                <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
-                  Formulário 3: Autorização de Pagamento PF (Icatu Seguros V7)
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  Dados do beneficiário, prova de residência e conta bancária para crédito da
-                  indenização.
+              {!deadlinesCheck.isValid && (
+                <div className="mt-2.5 rounded-lg bg-red-100/80 p-2.5 text-[11px] font-semibold text-red-900 border border-red-200">
+                  {deadlinesCheck.errors.map((err, i) => (
+                    <p key={i}>&bull; {err}</p>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* AVISO DE REGRA DE NEGÓCIO: NÃO SALVAMOS ARQUIVOS */}
+            <div className="rounded-xl border border-teal-200 bg-teal-50/50 p-3.5 flex items-start gap-3">
+              <Info className="h-5 w-5 text-teal-800 shrink-0 mt-0.5" />
+              <div className="space-y-0.5 text-teal-950">
+                <span className="font-bold text-xs">Aviso importante sobre este fluxo:</span>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  O sistema registrará a informação do falecimento para a{' '}
+                  <strong>exclusão do associado do quadro</strong> e gerará os formulários Icatu já
+                  preenchidos. Documentos físicos/digitais e formulários assinados são de{' '}
+                  <strong>responsabilidade exclusiva do solicitante</strong> e devem ser tratados
+                  diretamente com a corretora (
+                  <strong className="font-mono text-slate-800">
+                    katya.checkpointseguros@gmail.com
+                  </strong>
+                  ), sem arquivamento no sistema.
+                </p>
+              </div>
+            </div>
+
+            {/* DADOS BÁSICOS DO SINISTRO / DATA FALECIMENTO */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-slate-200 bg-slate-50/50 p-4">
+              <div>
+                <Label className="text-xs font-semibold text-slate-700">
+                  Data do Falecimento / Sinistro *
+                </Label>
+                <Input
+                  type="date"
+                  required
+                  value={dataFalecimento}
+                  onChange={(e) => setDataFalecimento(e.target.value)}
+                  className="mt-1 h-9 text-xs bg-white"
+                />
+                <p className="text-[10px] text-slate-500 mt-1">
+                  Data base para apuração do sinistro e carência
                 </p>
               </div>
 
-              {/* Beneficiário */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <Label className="text-xs font-semibold">Nome do Beneficiário *</Label>
+              <div>
+                <Label className="text-xs font-semibold text-slate-700">
+                  Local e Data Assinatura dos Formulários
+                </Label>
+                <div className="flex gap-2 mt-1">
                   <Input
-                    required
-                    value={beneficiarioNome}
-                    onChange={(e) => setBeneficiarioNome(e.target.value)}
-                    placeholder="Nome completo do recebedor"
-                    className="mt-1 h-9 text-xs"
+                    value={localCidade}
+                    onChange={(e) => setLocalCidade(e.target.value)}
+                    placeholder="São Paulo - SP"
+                    className="h-9 text-xs bg-white flex-1"
                   />
-                </div>
-
-                <div>
-                  <Label className="text-xs font-semibold">Data de Nascimento</Label>
                   <Input
                     type="date"
-                    value={beneficiarioDataNasc}
-                    onChange={(e) => setBeneficiarioDataNasc(e.target.value)}
-                    className="mt-1 h-9 text-xs"
+                    value={dataAssinatura}
+                    onChange={(e) => setDataAssinatura(e.target.value)}
+                    className="h-9 text-xs bg-white w-32"
                   />
                 </div>
-
-                <div>
-                  <Label className="text-xs font-semibold">Afinidade / Grau Relacionamento</Label>
-                  <Input
-                    value={beneficiarioAfinidade}
-                    onChange={(e) => setBeneficiarioAfinidade(e.target.value)}
-                    placeholder="Ex: Filho, Cônjuge, Herdeiro"
-                    className="mt-1 h-9 text-xs"
-                  />
-                </div>
+                <p className="text-[10px] text-slate-500 mt-1">
+                  Cidade e data impressas nos formulários Icatu
+                </p>
               </div>
+            </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <Label className="text-xs font-semibold">Nacionalidade</Label>
-                  <Input
-                    value={beneficiarioNacionalidade}
-                    onChange={(e) => setBeneficiarioNacionalidade(e.target.value)}
-                    className="mt-1 h-9 text-xs"
-                  />
+            {/* ABAS DOS 3 FORMULÁRIOS ICATU */}
+            <Tabs
+              value={activeTab}
+              onValueChange={(v) => setActiveTab(v as 'sinistro' | 'herdeiros' | 'pagamento')}
+              className="w-full space-y-4"
+            >
+              <TabsList className="grid grid-cols-3 bg-slate-100 p-1 rounded-xl h-auto">
+                <TabsTrigger
+                  value="sinistro"
+                  className="text-xs font-semibold py-2.5 data-[state=active]:bg-white data-[state=active]:text-teal-900"
+                >
+                  1. Aviso de Sinistro
+                </TabsTrigger>
+                <TabsTrigger
+                  value="herdeiros"
+                  className="text-xs font-semibold py-2.5 data-[state=active]:bg-white data-[state=active]:text-teal-900"
+                >
+                  2. Declaração Herdeiros
+                </TabsTrigger>
+                <TabsTrigger
+                  value="pagamento"
+                  className="text-xs font-semibold py-2.5 data-[state=active]:bg-white data-[state=active]:text-teal-900"
+                >
+                  3. Autorização Pagamento
+                </TabsTrigger>
+              </TabsList>
+
+              {/* ABA 1: AVISO DE SINISTRO (ICATU_Aviso_de_Sinistro_v4) */}
+              <TabsContent
+                value="sinistro"
+                className="space-y-4 rounded-xl border border-slate-200 bg-white p-5"
+              >
+                <div className="border-b border-slate-100 pb-2">
+                  <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
+                    Formulário 1: Aviso de Sinistro (Icatu Seguros V4)
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Preenchimento com dados do titular falecido, qualificação do
+                    solicitante/informante e circunstâncias do fato.
+                  </p>
                 </div>
 
-                <div>
-                  <Label className="text-xs font-semibold">Residente no Brasil?</Label>
-                  <Select
-                    value={beneficiarioResidenteBrasil ? 'sim' : 'nao'}
-                    onValueChange={(v) => setBeneficiarioResidenteBrasil(v === 'sim')}
-                  >
-                    <SelectTrigger className="h-9 text-xs mt-1">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="sim">Sim (Residente no Brasil)</SelectItem>
-                      <SelectItem value="nao">Não (Residente no Exterior)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <Label className="text-xs font-semibold">E-mail do Beneficiário</Label>
-                  <Input
-                    type="email"
-                    value={beneficiarioEmail}
-                    onChange={(e) => setBeneficiarioEmail(e.target.value)}
-                    placeholder="beneficiario@email.com"
-                    className="mt-1 h-9 text-xs"
-                  />
-                </div>
-              </div>
-
-              {/* Declaração de Residência */}
-              <div className="border-t border-slate-100 pt-3 space-y-3">
-                <span className="font-bold text-slate-800 text-xs block">
-                  Declaração de Residência do Beneficiário
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="sm:col-span-2">
-                    <Label className="text-xs font-semibold">Endereço (Rua/Avenida)</Label>
-                    <Input
-                      value={pagamentoEndereco}
-                      onChange={(e) => setPagamentoEndereco(e.target.value)}
-                      placeholder="Ex: Rua das Flores"
-                      className="mt-1 h-8 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs font-semibold">Número</Label>
-                    <Input
-                      value={pagamentoNumero}
-                      onChange={(e) => setPagamentoNumero(e.target.value)}
-                      placeholder="123"
-                      className="mt-1 h-8 text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div>
-                    <Label className="text-xs font-semibold">Complemento</Label>
-                    <Input
-                      value={pagamentoComplemento}
-                      onChange={(e) => setPagamentoComplemento(e.target.value)}
-                      placeholder="Apto 42"
-                      className="mt-1 h-8 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs font-semibold">Bairro</Label>
-                    <Input
-                      value={pagamentoBairro}
-                      onChange={(e) => setPagamentoBairro(e.target.value)}
-                      className="mt-1 h-8 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs font-semibold">Cidade / UF</Label>
-                    <div className="flex gap-1.5 mt-1">
-                      <Input
-                        value={pagamentoCidade}
-                        onChange={(e) => setPagamentoCidade(e.target.value)}
-                        className="h-8 text-xs flex-1"
-                      />
-                      <Input
-                        value={pagamentoUf}
-                        onChange={(e) => setPagamentoUf(e.target.value)}
-                        className="h-8 text-xs w-14 uppercase"
-                        maxLength={2}
-                      />
+                {/* Dados do titular pré-preenchidos */}
+                <div className="rounded-lg bg-teal-50/50 border border-teal-100 p-3.5 space-y-2">
+                  <span className="font-bold text-teal-900 text-[11px] uppercase tracking-wide block">
+                    Dados do Participante / Segurado (Pré-preenchidos pelo sistema)
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <span className="text-slate-500 block text-[10px]">Nome Completo:</span>
+                      <strong className="text-slate-900">{member.nome}</strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block text-[10px]">CPF:</span>
+                      <strong className="font-mono text-slate-900">{formatCpf(member.cpf)}</strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block text-[10px]">Data de Nascimento:</span>
+                      <span>
+                        {member.dtanasc
+                          ? new Date(member.dtanasc + 'T00:00:00').toLocaleDateString('pt-BR')
+                          : 'Não cadastrada'}
+                      </span>
                     </div>
                   </div>
-                  <div>
-                    <Label className="text-xs font-semibold">CEP</Label>
-                    <Input
-                      value={pagamentoCep}
-                      onChange={(e) => setPagamentoCep(e.target.value)}
-                      placeholder="00000-000"
-                      className="mt-1 h-8 text-xs"
-                    />
-                  </div>
                 </div>
-              </div>
 
-              {/* DADOS BANCÁRIOS */}
-              <div className="border-t border-slate-100 pt-3 space-y-3">
-                <span className="font-bold text-slate-800 text-xs block">
-                  Dados Bancários para Crédito do Pagamento (Pré-preenchidos e ajustáveis)
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                {/* Cobertura Acionada */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <Label className="text-xs font-semibold">Banco (Nome ou Nº)</Label>
-                    <Input
-                      value={bancoNumeroNome}
-                      onChange={(e) => setBancoNumeroNome(e.target.value)}
-                      placeholder="Ex: 001 - Banco do Brasil"
-                      className="mt-1 h-9 text-xs"
-                    />
-                  </div>
-
-                  <div>
-                    <Label className="text-xs font-semibold">Agência (com dígito)</Label>
-                    <Input
-                      value={agenciaDigito}
-                      onChange={(e) => setAgenciaDigito(e.target.value)}
-                      placeholder="Ex: 1234-5"
-                      className="mt-1 h-9 text-xs"
-                    />
-                  </div>
-
-                  <div>
-                    <Label className="text-xs font-semibold">Conta (com DV)</Label>
-                    <Input
-                      value={contaNumeroDv}
-                      onChange={(e) => setContaNumeroDv(e.target.value)}
-                      placeholder="Ex: 12345-6"
-                      className="mt-1 h-9 text-xs font-mono"
-                    />
-                  </div>
-
-                  <div>
-                    <Label className="text-xs font-semibold">Tipo de Conta</Label>
-                    <Select
-                      value={tipoConta}
-                      onValueChange={(v: 'corrente' | 'poupanca') => setTipoConta(v)}
-                    >
+                    <Label className="text-xs font-semibold">Cobertura Acionada (Icatu)</Label>
+                    <Select value={sinistroCobertura} onValueChange={setSinistroCobertura}>
                       <SelectTrigger className="h-9 text-xs mt-1">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="corrente">Conta Corrente</SelectItem>
-                        <SelectItem value="poupanca">Conta Poupança</SelectItem>
+                        <SelectItem value="Morte Natural">Morte Natural (Titular)</SelectItem>
+                        <SelectItem value="Morte Acidental">Morte Acidental (Titular)</SelectItem>
+                        <SelectItem value="Morte Natural do Cônjuge">
+                          Morte Natural do Cônjuge
+                        </SelectItem>
+                        <SelectItem value="Morte Acidental do Cônjuge">
+                          Morte Acidental do Cônjuge
+                        </SelectItem>
+                        <SelectItem value="Outras">Outras Coberturas</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div>
+                    <Label className="text-xs font-semibold">Qualificação do Solicitante</Label>
+                    <Select value={solicitanteTipo} onValueChange={setSolicitanteTipo}>
+                      <SelectTrigger className="h-9 text-xs mt-1">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Beneficiário">Beneficiário / Herdeiro</SelectItem>
+                        <SelectItem value="Procurador">Procurador (com procuração)</SelectItem>
+                        <SelectItem value="Curador">Curador (com curatela)</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
                 </div>
 
-                <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-900 leading-relaxed">
-                  <strong>Regra Icatu:</strong> O crédito somente será realizado na conta corrente
-                  ou poupança do participante/segurado/beneficiário. Não serão aceitas contas de
-                  terceiros ou pessoa jurídica.
-                </div>
-              </div>
-            </TabsContent>
+                {/* Dados do Solicitante / Informante */}
+                <div className="border-t border-slate-100 pt-3 space-y-3">
+                  <h4 className="font-bold text-slate-800 text-xs">
+                    Dados do Solicitante / Informante do Falecimento
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <Label className="text-xs font-semibold">
+                        Nome Completo do Solicitante *
+                      </Label>
+                      <Input
+                        required
+                        value={solicitanteNome}
+                        onChange={(e) => setSolicitanteNome(e.target.value)}
+                        placeholder="Ex: Maria dos Santos"
+                        className="mt-1 h-9 text-xs"
+                      />
+                    </div>
 
-            {/* ABA 4: FOTOS OBRIGATÓRIAS DOS DOCUMENTOS (BenefitDocumentPhotoCapture) */}
-            <TabsContent
-              value="documentos"
-              className="space-y-4 rounded-xl border border-slate-200 bg-white p-5"
-            >
-              <div className="border-b border-slate-100 pb-2">
-                <div className="flex items-center justify-between">
+                    <div>
+                      <Label className="text-xs font-semibold">CPF do Solicitante *</Label>
+                      <Input
+                        required
+                        value={formatCpf(solicitanteCpf)}
+                        onChange={(e) =>
+                          setSolicitanteCpf(normalizeCpf(e.target.value).slice(0, 11))
+                        }
+                        placeholder="000.000.000-00"
+                        className="mt-1 h-9 text-xs font-mono"
+                      />
+                    </div>
+
+                    <div>
+                      <Label className="text-xs font-semibold">Parentesco com o Titular</Label>
+                      <Input
+                        value={solicitanteParentesco}
+                        onChange={(e) => setSolicitanteParentesco(e.target.value)}
+                        placeholder="Ex: Filho(a), Cônjuge, Pai, Mãe"
+                        className="mt-1 h-9 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <Label className="text-xs font-semibold">Telefone</Label>
+                      <Input
+                        value={solicitanteTelefone}
+                        onChange={(e) => setSolicitanteTelefone(e.target.value)}
+                        placeholder="(11) 3333-0000"
+                        className="mt-1 h-9 text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <Label className="text-xs font-semibold">Celular</Label>
+                      <Input
+                        value={solicitanteCelular}
+                        onChange={(e) => setSolicitanteCelular(e.target.value)}
+                        placeholder="(11) 99999-0000"
+                        className="mt-1 h-9 text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <Label className="text-xs font-semibold">E-mail</Label>
+                      <Input
+                        type="email"
+                        value={solicitanteEmail}
+                        onChange={(e) => setSolicitanteEmail(e.target.value)}
+                        placeholder="solicitante@email.com"
+                        className="mt-1 h-9 text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Dados do Sinistro / Descrição */}
+                <div className="border-t border-slate-100 pt-3 space-y-3">
+                  <Label className="text-xs font-semibold">
+                    Descrição legível de como ocorreu o sinistro e providências tomadas
+                  </Label>
+                  <Textarea
+                    rows={3}
+                    value={descricaoOcorrencia}
+                    onChange={(e) => setDescricaoOcorrencia(e.target.value)}
+                    placeholder="Relato do fato e providências fúnebres..."
+                    className="text-xs"
+                  />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                    <div className="space-y-1.5 rounded-lg border border-slate-200 p-3 bg-slate-50/50">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          id="chk-policia"
+                          checked={houveIntervencaoPolicial}
+                          onChange={(e) => setHouveIntervencaoPolicial(e.target.checked)}
+                          className="rounded border-slate-300 text-teal-800"
+                        />
+                        <label
+                          htmlFor="chk-policia"
+                          className="font-semibold text-xs cursor-pointer"
+                        >
+                          Houve intervenção policial?
+                        </label>
+                      </div>
+                      {houveIntervencaoPolicial && (
+                        <Input
+                          value={intervencaoTipo}
+                          onChange={(e) => setIntervencaoTipo(e.target.value)}
+                          placeholder="Tipo de intervenção policial (ex: Polícia Militar, IML)"
+                          className="mt-2 h-8 text-xs bg-white"
+                        />
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5 rounded-lg border border-slate-200 p-3 bg-slate-50/50">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          id="chk-inquerito"
+                          checked={houveInqueritoPolicial}
+                          onChange={(e) => setHouveInqueritoPolicial(e.target.checked)}
+                          className="rounded border-slate-300 text-teal-800"
+                        />
+                        <label
+                          htmlFor="chk-inquerito"
+                          className="font-semibold text-xs cursor-pointer"
+                        >
+                          Houve inquérito policial?
+                        </label>
+                      </div>
+                      {houveInqueritoPolicial && (
+                        <Input
+                          value={inqueritoDelegacia}
+                          onChange={(e) => setInqueritoDelegacia(e.target.value)}
+                          placeholder="Em qual delegacia / DP?"
+                          className="mt-2 h-8 text-xs bg-white"
+                        />
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Representante Legal adicional (opcional) */}
+                <div className="border-t border-slate-100 pt-3 space-y-3">
+                  <span className="font-bold text-slate-700 text-[11px] uppercase tracking-wide block">
+                    Dados do Responsável / Representante Legal (Caso necessário)
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <div>
+                      <Label className="text-xs">Nome Responsável</Label>
+                      <Input
+                        value={responsavelNome}
+                        onChange={(e) => setResponsavelNome(e.target.value)}
+                        placeholder="Nome completo"
+                        className="mt-1 h-8 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-xs">CPF Responsável</Label>
+                      <Input
+                        value={formatCpf(responsavelCpf)}
+                        onChange={(e) =>
+                          setResponsavelCpf(normalizeCpf(e.target.value).slice(0, 11))
+                        }
+                        placeholder="000.000.000-00"
+                        className="mt-1 h-8 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-xs">Grau de Parentesco</Label>
+                      <Input
+                        value={responsavelParentesco}
+                        onChange={(e) => setResponsavelParentesco(e.target.value)}
+                        placeholder="Mãe, Pai, Curador, Procurador"
+                        className="mt-1 h-8 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-xs">Telefone / E-mail</Label>
+                      <Input
+                        value={responsavelTelefone}
+                        onChange={(e) => setResponsavelTelefone(e.target.value)}
+                        placeholder="(11) 90000-0000"
+                        className="mt-1 h-8 text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </TabsContent>
+
+              {/* ABA 2: DECLARAÇÃO DE HERDEIROS LEGAIS (ICATU_Declaracao_Herdeiros_Legais_V3) */}
+              <TabsContent
+                value="herdeiros"
+                className="space-y-4 rounded-xl border border-slate-200 bg-white p-5"
+              >
+                <div className="border-b border-slate-100 pb-2">
+                  <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
+                    Formulário 2: Declaração de Herdeiros Legais (Icatu Seguros V3)
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Espelha as perguntas de estado civil, bens particulares, pais e filhos vivos,
+                    alimentando a tabela de herdeiros.
+                  </p>
+                </div>
+
+                {/* Ramo e Estado Civil */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
-                      Documentação Obrigatória (Exclusivamente por Foto)
-                    </h3>
-                    <p className="text-[11px] text-slate-500">
-                      Conforme norma institucional SACCAMPEC, os documentos devem ser anexados
-                      EXCLUSIVAMENTE por captura fotográfica com marca d&apos;água antifraude.
-                    </p>
+                    <Label className="text-xs font-semibold">Opção / Ramo Icatu</Label>
+                    <Select
+                      value={herdeirosRamo}
+                      onValueChange={(val: 'Vida' | 'Previdência') => setHerdeirosRamo(val)}
+                    >
+                      <SelectTrigger className="h-9 text-xs mt-1">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Vida">Vida (Seguro de Vida)</SelectItem>
+                        <SelectItem value="Previdência">Previdência</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
-                  <Badge className="bg-teal-100 text-teal-800 border-teal-300">
-                    Marca d&apos;Água Automática
-                  </Badge>
+
+                  <div>
+                    <Label className="text-xs font-semibold">Estado Civil do Segurado</Label>
+                    <Select value={estadoCivil} onValueChange={setEstadoCivil}>
+                      <SelectTrigger className="h-9 text-xs mt-1">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Solteiro(a)">Solteiro(a)</SelectItem>
+                        <SelectItem value="Casado(a)">Casado(a)</SelectItem>
+                        <SelectItem value="Separado(a) / Divorciado(a)">
+                          Separado(a) / Divorciado(a)
+                        </SelectItem>
+                        <SelectItem value="Viúvo(a)">Viúvo(a)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div>
+                    <Label className="text-xs font-semibold">Deixou Companheiro(a)?</Label>
+                    <Select
+                      value={deixouCompanheiro ? 'sim' : 'nao'}
+                      onValueChange={(v) => setDeixouCompanheiro(v === 'sim')}
+                    >
+                      <SelectTrigger className="h-9 text-xs mt-1">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="nao">Não</SelectItem>
+                        <SelectItem value="sim">Sim (União Estável)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
+
+                {deixouCompanheiro && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-slate-50 rounded-lg border border-slate-200">
+                    <div>
+                      <Label className="text-xs font-semibold">
+                        Nome do Cônjuge/Companheiro(a)
+                      </Label>
+                      <Input
+                        value={nomeConjugeCompanheiro}
+                        onChange={(e) => setNomeConjugeCompanheiro(e.target.value)}
+                        placeholder="Nome completo do companheiro(a)"
+                        className="mt-1 h-9 text-xs bg-white"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-xs font-semibold">
+                        Data de Início da União Estável
+                      </Label>
+                      <Input
+                        type="date"
+                        value={dataInicioUniao}
+                        onChange={(e) => setDataInicioUniao(e.target.value)}
+                        className="mt-1 h-9 text-xs bg-white"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Perguntas Icatu sobre Bens e Parentes Vivos */}
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3 bg-slate-50 rounded-lg border border-slate-200">
+                  <div>
+                    <Label className="text-xs font-semibold">Bens Particulares?</Label>
+                    <Select
+                      value={deixouBensParticulares ? 'sim' : 'nao'}
+                      onValueChange={(v) => setDeixouBensParticulares(v === 'sim')}
+                    >
+                      <SelectTrigger className="h-8 text-xs mt-1 bg-white">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="nao">Não</SelectItem>
+                        <SelectItem value="sim">Sim</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div>
+                    <Label className="text-xs font-semibold">Deixou Filhos?</Label>
+                    <Select
+                      value={deixouFilhos ? 'sim' : 'nao'}
+                      onValueChange={(v) => setDeixouFilhos(v === 'sim')}
+                    >
+                      <SelectTrigger className="h-8 text-xs mt-1 bg-white">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="nao">Não</SelectItem>
+                        <SelectItem value="sim">Sim</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div>
+                    <Label className="text-xs font-semibold">Deixou Mãe Viva?</Label>
+                    <Select
+                      value={deixouMaeViva ? 'sim' : 'nao'}
+                      onValueChange={(v) => setDeixouMaeViva(v === 'sim')}
+                    >
+                      <SelectTrigger className="h-8 text-xs mt-1 bg-white">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="nao">Não</SelectItem>
+                        <SelectItem value="sim">Sim</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div>
+                    <Label className="text-xs font-semibold">Deixou Pai Vivo?</Label>
+                    <Select
+                      value={deixouPaiVivo ? 'sim' : 'nao'}
+                      onValueChange={(v) => setDeixouPaiVivo(v === 'sim')}
+                    >
+                      <SelectTrigger className="h-8 text-xs mt-1 bg-white">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="nao">Não</SelectItem>
+                        <SelectItem value="sim">Sim</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                {deixouFilhos && (
+                  <div className="w-48">
+                    <Label className="text-xs font-semibold">Quantidade Total de Filhos</Label>
+                    <Input
+                      type="number"
+                      min="1"
+                      value={quantidadeFilhos}
+                      onChange={(e) => setQuantidadeFilhos(e.target.value)}
+                      className="mt-1 h-8 text-xs"
+                    />
+                  </div>
+                )}
+
+                {/* TABELA DE HERDEIROS LEGAIS */}
+                <div className="border-t border-slate-100 pt-3 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h4 className="font-bold text-slate-800 text-xs uppercase">
+                        Dados dos Herdeiros Legais (Alimentado por Dependentes e Editável)
+                      </h4>
+                      <p className="text-[10px] text-slate-500">
+                        Caso o segurado tenha outros herdeiros, adicione-os na tabela abaixo.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={handleAddHerdeiro}
+                      className="h-7 text-xs gap-1 border-teal-300 text-teal-800"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Adicionar Herdeiro</span>
+                    </Button>
+                  </div>
+
+                  {herdeirosLista.length === 0 ? (
+                    <div className="p-4 text-center rounded-lg border border-dashed border-slate-200 text-slate-500 text-xs">
+                      Nenhum herdeiro ou dependente listado no momento. Clique em &ldquo;Adicionar
+                      Herdeiro&rdquo;.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {herdeirosLista.map((h, idx) => (
+                        <div
+                          key={idx}
+                          className="flex flex-col sm:flex-row items-center gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50"
+                        >
+                          <div className="flex-1 w-full">
+                            <Input
+                              placeholder="Nome Completo do Herdeiro"
+                              value={h.nome}
+                              onChange={(e) => handleUpdateHerdeiro(idx, 'nome', e.target.value)}
+                              className="h-8 text-xs bg-white"
+                            />
+                          </div>
+                          <div className="w-full sm:w-48">
+                            <Input
+                              placeholder="Grau Parentesco / Afinidade"
+                              value={h.parentesco}
+                              onChange={(e) =>
+                                handleUpdateHerdeiro(idx, 'parentesco', e.target.value)
+                              }
+                              className="h-8 text-xs bg-white"
+                            />
+                          </div>
+                          <div className="w-full sm:w-36">
+                            <Input
+                              type="date"
+                              value={h.dataNascimento}
+                              onChange={(e) =>
+                                handleUpdateHerdeiro(idx, 'dataNascimento', e.target.value)
+                              }
+                              className="h-8 text-xs bg-white"
+                            />
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => handleRemoveHerdeiro(idx)}
+                            className="h-8 w-8 text-red-500 hover:bg-red-50 shrink-0"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </TabsContent>
+
+              {/* ABA 3: AUTORIZAÇÃO DE PAGAMENTO PF (ICATU_Autorizacao_Pagamento_PF_V7) */}
+              <TabsContent
+                value="pagamento"
+                className="space-y-4 rounded-xl border border-slate-200 bg-white p-5"
+              >
+                <div className="border-b border-slate-100 pb-2">
+                  <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
+                    Formulário 3: Autorização de Pagamento PF (Icatu Seguros V7)
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Dados do beneficiário para recebimento, declaração de residência e conta
+                    bancária para crédito da indenização.
+                  </p>
+                </div>
+
+                {/* Beneficiário */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <Label className="text-xs font-semibold">Nome do Beneficiário *</Label>
+                    <Input
+                      required
+                      value={beneficiarioNome}
+                      onChange={(e) => setBeneficiarioNome(e.target.value)}
+                      placeholder="Nome completo do recebedor"
+                      className="mt-1 h-9 text-xs"
+                    />
+                  </div>
+
+                  <div>
+                    <Label className="text-xs font-semibold">Data de Nascimento</Label>
+                    <Input
+                      type="date"
+                      value={beneficiarioDataNasc}
+                      onChange={(e) => setBeneficiarioDataNasc(e.target.value)}
+                      className="mt-1 h-9 text-xs"
+                    />
+                  </div>
+
+                  <div>
+                    <Label className="text-xs font-semibold">Afinidade / Grau Relacionamento</Label>
+                    <Input
+                      value={beneficiarioAfinidade}
+                      onChange={(e) => setBeneficiarioAfinidade(e.target.value)}
+                      placeholder="Ex: Filho, Cônjuge, Herdeiro"
+                      className="mt-1 h-9 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <Label className="text-xs font-semibold">Nacionalidade</Label>
+                    <Input
+                      value={beneficiarioNacionalidade}
+                      onChange={(e) => setBeneficiarioNacionalidade(e.target.value)}
+                      className="mt-1 h-9 text-xs"
+                    />
+                  </div>
+
+                  <div>
+                    <Label className="text-xs font-semibold">Residente no Brasil?</Label>
+                    <Select
+                      value={beneficiarioResidenteBrasil ? 'sim' : 'nao'}
+                      onValueChange={(v) => setBeneficiarioResidenteBrasil(v === 'sim')}
+                    >
+                      <SelectTrigger className="h-9 text-xs mt-1">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="sim">Sim (Residente no Brasil)</SelectItem>
+                        <SelectItem value="nao">Não (Residente no Exterior)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div>
+                    <Label className="text-xs font-semibold">E-mail do Beneficiário</Label>
+                    <Input
+                      type="email"
+                      value={beneficiarioEmail}
+                      onChange={(e) => setBeneficiarioEmail(e.target.value)}
+                      placeholder="beneficiario@email.com"
+                      className="mt-1 h-9 text-xs"
+                    />
+                  </div>
+                </div>
+
+                {/* Declaração de Residência */}
+                <div className="border-t border-slate-100 pt-3 space-y-3">
+                  <span className="font-bold text-slate-800 text-xs block">
+                    Declaração de Residência do Beneficiário
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-2">
+                      <Label className="text-xs font-semibold">Endereço (Rua/Avenida)</Label>
+                      <Input
+                        value={pagamentoEndereco}
+                        onChange={(e) => setPagamentoEndereco(e.target.value)}
+                        placeholder="Ex: Rua das Flores"
+                        className="mt-1 h-8 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-xs font-semibold">Número</Label>
+                      <Input
+                        value={pagamentoNumero}
+                        onChange={(e) => setPagamentoNumero(e.target.value)}
+                        placeholder="123"
+                        className="mt-1 h-8 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div>
+                      <Label className="text-xs font-semibold">Complemento</Label>
+                      <Input
+                        value={pagamentoComplemento}
+                        onChange={(e) => setPagamentoComplemento(e.target.value)}
+                        placeholder="Apto 42"
+                        className="mt-1 h-8 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-xs font-semibold">Bairro</Label>
+                      <Input
+                        value={pagamentoBairro}
+                        onChange={(e) => setPagamentoBairro(e.target.value)}
+                        placeholder="Centro"
+                        className="mt-1 h-8 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-xs font-semibold">Cidade / UF</Label>
+                      <div className="flex gap-1.5 mt-1">
+                        <Input
+                          value={pagamentoCidade}
+                          onChange={(e) => setPagamentoCidade(e.target.value)}
+                          className="h-8 text-xs flex-1"
+                        />
+                        <Input
+                          value={pagamentoUf}
+                          onChange={(e) => setPagamentoUf(e.target.value)}
+                          className="h-8 text-xs w-14 uppercase"
+                          maxLength={2}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <Label className="text-xs font-semibold">CEP</Label>
+                      <Input
+                        value={pagamentoCep}
+                        onChange={(e) => setPagamentoCep(e.target.value)}
+                        placeholder="00000-000"
+                        className="mt-1 h-8 text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* DADOS BANCÁRIOS */}
+                <div className="border-t border-slate-100 pt-3 space-y-3">
+                  <span className="font-bold text-slate-800 text-xs block">
+                    Dados Bancários para Crédito do Pagamento (Pré-preenchidos e ajustáveis)
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <div>
+                      <Label className="text-xs font-semibold">Banco (Nome ou Nº)</Label>
+                      <Input
+                        value={bancoNumeroNome}
+                        onChange={(e) => setBancoNumeroNome(e.target.value)}
+                        placeholder="Ex: 001 - Banco do Brasil"
+                        className="mt-1 h-9 text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <Label className="text-xs font-semibold">Agência (com dígito)</Label>
+                      <Input
+                        value={agenciaDigito}
+                        onChange={(e) => setAgenciaDigito(e.target.value)}
+                        placeholder="Ex: 1234-5"
+                        className="mt-1 h-9 text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <Label className="text-xs font-semibold">Conta (com DV)</Label>
+                      <Input
+                        value={contaNumeroDv}
+                        onChange={(e) => setContaNumeroDv(e.target.value)}
+                        placeholder="Ex: 12345-6"
+                        className="mt-1 h-9 text-xs font-mono"
+                      />
+                    </div>
+
+                    <div>
+                      <Label className="text-xs font-semibold">Tipo de Conta</Label>
+                      <Select
+                        value={tipoConta}
+                        onValueChange={(v: 'corrente' | 'poupanca') => setTipoConta(v)}
+                      >
+                        <SelectTrigger className="h-9 text-xs mt-1">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="corrente">Conta Corrente</SelectItem>
+                          <SelectItem value="poupanca">Conta Poupança</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-900 leading-relaxed">
+                    <strong>Regra Icatu:</strong> O crédito somente será realizado na conta corrente
+                    ou poupança do participante/segurado/beneficiário. Não serão aceitas contas de
+                    terceiros ou pessoa jurídica.
+                  </div>
+                </div>
+              </TabsContent>
+            </Tabs>
+
+            {/* RODAPÉ DO MODAL / AÇÕES */}
+            <div className="border-t border-slate-200 pt-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div className="text-xs text-slate-500">
+                Responsabilidade do solicitante &bull; Contato seguradora:{' '}
+                <strong className="text-slate-800">{ICATU_CORRETORA_INFO.email}</strong>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {/* 1. Documento do Solicitante */}
-                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/50 p-4">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-900 text-xs">
-                      1. Doc. com Foto do Solicitante *
-                    </span>
-                    {docSolicitanteFile ? (
-                      <span className="text-[10px] text-emerald-700 font-bold flex items-center gap-1">
-                        <CheckCircle2 className="h-3 w-3" /> Foto Capturada
-                      </span>
-                    ) : (
-                      <span className="text-[10px] text-red-600 font-bold">Obrigatório</span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-slate-600">
-                    RG, CNH ou Carteira Profissional do requerente que está assinando a solicitação.
-                  </p>
+              <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onClose}
+                  disabled={isSubmitting}
+                  className="text-xs h-9"
+                >
+                  Cancelar
+                </Button>
 
-                  <BenefitDocumentPhotoCapture
-                    label="Foto do Documento do Solicitante (RG/CNH)"
-                    file={docSolicitanteFile}
-                    onChange={setDocSolicitanteFile}
-                    required
-                    filePrefix="icatu_doc_solicitante"
-                    hasErrorHighlight={!docSolicitanteFile}
-                  />
-                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleDownloadForms}
+                  disabled={isPrinting}
+                  className="text-xs h-9 gap-1.5 border-teal-300 text-teal-900 hover:bg-teal-50"
+                >
+                  {isPrinting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
+                  <span>Baixar Formulários</span>
+                </Button>
 
-                {/* 2. Certidão de Óbito do Titular */}
-                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/50 p-4">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-900 text-xs">
-                      2. Certidão de Óbito do Titular *
-                    </span>
-                    {docObitoFile ? (
-                      <span className="text-[10px] text-emerald-700 font-bold flex items-center gap-1">
-                        <CheckCircle2 className="h-3 w-3" /> Foto Capturada
-                      </span>
-                    ) : (
-                      <span className="text-[10px] text-red-600 font-bold">Obrigatório</span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-slate-600">
-                    Certidão de Óbito oficial emitida pelo Cartório de Registro Civil do associado
-                    titular.
-                  </p>
-
-                  <BenefitDocumentPhotoCapture
-                    label="Foto da Certidão de Óbito do Titular"
-                    file={docObitoFile}
-                    onChange={setDocObitoFile}
-                    required
-                    filePrefix="icatu_certidao_obito"
-                    hasErrorHighlight={!docObitoFile}
-                  />
-                </div>
+                <Button
+                  type="submit"
+                  disabled={isSubmitting || !deadlinesCheck.isValid}
+                  className="bg-[#0F3A4D] hover:bg-[#0c2f3e] text-white text-xs h-9 gap-1.5 shadow-sm"
+                >
+                  {isSubmitting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Check className="h-3.5 w-3.5" />
+                  )}
+                  <span>Concluir e Registrar Falecimento</span>
+                </Button>
               </div>
-            </TabsContent>
-          </Tabs>
-
-          {/* RODAPÉ DO MODAL / AÇÕES */}
-          <div className="border-t border-slate-200 pt-4 flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div className="text-xs text-slate-500">
-              Protocolo SACCAMPEC &bull; Envio para:{' '}
-              <strong className="text-slate-800">{targetEmail}</strong>
             </div>
-
-            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={onClose}
-                disabled={isSubmitting}
-                className="text-xs h-9"
-              >
-                Cancelar
-              </Button>
-
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handlePrintForms}
-                disabled={isPrinting}
-                className="text-xs h-9 gap-1.5"
-              >
-                {isPrinting ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Printer className="h-3.5 w-3.5" />
-                )}
-                <span>Imprimir Prévia A4</span>
-              </Button>
-
-              <Button
-                type="submit"
-                disabled={isSubmitting || !deadlinesCheck.isValid}
-                className="bg-[#0F3A4D] hover:bg-[#0c2f3e] text-white text-xs h-9 gap-1.5 shadow-sm"
-              >
-                {isSubmitting ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Send className="h-3.5 w-3.5" />
-                )}
-                <span>Enviar Solicitação Icatu</span>
-              </Button>
-            </div>
-          </div>
-        </form>
+          </form>
+        )}
       </DialogContent>
     </Dialog>
   )

@@ -828,22 +828,22 @@ export default function MemberAreaPage() {
                     <CardTitle className="text-base font-bold text-slate-900">
                       Auxílio Funeral do Titular
                     </CardTitle>
-                    <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px]">
-                      Modelo Icatu Ativo
+                    <Badge className="bg-teal-100 text-teal-800 border-teal-300 text-[10px]">
+                      Formulários & Exclusão
                     </Badge>
                   </div>
                   <CardDescription className="text-xs text-slate-500">
-                    Cobertura Icatu Seguros (3 formulários oficiais)
+                    Formulários Icatu pré-preenchidos e comunicado de falecimento
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="pt-0">
                   <p className="text-xs text-slate-600">
-                    Aviso de Sinistro, Declaração de Herdeiros e Autorização de Pagamento
-                    pré-preenchidos, com fotos com marca d&apos;água e envio automático para a
-                    seguradora.
+                    Geração dos 3 formulários Icatu (Aviso de Sinistro, Declaração de Herdeiros e
+                    Autorização de Pagamento) prontos para baixar e registro do falecimento para
+                    exclusão do quadro.
                   </p>
                   <div className="mt-3 flex items-center text-xs font-semibold text-teal-800">
-                    <span>Preencher Formulários Icatu</span>
+                    <span>Acessar Formulários e Comunicar</span>
                     <ChevronRight className="ml-1 h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
                   </div>
                 </CardContent>

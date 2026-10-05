@@ -14,6 +14,13 @@
 onRecordCreate((e) => {
   const tipo = e.record.get('tipo')
 
+  // Funeral do Titular: não há exigência de upload de documentos no sistema.
+  // Os formulários e documentos são de responsabilidade exclusiva do solicitante junto à corretora.
+  if (tipo === 'funeral_titular') {
+    e.next()
+    return
+  }
+
   const docSolicitante = e.record.get('doc_solicitante')
   if (!docSolicitante || String(docSolicitante).trim() === '') {
     throw new BadRequestError(

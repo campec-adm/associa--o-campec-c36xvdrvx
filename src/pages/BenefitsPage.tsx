@@ -647,6 +647,7 @@ export default function BenefitsPage() {
                   <SelectItem value="pendente">Pendente</SelectItem>
                   <SelectItem value="aprovada">Aprovada</SelectItem>
                   <SelectItem value="rejeitada">Rejeitada</SelectItem>
+                  <SelectItem value="registrado_falecimento">Falecimento Registrado (Exclusão Pendente)</SelectItem>
                 </SelectContent>
               </Select>
 
@@ -780,14 +781,18 @@ export default function BenefitsPage() {
                                   ? 'bg-amber-100 text-amber-800 border-amber-300'
                                   : req.status === 'aprovada'
                                     ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                    : 'bg-red-100 text-red-800 border-red-300'
+                                    : req.status === 'registrado_falecimento'
+                                      ? 'bg-blue-100 text-blue-900 border-blue-300'
+                                      : 'bg-red-100 text-red-800 border-red-300'
                               }
                             >
                               {req.status === 'pendente'
                                 ? 'Pendente'
                                 : req.status === 'aprovada'
                                   ? 'Aprovada'
-                                  : 'Rejeitada'}
+                                  : req.status === 'registrado_falecimento'
+                                    ? 'Registrado — Exclusão pendente'
+                                    : 'Rejeitada'}
                             </Badge>
                           </td>
                           <td className="py-3 px-4 text-slate-500 text-[11px]">
@@ -1087,10 +1092,14 @@ export default function BenefitsPage() {
                             ? 'bg-amber-100 text-amber-800'
                             : selectedRequest.status === 'aprovada'
                               ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-red-100 text-red-800'
+                              : selectedRequest.status === 'registrado_falecimento'
+                                ? 'bg-blue-100 text-blue-900 border-blue-300'
+                                : 'bg-red-100 text-red-800'
                         }
                       >
-                        {selectedRequest.status.toUpperCase()}
+                        {selectedRequest.status === 'registrado_falecimento'
+                          ? 'REGISTRADO — EXCLUSÃO DO QUADRO PENDENTE'
+                          : selectedRequest.status.toUpperCase()}
                       </Badge>
                     </div>
                     <DialogDescription className="text-xs text-slate-500">
@@ -1232,24 +1241,22 @@ export default function BenefitsPage() {
                   <div className="pt-2 border-t border-teal-100 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-teal-900 text-[11px] uppercase">
-                        Formulários Oficiais Icatu Seguros
+                        Registro de Falecimento & Formulários Icatu
                       </span>
-                      <Badge
-                        className={
-                          selectedRequest.email_enviado_seguradora
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-amber-100 text-amber-800'
-                        }
-                      >
-                        {selectedRequest.email_enviado_seguradora
-                          ? 'E-mail Seguradora Enviado'
-                          : 'E-mail Pendente/Aviso'}
+                      <Badge className="bg-blue-100 text-blue-900 border-blue-300">
+                        Trâmite direto com a corretora
                       </Badge>
+                    </div>
+
+                    <div className="rounded-md bg-blue-50 border border-blue-200 p-2 text-[11px] text-blue-950">
+                      <strong>Informação à Administração:</strong> O vínculo associativo cessa com o falecimento.
+                      Este registro serve para que a retaguarda proceda à <strong>exclusão do titular do quadro de associados</strong>.
+                      Os formulários e documentos são de responsabilidade exclusiva do solicitante junto à corretora Katya (katya.checkpointseguros@gmail.com).
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-white p-2.5 rounded border border-teal-200">
                       <div>
-                        <span className="text-slate-500 block">Solicitante:</span>
+                        <span className="text-slate-500 block">Solicitante / Informante:</span>
                         <strong>
                           {selectedRequest.solicitado_por ||
                             selectedRequest.icatu_dados_json?.sinistro?.solicitanteNome ||
@@ -1265,10 +1272,9 @@ export default function BenefitsPage() {
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-500 block">E-mail Notificado:</span>
-                        <span className="font-mono truncate block">
-                          {selectedRequest.email_destinatario ||
-                            'katya.checkpointseguros@gmail.com'}
+                        <span className="text-slate-500 block">Corretora Responsável:</span>
+                        <span className="font-mono truncate block text-slate-800">
+                          katya.checkpointseguros@gmail.com
                         </span>
                       </div>
                     </div>
@@ -1340,13 +1346,107 @@ export default function BenefitsPage() {
               </div>
 
               {/* Bloco 4: Documentos Anexados com Link de Abertura */}
-              <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
-                <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                  <Archive className="h-4 w-4 text-teal-700" />
-                  4. Documentos Anexados (com Marca d&apos;Água e Prontos para Arquivo)
-                </p>
+              {selectedRequest.tipo === 'funeral_titular' ? (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
+                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                    <Archive className="h-4 w-4 text-teal-700" />
+                    4. Documentos e Formulários
+                  </p>
+                  <p className="text-[11px] text-slate-600">
+                    Nenhum documento é arquivado no sistema para o Funeral do Titular. O solicitante baixa os formulários pré-preenchidos e encaminha diretamente à corretora.
+                  </p>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                    <Archive className="h-4 w-4 text-teal-700" />
+                    4. Documentos Anexados (com Marca d&apos;Água e Prontos para Arquivo)
+                  </p>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {selectedRequest.doc_solicitante && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_solicitante,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Doc. Solicitante (RG/CPF)</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+
+                    {selectedRequest.doc_obito && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_obito,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Certidão de Óbito</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+
+                    {selectedRequest.doc_casamento_uniao && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_casamento_uniao,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Casamento / União Estável</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+
+                    {selectedRequest.doc_nascimento && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_nascimento,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Certidão de Nascimento</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+
+                    {selectedRequest.doc_boletim_ocorrencia && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_boletim_ocorrencia,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Boletim de Ocorrência</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
+=======
                   {selectedRequest.doc_solicitante && (
                     <a
                       href={getBenefitRequestFileUrl(

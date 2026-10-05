@@ -449,7 +449,7 @@ export type BenefitRequestTipo =
   | 'natalidade'
   | 'solidariedade'
   | 'funeral_titular'
-export type BenefitRequestStatus = 'pendente' | 'aprovada' | 'rejeitada'
+export type BenefitRequestStatus = 'pendente' | 'aprovada' | 'rejeitada' | 'registrado_falecimento'
 
 export interface IcatuSinistroDados {
   cobertura?: string
