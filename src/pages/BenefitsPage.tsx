@@ -1156,195 +1156,679 @@ export default function BenefitsPage() {
                 </div>
               </div>
 
-              {/* Bloco 2: Bancários e PIX */}
-              <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2">
-                <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
-                  2. DADOS BANCÁRIOS DO ASSOCIADO PARA CRÉDITO DO BENEFÍCIO (TRANSFERÊNCIA OU PIX)
-                </p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <div>
-                    <span className="text-slate-500 block">Banco:</span>
-                    <strong>{selectedRequest.banco || '—'}</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block">Agência / Conta:</span>
-                    <span>
-                      {selectedRequest.agencia || '—'} / {selectedRequest.conta || '—'}
-                      {selectedRequest.dgconta ? `-${selectedRequest.dgconta}` : ''}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block">Chave PIX:</span>
-                    <span className="font-mono font-semibold">
-                      {selectedRequest.chave_pix || '—'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block">Valor Solicitado:</span>
-                    <span>
-                      {selectedRequest.valor_solicitado
-                        ? `R$ ${selectedRequest.valor_solicitado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
-                        : 'Conforme Tabela'}
-                    </span>
-                  </div>
+                  {selectedRequest.doc_solicitante && (
+                    <a
+                      href={getBenefitRequestFileUrl(
+                        selectedRequest,
+                        selectedRequest.doc_solicitante,
+                        true,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                    >
+                      <span className="truncate">Doc. Solicitante (RG/CPF)</span>
+                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                    </a>
+                  )}
+
+                  {selectedRequest.doc_obito && (
+                    <a
+                      href={getBenefitRequestFileUrl(
+                        selectedRequest,
+                        selectedRequest.doc_obito,
+                        true,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                    >
+                      <span className="truncate">Certidão de Óbito</span>
+                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                    </a>
+                  )}
+
+                  {selectedRequest.doc_casamento_uniao && (
+                    <a
+                      href={getBenefitRequestFileUrl(
+                        selectedRequest,
+                        selectedRequest.doc_casamento_uniao,
+                        true,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                    >
+                      <span className="truncate">Casamento / União Estável</span>
+                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                    </a>
+                  )}
+
+                  {selectedRequest.doc_nascimento && (
+                    <a
+                      href={getBenefitRequestFileUrl(
+                        selectedRequest,
+                        selectedRequest.doc_nascimento,
+                        true,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                    >
+                      <span className="truncate">Certidão de Nascimento</span>
+                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                    </a>
+                  )}
+
+                  {selectedRequest.doc_boletim_ocorrencia && (
+                    <a
+                      href={getBenefitRequestFileUrl(
+                        selectedRequest,
+                        selectedRequest.doc_boletim_ocorrencia,
+                        true,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                    >
+                      <span className="truncate">Boletim de Ocorrência</span>
+                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                    </a>
+                  )}
                 </div>
               </div>
-
-              {/* Bloco 3: Dados do Fato e Prazos */}
-              <div className="rounded-lg border border-teal-200 bg-teal-50/40 p-3 space-y-2">
-                <p className="font-bold text-teal-900 uppercase tracking-wider text-[11px]">
-                  3. Fato Gerador e Auditoria de Prazos
-                </p>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  <div>
-                    <span className="text-slate-500 block">Data do Fato:</span>
-                    <strong className="text-slate-900">
-                      {selectedRequest.data_fato
-                        ? new Date(selectedRequest.data_fato + 'T00:00:00').toLocaleDateString(
-                            'pt-BR',
-                          )
-                        : '—'}
-                    </strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block">Carência 180 dias:</span>
-                    <Badge
-                      className={
-                        selectedRequest.carencia_valida
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-red-100 text-red-800'
-                      }
-                    >
-                      {selectedRequest.carencia_valida
-                        ? `Cumprida (${selectedRequest.carencia_dias_cumpridos} dias)`
-                        : 'Violada'}
-                    </Badge>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block">Prescrição:</span>
-                    <Badge
-                      className={
-                        selectedRequest.prescricao_valida
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-red-100 text-red-800'
-                      }
-                    >
-                      {selectedRequest.prescricao_valida
-                        ? `Regular (${selectedRequest.prescricao_dias_decorridos}d)`
-                        : 'Prescrito'}
-                    </Badge>
-                  </div>
+=======
+              {/* Bloco 4: Documentos Anexados com Link de Abertura */}
+              {selectedRequest.tipo === 'funeral_titular' ? (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
+                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                    <Archive className="h-4 w-4 text-teal-700" />
+                    4. Documentos e Formulários
+                  </p>
+                  <p className="text-[11px] text-slate-600">
+                    Nenhum documento é arquivado no sistema para o Funeral do Titular. O solicitante baixa os formulários pré-preenchidos e encaminha diretamente à corretora.
+                  </p>
                 </div>
+              ) : (
+                <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                    <Archive className="h-4 w-4 text-teal-700" />
+                    4. Documentos Anexados (com Marca d&apos;Água e Prontos para Arquivo)
+                  </p>
 
-                {/* Específicos Icatu / Funeral do Titular */}
-                {selectedRequest.tipo === 'funeral_titular' && (
-                  <div className="pt-2 border-t border-teal-100 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-teal-900 text-[11px] uppercase">
-                        Registro de Falecimento & Formulários Icatu
-                      </span>
-                      <Badge className="bg-blue-100 text-blue-900 border-blue-300">
-                        Trâmite direto com a corretora
-                      </Badge>
-                    </div>
-
-                    <div className="rounded-md bg-blue-50 border border-blue-200 p-2 text-[11px] text-blue-950">
-                      <strong>Informação à Administração:</strong> O vínculo associativo cessa com o falecimento.
-                      Este registro serve para que a retaguarda proceda à <strong>exclusão do titular do quadro de associados</strong>.
-                      Os formulários e documentos são de responsabilidade exclusiva do solicitante junto à corretora Katya (katya.checkpointseguros@gmail.com).
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-white p-2.5 rounded border border-teal-200">
-                      <div>
-                        <span className="text-slate-500 block">Solicitante / Informante:</span>
-                        <strong>
-                          {selectedRequest.solicitado_por ||
-                            selectedRequest.icatu_dados_json?.sinistro?.solicitanteNome ||
-                            '—'}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block">CPF Solicitante:</span>
-                        <span className="font-mono">
-                          {selectedRequest.icatu_dados_json?.sinistro?.solicitanteCpf
-                            ? formatCpf(selectedRequest.icatu_dados_json.sinistro.solicitanteCpf)
-                            : '—'}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block">Corretora Responsável:</span>
-                        <span className="font-mono truncate block text-slate-800">
-                          katya.checkpointseguros@gmail.com
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between pt-1">
-                      <span className="text-[11px] text-slate-600">
-                        Os 3 formulários oficiais (Aviso de Sinistro, Declaração de Herdeiros e
-                        Autorização de Pagamento PF) estão prontos para impressão A4.
-                      </span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => printIcatuDedicatedForms(selectedRequest)}
-                        className="text-xs h-7 gap-1 border-teal-300 text-teal-800"
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {selectedRequest.doc_solicitante && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_solicitante,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
                       >
-                        <Printer className="h-3 w-3" />
-                        <span>Imprimir 3 Formulários Icatu</span>
-                      </Button>
-                    </div>
-                  </div>
-                )}
+                        <span className="truncate">Doc. Solicitante (RG/CPF)</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
 
-                {/* Específicos Funeral Cônjuge */}
-                {selectedRequest.tipo === 'funeral_conjuge' && (
-                  <div className="pt-2 border-t border-teal-100 grid grid-cols-2 gap-2">
-                    <div>
-                      <span className="text-slate-500 block">Nome do Cônjuge:</span>
-                      <strong>{selectedRequest.nome_conjuge || '—'}</strong>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block">CPF do Cônjuge:</span>
-                      <span>
-                        {selectedRequest.cpf_conjuge ? formatCpf(selectedRequest.cpf_conjuge) : '—'}
-                      </span>
-                    </div>
-                  </div>
-                )}
+                    {selectedRequest.doc_obito && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_obito,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Certidão de Óbito</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
 
-                {selectedRequest.tipo === 'natalidade' && (
-                  <div className="pt-2 border-t border-teal-100 grid grid-cols-2 gap-2">
-                    <div>
-                      <span className="text-slate-500 block">Nome da Criança:</span>
-                      <strong>{selectedRequest.nome_filho || '—'}</strong>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block">Nome da Mãe:</span>
-                      <span>{selectedRequest.nome_mae || '—'}</span>
-                    </div>
-                  </div>
-                )}
+                    {selectedRequest.doc_casamento_uniao && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_casamento_uniao,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Casamento / União Estável</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
 
-                {selectedRequest.tipo === 'solidariedade' && (
-                  <div className="pt-2 border-t border-teal-100 space-y-1">
-                    <div>
-                      <span className="text-slate-500 block">B.O. / Tipo:</span>
-                      <span>
-                        {selectedRequest.numero_boletim || '—'} (
-                        {selectedRequest.tipo_ocorrencia || 'Geral'})
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block">Relato:</span>
-                      <p className="text-slate-800 italic bg-white p-2 rounded border border-slate-200">
-                        {selectedRequest.descricao_fato || '—'}
-                      </p>
-                    </div>
+                    {selectedRequest.doc_nascimento && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_nascimento,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Certidão de Nascimento</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+
+                    {selectedRequest.doc_boletim_ocorrencia && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_boletim_ocorrencia,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Boletim de Ocorrência</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
                   </div>
-                )}
+                </div>
+              )}
+=======
+              {/* Bloco 4: Documentos Anexados com Link de Abertura */}
+              {selectedRequest.tipo === 'funeral_titular' ? (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
+                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                    <Archive className="h-4 w-4 text-teal-700" />
+                    4. Documentos e Formulários
+                  </p>
+                  <p className="text-[11px] text-slate-600">
+                    Nenhum documento é arquivado no sistema para o Funeral do Titular. O solicitante baixa os formulários pré-preenchidos e encaminha diretamente à corretora.
+                  </p>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                    <Archive className="h-4 w-4 text-teal-700" />
+                    4. Documentos Anexados (com Marca d&apos;Água e Prontos para Arquivo)
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {selectedRequest.doc_solicitante && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_solicitante,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Doc. Solicitante (RG/CPF)</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+
+                    {selectedRequest.doc_obito && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_obito,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Certidão de Óbito</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+
+                    {selectedRequest.doc_casamento_uniao && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_casamento_uniao,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Casamento / União Estável</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+
+                    {selectedRequest.doc_nascimento && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_nascimento,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Certidão de Nascimento</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+
+                    {selectedRequest.doc_boletim_ocorrencia && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_boletim_ocorrencia,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Boletim de Ocorrência</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
+=======
+                  {selectedRequest.doc_solicitante && (
+                    <a
+                      href={getBenefitRequestFileUrl(
+                        selectedRequest,
+                        selectedRequest.doc_solicitante,
+                        true,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                    >
+                      <span className="truncate">Doc. Solicitante (RG/CPF)</span>
+                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                    </a>
+                  )}
+
+                  {selectedRequest.doc_obito && (
+                    <a
+                      href={getBenefitRequestFileUrl(
+                        selectedRequest,
+                        selectedRequest.doc_obito,
+                        true,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                    >
+                      <span className="truncate">Certidão de Óbito</span>
+                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                    </a>
+                  )}
+
+                  {selectedRequest.doc_casamento_uniao && (
+                    <a
+                      href={getBenefitRequestFileUrl(
+                        selectedRequest,
+                        selectedRequest.doc_casamento_uniao,
+                        true,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                    >
+                      <span className="truncate">Casamento / União Estável</span>
+                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                    </a>
+                  )}
+
+                  {selectedRequest.doc_nascimento && (
+                    <a
+                      href={getBenefitRequestFileUrl(
+                        selectedRequest,
+                        selectedRequest.doc_nascimento,
+                        true,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                    >
+                      <span className="truncate">Certidão de Nascimento</span>
+                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                    </a>
+                  )}
+
+                  {selectedRequest.doc_boletim_ocorrencia && (
+                    <a
+                      href={getBenefitRequestFileUrl(
+                        selectedRequest,
+                        selectedRequest.doc_boletim_ocorrencia,
+                        true,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                    >
+                      <span className="truncate">Boletim de Ocorrência</span>
+                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                    </a>
+                  )}
+                </div>
               </div>
+=======
+              {/* Bloco 4: Documentos Anexados com Link de Abertura */}
+              {selectedRequest.tipo === 'funeral_titular' ? (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
+                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                    <Archive className="h-4 w-4 text-teal-700" />
+                    4. Documentos e Formulários
+                  </p>
+                  <p className="text-[11px] text-slate-600">
+                    Nenhum documento é arquivado no sistema para o Funeral do Titular. O solicitante baixa os formulários pré-preenchidos e encaminha diretamente à corretora.
+                  </p>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                    <Archive className="h-4 w-4 text-teal-700" />
+                    4. Documentos Anexados (com Marca d&apos;Água e Prontos para Arquivo)
+                  </p>
 
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {selectedRequest.doc_solicitante && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_solicitante,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Doc. Solicitante (RG/CPF)</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+
+                    {selectedRequest.doc_obito && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_obito,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Certidão de Óbito</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+
+                    {selectedRequest.doc_casamento_uniao && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_casamento_uniao,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Casamento / União Estável</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+
+                    {selectedRequest.doc_nascimento && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_nascimento,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Certidão de Nascimento</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+
+                    {selectedRequest.doc_boletim_ocorrencia && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_boletim_ocorrencia,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Boletim de Ocorrência</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
+=======
+              {/* Bloco 4: Documentos Anexados com Link de Abertura */}
+              {selectedRequest.tipo === 'funeral_titular' ? (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
+                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                    <Archive className="h-4 w-4 text-teal-700" />
+                    4. Documentos e Formulários
+                  </p>
+                  <p className="text-[11px] text-slate-600">
+                    Nenhum documento é arquivado no sistema para o Funeral do Titular. O solicitante baixa os formulários pré-preenchidos e encaminha diretamente à corretora.
+                  </p>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+                  <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                    <Archive className="h-4 w-4 text-teal-700" />
+                    4. Documentos Anexados (com Marca d&apos;Água e Prontos para Arquivo)
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {selectedRequest.doc_solicitante && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_solicitante,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Doc. Solicitante (RG/CPF)</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+
+                    {selectedRequest.doc_obito && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_obito,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Certidão de Óbito</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+
+                    {selectedRequest.doc_casamento_uniao && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_casamento_uniao,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Casamento / União Estável</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+
+                    {selectedRequest.doc_nascimento && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_nascimento,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Certidão de Nascimento</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+
+                    {selectedRequest.doc_boletim_ocorrencia && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_boletim_ocorrencia,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Boletim de Ocorrência</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
+=======
+                  {selectedRequest.doc_solicitante && (
+                    <a
+                      href={getBenefitRequestFileUrl(
+                        selectedRequest,
+                        selectedRequest.doc_solicitante,
+                        true,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                    >
+                      <span className="truncate">Doc. Solicitante (RG/CPF)</span>
+                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                    </a>
+                  )}
+
+                  {selectedRequest.doc_obito && (
+                    <a
+                      href={getBenefitRequestFileUrl(
+                        selectedRequest,
+                        selectedRequest.doc_obito,
+                        true,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                    >
+                      <span className="truncate">Certidão de Óbito</span>
+                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                    </a>
+                  )}
+
+                  {selectedRequest.doc_casamento_uniao && (
+                    <a
+                      href={getBenefitRequestFileUrl(
+                        selectedRequest,
+                        selectedRequest.doc_casamento_uniao,
+                        true,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                    >
+                      <span className="truncate">Casamento / União Estável</span>
+                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                    </a>
+                  )}
+
+                  {selectedRequest.doc_nascimento && (
+                    <a
+                      href={getBenefitRequestFileUrl(
+                        selectedRequest,
+                        selectedRequest.doc_nascimento,
+                        true,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                    >
+                      <span className="truncate">Certidão de Nascimento</span>
+                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                    </a>
+                  )}
+
+                  {selectedRequest.doc_boletim_ocorrencia && (
+                    <a
+                      href={getBenefitRequestFileUrl(
+                        selectedRequest,
+                        selectedRequest.doc_boletim_ocorrencia,
+                        true,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                    >
+                      <span className="truncate">Boletim de Ocorrência</span>
+                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                    </a>
+                  )}
+                </div>
+              </div>
+=======
+                    {selectedRequest.doc_boletim_ocorrencia && (
+                      <a
+                        href={getBenefitRequestFileUrl(
+                          selectedRequest,
+                          selectedRequest.doc_boletim_ocorrencia,
+                          true,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
+                      >
+                        <span className="truncate">Boletim de Ocorrência</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
+=======
               {/* Bloco 4: Documentos Anexados com Link de Abertura */}
               {selectedRequest.tipo === 'funeral_titular' ? (
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
