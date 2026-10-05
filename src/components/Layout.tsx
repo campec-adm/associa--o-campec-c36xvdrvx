@@ -25,6 +25,8 @@ import {
   DatabaseBackup,
   UploadCloud,
   KeyRound,
+  Award,
+  Briefcase,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { cn } from '@/lib/utils'
@@ -156,6 +158,18 @@ export default function Layout() {
           to: '/adesoes',
           label: 'Adesões',
           icon: ClipboardCheck,
+          roles: ['admin', 'analista'],
+        },
+        {
+          to: '/diretoria',
+          label: 'Diretoria Executiva',
+          icon: Award,
+          roles: ['admin', 'analista'],
+        },
+        {
+          to: '/funcionarios',
+          label: 'Quadro de Funcionários',
+          icon: Briefcase,
           roles: ['admin', 'analista'],
         },
       ],
@@ -613,7 +627,7 @@ export default function Layout() {
         {/* Footer */}
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.84</span>
+            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.85</span>
             <div className="flex items-center gap-4">
               <span className="text-[#2E9E6B] font-medium">● Base conectada</span>
               <a href="#" className="hover:text-slate-700 hover:underline">
