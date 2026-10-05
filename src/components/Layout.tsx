@@ -4,21 +4,19 @@ import {
   LayoutDashboard,
   Users,
   UserCheck,
-  Award,
-  Briefcase,
   Users2,
   ClipboardCheck,
   FileText,
   CreditCard,
   Gift,
   CalendarDays,
+  Settings,
   UserCog,
   LogOut,
   Menu,
   X,
   Search,
   Bell,
-  Building2,
   ShieldCheck,
   ChevronRight,
   ChevronDown,
@@ -137,18 +135,30 @@ export default function Layout() {
       ],
     },
     {
-      type: 'single',
-      to: '/mensalidades',
-      label: 'Mensalidades',
-      icon: CreditCard,
-      roles: ['admin', 'analista'],
-    },
-    {
-      type: 'single',
-      to: '/beneficios',
-      label: 'Benefícios',
-      icon: Gift,
-      roles: ['admin', 'analista'],
+      type: 'group',
+      id: 'administracao',
+      label: 'Administração',
+      icon: Settings,
+      items: [
+        {
+          to: '/beneficios',
+          label: 'Benefícios',
+          icon: Gift,
+          roles: ['admin', 'analista'],
+        },
+        {
+          to: '/mensalidades',
+          label: 'Mensalidades',
+          icon: CreditCard,
+          roles: ['admin', 'analista'],
+        },
+        {
+          to: '/adesoes',
+          label: 'Adesões',
+          icon: ClipboardCheck,
+          roles: ['admin', 'analista'],
+        },
+      ],
     },
     {
       type: 'single',
@@ -163,33 +173,6 @@ export default function Layout() {
       label: 'Gestão da Agenda',
       icon: CalendarDays,
       roles: ['admin', 'analista', 'atendente'],
-    },
-    {
-      type: 'single',
-      to: '/adesoes',
-      label: 'Adesões',
-      icon: ClipboardCheck,
-      roles: ['admin', 'analista'],
-    },
-    {
-      type: 'group',
-      id: 'administracao',
-      label: 'Administração',
-      icon: Building2,
-      items: [
-        {
-          to: '/diretoria',
-          label: 'Diretoria',
-          icon: Award,
-          roles: ['admin', 'analista', 'atendente'],
-        },
-        {
-          to: '/funcionarios',
-          label: 'Funcionários',
-          icon: Briefcase,
-          roles: ['admin', 'analista', 'atendente'],
-        },
-      ],
     },
     {
       type: 'group',
@@ -630,7 +613,7 @@ export default function Layout() {
         {/* Footer */}
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.83</span>
+            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.84</span>
             <div className="flex items-center gap-4">
               <span className="text-[#2E9E6B] font-medium">● Base conectada</span>
               <a href="#" className="hover:text-slate-700 hover:underline">
