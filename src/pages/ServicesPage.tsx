@@ -395,7 +395,7 @@ export default function ServicesPage() {
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-[#0F3A4D] flex items-center gap-2">
             <CalendarDays className="h-7 w-7 text-[#2E9E6B]" />
-            Agenda de Serviços
+            Gestão da Agenda
           </h2>
           <p className="text-sm text-slate-500">
             Controle de agendamentos e consultas por profissional, envio de comprovante com convite

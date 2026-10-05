@@ -153,14 +153,14 @@ export default function Layout() {
     {
       type: 'single',
       to: '/agenda',
-      label: 'Agenda de Serviços',
+      label: 'Agendar Serviços',
       icon: CalendarDays,
       roles: ['admin', 'analista', 'atendente', 'profissional'],
     },
     {
       type: 'single',
       to: '/servicos',
-      label: 'Agenda de Serviços',
+      label: 'Gestão da Agenda',
       icon: CalendarDays,
       roles: ['admin', 'analista', 'atendente'],
     },
@@ -270,8 +270,8 @@ export default function Layout() {
     if (path.startsWith('/documentos')) return 'Arquivo de Documentos Digitalizados'
     if (path.startsWith('/mensalidades')) return 'Controle de Mensalidades'
     if (path.startsWith('/beneficios')) return 'Benefícios da Associação'
-    if (path.startsWith('/agenda')) return 'Agenda Semanal de Atendimentos'
-    if (path.startsWith('/servicos')) return 'Agenda de Serviços'
+    if (path.startsWith('/agenda')) return 'Agendar Serviços'
+    if (path.startsWith('/servicos')) return 'Gestão da Agenda'
     if (path.startsWith('/usuarios')) return 'Administração de Usuários'
     if (path.startsWith('/motivos-exclusao')) return 'Motivos de Exclusão'
     if (path.startsWith('/perfis')) return 'Perfis de Usuário'
@@ -630,7 +630,7 @@ export default function Layout() {
         {/* Footer */}
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.66</span>
+            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.83</span>
             <div className="flex items-center gap-4">
               <span className="text-[#2E9E6B] font-medium">● Base conectada</span>
               <a href="#" className="hover:text-slate-700 hover:underline">

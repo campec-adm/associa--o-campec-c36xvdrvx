@@ -891,7 +891,7 @@ export default function AgendaPage() {
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-[#0F3A4D] flex items-center gap-2">
             <CalendarDays className="h-7 w-7 text-[#2E9E6B]" />
-            Agenda de Serviços
+            Agendar Serviços
           </h2>
           <p className="text-sm text-slate-500">
             Fluxo simplificado: <strong>Associado → Profissional → Agenda</strong> (escolha o dia e
