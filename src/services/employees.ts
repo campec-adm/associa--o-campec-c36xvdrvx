@@ -42,9 +42,23 @@ export async function getEmployees({
   situacao = 'todos',
   sort = 'nome',
 }: GetEmployeesParams = {}): Promise<GetEmployeesResult> {
-  // 1. Busca todos os associados com vinculo = 'funcionario'
-  // Filtrar apenas em atividade (sem data_exclusao nem motivo_exclusao)
-  const memberFilter = `vinculo = 'funcionario' && (data_exclusao = '' || data_exclusao = null) && (motivo_exclusao = '' || motivo_exclusao = null)`
+  // 1. Busca todos os registros de `employees` para complementar e identificar CPFs já cadastrados
+  let employeesRecords: Employee[] = []
+  try {
+    employeesRecords = await pb.collection('employees').getFullList<Employee>({
+      sort: '-created',
+    })
+  } catch (err) {
+    console.warn('Aviso: falha ao buscar registros complementares de employees:', err)
+  }
+
+  // 2. Busca todos os associados que são funcionários:
+  // - Podem ter vinculo = 'funcionario'
+  // - OU categoria = 10 (FUNC CAMPEC)
+  // - OU constarem na coleção `employees`
+  // Filtrando apenas membros em atividade (sem exclusão)
+  const activeExclusionFilter = `(data_exclusao = '' || data_exclusao = null) && (motivo_exclusao = '' || motivo_exclusao = null)`
+  const memberFilter = `(vinculo = 'funcionario' || categoria = 10 || categoria = '10') && ${activeExclusionFilter}`
 
   let members: Member[] = []
   try {
@@ -54,36 +68,46 @@ export async function getEmployees({
     })
   } catch (err) {
     console.warn(
-      'Erro ao buscar associados com vínculo funcionario pelo filtro completo, tentando fallback:',
+      'Erro ao buscar associados funcionários pelo filtro completo, tentando fallback por categoria e vínculo:',
       err,
     )
     try {
-      members = await pb.collection('members').getFullList<Member>({
-        filter: `vinculo = 'funcionario'`,
+      const fallbackList = await pb.collection('members').getFullList<Member>({
+        filter: `vinculo = 'funcionario' || categoria = 10 || categoria = '10'`,
         sort: 'nome',
       })
-      // Filtra em memória para garantir apenas ativos
-      members = members.filter((m) => !m.data_exclusao && !m.motivo_exclusao)
+      members = fallbackList.filter((m) => !m.data_exclusao && !m.motivo_exclusao)
     } catch (err2) {
-      console.error('Falha crítica ao buscar members com vinculo funcionario:', err2)
-      return {
-        page: 1,
-        perPage,
-        totalItems: 0,
-        totalPages: 1,
-        items: [],
-      }
+      console.warn('Fallback parcial falhou, buscando members sem filtro de categoria:', err2)
     }
   }
 
-  // 2. Busca todos os registros de `employees` para complementar
-  let employeesRecords: Employee[] = []
-  try {
-    employeesRecords = await pb.collection('employees').getFullList<Employee>({
-      sort: '-created',
-    })
-  } catch (err) {
-    console.warn('Aviso: falha ao buscar registros complementares de employees:', err)
+  // Também verificar se há CPFs na coleção employees que não vieram pela busca de categoria 10 ou vinculo
+  const loadedCpfs = new Set(members.map((m) => normalizeCpf(m.cpf)).filter(Boolean))
+  const missingCpfs = employeesRecords
+    .map((e) => normalizeCpf(e.member_cpf))
+    .filter((cpf): cpf is string => Boolean(cpf) && !loadedCpfs.has(cpf))
+
+  if (missingCpfs.length > 0) {
+    try {
+      // Buscar associados correspondentes aos CPFs faltantes
+      const orFilter = missingCpfs.map((c) => `cpf ~ '${c}' || cpf = '${c}'`).join(' || ')
+      const extraMembers = await pb.collection('members').getFullList<Member>({
+        filter: `(${orFilter}) && ${activeExclusionFilter}`,
+      })
+      for (const em of extraMembers) {
+        const norm = normalizeCpf(em.cpf)
+        if (norm && !loadedCpfs.has(norm) && !em.data_exclusao && !em.motivo_exclusao) {
+          members.push(em)
+          loadedCpfs.add(norm)
+        }
+      }
+    } catch (errExtra) {
+      console.warn(
+        'Aviso: falha ao buscar associados complementares de employees por CPF:',
+        errExtra,
+      )
+    }
   }
 
   // Mapeia os registros de employees pelo CPF normalizado (pode haver mais de um; preferir ativo ou mais recente)
@@ -152,17 +176,45 @@ export async function getEmployees({
 
   const sTrim = search.trim().toLowerCase()
   const sDigits = sTrim.replace(/\D/g, '')
+  const sNorm = normalizeName(sTrim)
 
   if (sTrim) {
     filtered = filtered.filter((item) => {
-      const matchNome = item.nome?.toLowerCase().includes(sTrim)
-      const matchCargo = item.cargo?.toLowerCase().includes(sTrim)
-      const matchMatricula = item.matricula?.toLowerCase().includes(sTrim)
-      const matchCpf = item.cpf.includes(sDigits.length > 0 ? sDigits : sTrim)
-      const matchControle = item.controle ? String(item.controle).includes(sTrim) : false
-      const matchCidade = item.cidade?.toLowerCase().includes(sTrim)
+      const itemNomeNorm = normalizeName(item.nome || '').toLowerCase()
+      const itemNomeRaw = (item.nome || '').toLowerCase()
+      const matchNome =
+        itemNomeNorm.includes(sNorm) ||
+        itemNomeRaw.includes(sTrim) ||
+        sTrim.split(/\s+/).every((part) => itemNomeNorm.includes(normalizeName(part)))
 
-      return matchNome || matchCargo || matchMatricula || matchCpf || matchControle || matchCidade
+      const itemCargoNorm = normalizeName(item.cargo || '').toLowerCase()
+      const matchCargo =
+        itemCargoNorm.includes(sNorm) || (item.cargo || '').toLowerCase().includes(sTrim)
+
+      const matchMatricula = item.matricula ? item.matricula.toLowerCase().includes(sTrim) : false
+
+      const itemCpfRaw = item.cpf || ''
+      const itemCpfDigits = itemCpfRaw.replace(/\D/g, '')
+      const matchCpf =
+        (sDigits.length > 0 && itemCpfDigits.includes(sDigits)) ||
+        itemCpfRaw.includes(sTrim) ||
+        formatCpf(itemCpfDigits).includes(sTrim)
+
+      const matchControle = item.controle ? String(item.controle).includes(sTrim) : false
+      const matchCidade = item.cidade
+        ? normalizeName(item.cidade).toLowerCase().includes(sNorm)
+        : false
+      const matchEmail = item.email ? item.email.toLowerCase().includes(sTrim) : false
+
+      return (
+        matchNome ||
+        matchCargo ||
+        matchMatricula ||
+        matchCpf ||
+        matchControle ||
+        matchCidade ||
+        matchEmail
+      )
     })
   }
 

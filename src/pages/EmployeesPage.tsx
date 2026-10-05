@@ -20,6 +20,7 @@ import {
   FileBadge,
   Printer,
   Loader2,
+  X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -64,10 +65,21 @@ export default function EmployeesPage() {
 
   // Filtros
   const [search, setSearch] = useState(searchParams.get('q') || '')
+  const [debouncedSearch, setDebouncedSearch] = useState(searchParams.get('q') || '')
   const [situacaoFilter, setSituacaoFilter] = useState<
     'todos' | SituacaoEmployee | 'sem_complemento'
   >('todos')
   const [sortField, setSortField] = useState('nome')
+
+  // Debounce para a busca instantânea (300ms)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search)
+      setPage(1)
+    }, 300)
+
+    return () => clearTimeout(timer)
+  }, [search])
 
   // Modais
   const [modalOpen, setModalOpen] = useState(false)
@@ -91,7 +103,7 @@ export default function EmployeesPage() {
       const res = await getEmployees({
         page,
         perPage,
-        search,
+        search: debouncedSearch,
         situacao: situacaoFilter,
         sort: sortField,
       })
@@ -109,7 +121,7 @@ export default function EmployeesPage() {
     } finally {
       setLoading(false)
     }
-  }, [page, perPage, search, situacaoFilter, sortField, toast])
+  }, [page, perPage, debouncedSearch, situacaoFilter, sortField, toast])
 
   useEffect(() => {
     fetchEmployeesList()
@@ -154,8 +166,14 @@ export default function EmployeesPage() {
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    setDebouncedSearch(search)
     setPage(1)
-    fetchEmployeesList()
+  }
+
+  const handleClearSearch = () => {
+    setSearch('')
+    setDebouncedSearch('')
+    setPage(1)
   }
 
   const toggleSort = (field: string) => {
@@ -181,7 +199,7 @@ export default function EmployeesPage() {
       const res = await getEmployees({
         page: 1,
         perPage: 9999,
-        search,
+        search: debouncedSearch,
         situacao: situacaoFilter,
         sort: sortField,
       })
@@ -268,13 +286,23 @@ export default function EmployeesPage() {
           {/* Busca por nome, CPF ou matrícula */}
           <div className="sm:col-span-6">
             <form onSubmit={handleSearchSubmit} className="relative">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 pointer-events-none" />
               <Input
                 placeholder="Buscar por nome, CPF, matrícula ou cargo..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="pl-9 h-10 text-xs sm:text-sm bg-slate-50/70"
+                className="pl-9 pr-8 h-10 text-xs sm:text-sm bg-slate-50/70"
               />
+              {search && (
+                <button
+                  type="button"
+                  onClick={handleClearSearch}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 rounded-full hover:bg-slate-200/60 transition-colors"
+                  title="Limpar pesquisa"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
             </form>
           </div>
 
@@ -779,7 +807,7 @@ export default function EmployeesPage() {
         employee={printEmployeeTarget}
         employeesList={allPrintEmployees}
         filterInfo={{
-          search,
+          search: debouncedSearch,
           situacaoLabel:
             situacaoFilter === 'todos'
               ? 'Todas as Situações'
