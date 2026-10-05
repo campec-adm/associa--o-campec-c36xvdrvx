@@ -49,7 +49,8 @@ import {
   getSituacaoBadgeClass,
 } from '@/lib/constants/dependents'
 import { checkMemberAdimplencia } from '@/services/services'
-import { Member, Dependent } from '@/types/association'
+import { Member, Dependent, BenefitRequestTipo } from '@/types/association'
+import { BenefitRequestModal } from '@/components/BenefitRequestModal'
 
 interface ComingSoonAuxilio {
   title: string
@@ -62,35 +63,11 @@ interface ComingSoonAuxilio {
 const AUXILIOS_CONFIG: Record<string, ComingSoonAuxilio> = {
   funeral_titular: {
     title: 'Solicitação de Auxílio Funeral do Titular',
-    subtitle: 'Benefício Assistencial Funeral para Associado Titular',
+    subtitle: 'Benefício Assistencial Funeral para Associado Titular (Icatu Seguros)',
     description:
-      'Este serviço permitirá a abertura da solicitação de auxílio funeral em favor dos dependentes/beneficiários legais do titular, anexando certidão de óbito e notas fiscais de despesas do funeral.',
+      'O formulário oficial do Auxílio Funeral do Titular é fornecido pela seguradora Icatu Seguros. O sistema pré-preencherá os dados do associado assim que os campos finais da apólice forem integrados. Permanece em breve.',
     icon: Cross,
-    badgeText: 'Auxílio Funeral',
-  },
-  funeral_conjuge: {
-    title: 'Solicitação de Auxílio Funeral do Cônjuge',
-    subtitle: 'Benefício Assistencial Funeral para Cônjuge/Companheiro(a)',
-    description:
-      'Este serviço permitirá a abertura da solicitação de auxílio funeral referente ao cônjuge ou companheiro(a) previamente cadastrado como dependente/beneficiário.',
-    icon: Cross,
-    badgeText: 'Auxílio Funeral Cônjuge',
-  },
-  natalidade: {
-    title: 'Solicitação de Auxílio Natalidade',
-    subtitle: 'Benefício de Natalidade ao Titular',
-    description:
-      'Este serviço permitirá o envio de certidão de nascimento do recém-nascido e solicitação do benefício de natalidade previsto no regulamento da CAMPEC.',
-    icon: Baby,
-    badgeText: 'Auxílio Natalidade',
-  },
-  solidariedade: {
-    title: 'Solicitação de Auxílio Solidariedade',
-    subtitle: 'Benefício Assistencial Solidário',
-    description:
-      'Este serviço permitirá ao associado solicitar o amparo assistencial solidário para situações extraordinárias previstas no estatuto da associação.',
-    icon: HeartHandshake,
-    badgeText: 'Auxílio Solidariedade',
+    badgeText: 'Auxílio Funeral Titular',
   },
 }
 
@@ -111,8 +88,12 @@ export default function MemberAreaPage() {
   } | null>(null)
   const [loadingDetails, setLoadingDetails] = useState(false)
 
-  // Modal para os 4 auxílios que ainda não possuem formulário definido
+  // Modal para o auxílio funeral do titular (permanece 'Em breve' - Icatu)
   const [selectedAuxilioKey, setSelectedAuxilioKey] = useState<string | null>(null)
+
+  // Modal para os 3 auxílios funcionais com Requerimento Oficial
+  const [benefitModalOpen, setBenefitModalOpen] = useState(false)
+  const [activeBenefitTipo, setActiveBenefitTipo] = useState<BenefitRequestTipo>('funeral_conjuge')
 
   const lastCheckedCpfRef = useRef<string>('')
   const searchRequestIdRef = useRef<number>(0)
@@ -888,24 +869,27 @@ export default function MemberAreaPage() {
                 </CardContent>
               </Card>
 
-              {/* CARD 4: Solicitação de Auxílio Funeral do Cônjuge */}
+              {/* CARD 4: Solicitação de Auxílio Funeral do Cônjuge (FORMULÁRIO ATIVO) */}
               <Card
-                onClick={() => setSelectedAuxilioKey('funeral_conjuge')}
-                className="group relative cursor-pointer border-slate-200 bg-white shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:border-teal-600 hover:shadow-md"
+                onClick={() => {
+                  setActiveBenefitTipo('funeral_conjuge')
+                  setBenefitModalOpen(true)
+                }}
+                className="group relative cursor-pointer border-teal-100 bg-white shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:border-teal-600 hover:shadow-md"
               >
+                <div className="absolute right-4 top-4 rounded-full bg-teal-50 p-2 text-teal-800 transition-colors group-hover:bg-teal-800 group-hover:text-white">
+                  <ArrowRight className="h-4 w-4" />
+                </div>
                 <CardHeader className="pb-2">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-slate-800 text-white shadow-sm">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-teal-800 text-white shadow-sm">
                     <Cross className="h-6 w-6" />
                   </div>
                   <div className="flex items-center justify-between pt-2">
                     <CardTitle className="text-base font-bold text-slate-900">
                       Auxílio Funeral do Cônjuge
                     </CardTitle>
-                    <Badge
-                      variant="outline"
-                      className="border-amber-300 bg-amber-50 text-[10px] text-amber-800"
-                    >
-                      Em breve
+                    <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px]">
+                      Requerimento Aberto
                     </Badge>
                   </div>
                   <CardDescription className="text-xs text-slate-500">
@@ -914,20 +898,27 @@ export default function MemberAreaPage() {
                 </CardHeader>
                 <CardContent className="pt-0">
                   <p className="text-xs text-slate-600">
-                    Abertura da solicitação para o cônjuge cadastrado nos dependentes do associado.
+                    Abertura da solicitação para o cônjuge cadastrado, validação de carência (180d)
+                    e anexo de certidão de óbito e casamento.
                   </p>
-                  <div className="mt-3 flex items-center text-xs font-semibold text-slate-700 group-hover:text-teal-800">
-                    <span>Ver detalhes do serviço</span>
+                  <div className="mt-3 flex items-center text-xs font-semibold text-teal-800">
+                    <span>Preencher Requerimento</span>
                     <ChevronRight className="ml-1 h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
                   </div>
                 </CardContent>
               </Card>
 
-              {/* CARD 5: Solicitação de Auxílio Natalidade */}
+              {/* CARD 5: Solicitação de Auxílio Natalidade (FORMULÁRIO ATIVO) */}
               <Card
-                onClick={() => setSelectedAuxilioKey('natalidade')}
-                className="group relative cursor-pointer border-slate-200 bg-white shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:border-teal-600 hover:shadow-md"
+                onClick={() => {
+                  setActiveBenefitTipo('natalidade')
+                  setBenefitModalOpen(true)
+                }}
+                className="group relative cursor-pointer border-pink-100 bg-white shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:border-pink-600 hover:shadow-md"
               >
+                <div className="absolute right-4 top-4 rounded-full bg-pink-50 p-2 text-pink-700 transition-colors group-hover:bg-pink-700 group-hover:text-white">
+                  <ArrowRight className="h-4 w-4" />
+                </div>
                 <CardHeader className="pb-2">
                   <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-pink-700 text-white shadow-sm">
                     <Baby className="h-6 w-6" />
@@ -936,34 +927,37 @@ export default function MemberAreaPage() {
                     <CardTitle className="text-base font-bold text-slate-900">
                       Auxílio Natalidade
                     </CardTitle>
-                    <Badge
-                      variant="outline"
-                      className="border-amber-300 bg-amber-50 text-[10px] text-amber-800"
-                    >
-                      Em breve
+                    <Badge className="bg-pink-100 text-pink-800 border-pink-300 text-[10px]">
+                      Requerimento Aberto
                     </Badge>
                   </div>
                   <CardDescription className="text-xs text-slate-500">
-                    Benefício comemoração de nascimento de filho(a)
+                    Benefício de nascimento de filho(a)
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="pt-0">
                   <p className="text-xs text-slate-600">
-                    Solicitação do benefício de natalidade mediante apresentação de certidão de
-                    nascimento.
+                    Solicitação do benefício mediante apresentação da certidão de nascimento, dados
+                    bancários/PIX e validação de prazos.
                   </p>
-                  <div className="mt-3 flex items-center text-xs font-semibold text-slate-700 group-hover:text-teal-800">
-                    <span>Ver detalhes do serviço</span>
+                  <div className="mt-3 flex items-center text-xs font-semibold text-pink-800">
+                    <span>Preencher Requerimento</span>
                     <ChevronRight className="ml-1 h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
                   </div>
                 </CardContent>
               </Card>
 
-              {/* CARD 6: Solicitação de Auxílio Solidariedade */}
+              {/* CARD 6: Solicitação de Auxílio Solidariedade (FORMULÁRIO ATIVO) */}
               <Card
-                onClick={() => setSelectedAuxilioKey('solidariedade')}
-                className="group relative cursor-pointer border-slate-200 bg-white shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:border-teal-600 hover:shadow-md"
+                onClick={() => {
+                  setActiveBenefitTipo('solidariedade')
+                  setBenefitModalOpen(true)
+                }}
+                className="group relative cursor-pointer border-emerald-100 bg-white shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:border-emerald-600 hover:shadow-md"
               >
+                <div className="absolute right-4 top-4 rounded-full bg-emerald-50 p-2 text-emerald-800 transition-colors group-hover:bg-emerald-800 group-hover:text-white">
+                  <ArrowRight className="h-4 w-4" />
+                </div>
                 <CardHeader className="pb-2">
                   <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-800 text-white shadow-sm">
                     <HeartHandshake className="h-6 w-6" />
@@ -972,23 +966,21 @@ export default function MemberAreaPage() {
                     <CardTitle className="text-base font-bold text-slate-900">
                       Auxílio Solidariedade
                     </CardTitle>
-                    <Badge
-                      variant="outline"
-                      className="border-amber-300 bg-amber-50 text-[10px] text-amber-800"
-                    >
-                      Em breve
+                    <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px]">
+                      Requerimento Aberto
                     </Badge>
                   </div>
                   <CardDescription className="text-xs text-slate-500">
-                    Amparo assistencial extraordinário
+                    Amparo assistencial extraordinário (30 dias)
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="pt-0">
                   <p className="text-xs text-slate-600">
-                    Amparo solidário para casos excepcionais previstos no estatuto da CAMPEC.
+                    Amparo solidário para casos excepcionais com anexo de B.O./Laudo, prazo de
+                    prescrição de 30 dias e carência de 180 dias.
                   </p>
-                  <div className="mt-3 flex items-center text-xs font-semibold text-slate-700 group-hover:text-teal-800">
-                    <span>Ver detalhes do serviço</span>
+                  <div className="mt-3 flex items-center text-xs font-semibold text-emerald-800">
+                    <span>Preencher Requerimento</span>
                     <ChevronRight className="ml-1 h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
                   </div>
                 </CardContent>
@@ -998,7 +990,7 @@ export default function MemberAreaPage() {
         </>
       )}
 
-      {/* DIÁLOGO MODAL: ESTADO "SOLICITAÇÃO DISPONÍVEL EM BREVE - FORMULÁRIO EM DEFINIÇÃO" */}
+      {/* DIÁLOGO MODAL: ESTADO "SOLICITAÇÃO DISPONÍVEL EM BREVE" (EXCLUSIVO AUXÍLIO FUNERAL DO TITULAR - ICATU) */}
       <Dialog
         open={!!selectedAuxilioKey}
         onOpenChange={(open) => {
@@ -1007,7 +999,7 @@ export default function MemberAreaPage() {
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-teal-100 text-teal-800">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-800">
               <AuxilioIcon className="h-6 w-6" />
             </div>
             <DialogTitle className="text-center text-lg font-bold text-slate-900">
@@ -1022,12 +1014,13 @@ export default function MemberAreaPage() {
             <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-900">
               <div className="flex items-center gap-2 font-bold text-amber-800">
                 <Clock className="h-4 w-4" />
-                <span>Solicitação disponível em breve &bull; Formulário em definição</span>
+                <span>Formulário Icatu Seguros &bull; Aguardando Modelo Oficial</span>
               </div>
               <p className="mt-1.5 leading-relaxed text-amber-950/80">
-                Os requisitos estatutários, campos obrigatórios e fluxos de aprovação deste auxílio
-                estão em definição pela diretoria da CAMPEC. Assim que publicados, o formulário de
-                solicitação estará disponível neste card.
+                O Auxílio Funeral do Titular é operado através da seguradora parceira{' '}
+                <strong>Icatu Seguros</strong>. O formulário padrão da Icatu está em fase de
+                homologação final. Os dados do associado <strong>{member?.nome}</strong> serão
+                pré-preenchidos automaticamente assim que o modelo for liberado.
               </p>
             </div>
 
@@ -1044,13 +1037,23 @@ export default function MemberAreaPage() {
             <Button
               type="button"
               onClick={() => setSelectedAuxilioKey(null)}
-              className="bg-teal-800 text-white hover:bg-teal-900"
+              className="bg-slate-800 text-white hover:bg-slate-900"
             >
               Compreendido
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* MODAL DE REQUERIMENTO DE BENEFÍCIOS (FUNERAL CÔNJUGE, NATALIDADE, SOLIDARIEDADE) */}
+      {member && (
+        <BenefitRequestModal
+          isOpen={benefitModalOpen}
+          onClose={() => setBenefitModalOpen(false)}
+          member={member}
+          initialTipo={activeBenefitTipo}
+        />
+      )}
     </div>
   )
 }

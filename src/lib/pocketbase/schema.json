@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-04T23:56:36.459Z",
+  "generatedAt": "2026-10-05T13:21:57.254Z",
   "collections": [
     {
       "name": "users",
@@ -1981,6 +1981,313 @@
       "indexes": [
         "CREATE INDEX idx_prof_sched_service ON professional_schedules (service)",
         "CREATE INDEX idx_prof_sched_dia ON professional_schedules (service, dia_semana)"
+      ]
+    },
+    {
+      "name": "benefit_requests",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "tipo",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["funeral_conjuge", "natalidade", "solidariedade"]
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["pendente", "aprovada", "rejeitada"]
+        },
+        {
+          "name": "member",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "members"
+        },
+        {
+          "name": "member_cpf",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "member_nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "member_adesao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "member_rg",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "member_dtanasc",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "member_telefone",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "member_email",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "member_endereco",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "member_categoria",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "banco",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "agencia",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "conta",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "dgconta",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "chave_pix",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tipo_chave_pix",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_fato",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "valor_solicitado",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "descricao_fato",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nome_conjuge",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cpf_conjuge",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_falecimento",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nome_filho",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nome_mae",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_nascimento_filho",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tipo_ocorrencia",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "numero_boletim",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "carencia_dias_cumpridos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "carencia_valida",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "prescricao_dias_decorridos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "prescricao_valida",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "doc_solicitante",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "doc_obito",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "doc_casamento_uniao",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "doc_nascimento",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "doc_boletim_ocorrencia",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "doc_outros",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "arquivado_documentos",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "arquivado_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "solicitado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "decidido_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_decisao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "motivo_decisao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_benefit_req_cpf ON benefit_requests (member_cpf)",
+        "CREATE INDEX idx_benefit_req_tipo ON benefit_requests (tipo)",
+        "CREATE INDEX idx_benefit_req_status ON benefit_requests (status)",
+        "CREATE INDEX idx_benefit_req_data_fato ON benefit_requests (data_fato)",
+        "CREATE INDEX idx_benefit_req_created ON benefit_requests (created)"
       ]
     }
   ]

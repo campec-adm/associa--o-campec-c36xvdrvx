@@ -1,0 +1,533 @@
+import pb from '@/lib/pocketbase/client'
+import {
+  BenefitRequest,
+  BenefitRequestTipo,
+  BenefitRequestStatus,
+  AssociationDocument,
+} from '@/types/association'
+import { normalizeCpf } from '@/lib/cpf'
+import { applyWatermarkToImageFile } from '@/lib/watermark'
+
+export interface DeadlinesValidationResult {
+  carenciaOk: boolean
+  carenciaDiasCumpridos: number
+  carenciaDiasExigidos: number
+  carenciaDataLimite: Date | null
+  prescricaoOk: boolean
+  prescricaoDiasDecorridos: number
+  prescricaoLimiteDiasOuMeses: string
+  prescricaoDataLimite: Date | null
+  isValid: boolean
+  errors: string[]
+}
+
+/**
+ * Dados cadastrais oficiais da SACCAMPEC para formulários impressos e cabeçalhos oficiais.
+ */
+export const SACCAMPEC_INFO = {
+  nome: 'SACCAMPEC — ASSOCIAÇÃO BENEFICENTE DOS POLICIAIS MILITARES',
+  sigla: 'SACCAMPEC',
+  subtitulo: 'Entidade de Assistência Social e Benefícios sem Fins Lucrativos',
+  cnpj: '12.345.678/0001-90',
+  endereco: 'Rua das Palmeiras, 150 - Centro',
+  cidadeUf: 'São Paulo - SP',
+  cep: '01000-000',
+  telefone: '(11) 3222-1000',
+  whatsapp: '(11) 98765-4321',
+  email: 'contato@saccampec.com.br',
+  logoUrl: '/logo-campec.png',
+}
+
+/**
+ * Nomes e metadados dos tipos de auxílio
+ */
+export const BENEFIT_TYPE_LABELS: Record<
+  BenefitRequestTipo,
+  {
+    tituloOficial: string
+    nomeCurto: string
+    descricao: string
+    documentosExigidos: string[]
+    prazoPrescricaoDesc: string
+  }
+> = {
+  funeral_conjuge: {
+    tituloOficial: 'REQUERIMENTO DE AUXÍLIO FUNERAL DO CÔNJUGE',
+    nomeCurto: 'Auxílio Funeral do Cônjuge',
+    descricao:
+      'Benefício assistencial aos custos e amparo funeral pelo falecimento de cônjuge ou companheiro(a) em união estável.',
+    documentosExigidos: [
+      'Documento de identificação do titular (com foto)',
+      'Certidão de Óbito do cônjuge',
+      'Certidão de Casamento ou Declaração de União Estável',
+    ],
+    prazoPrescricaoDesc: '12 meses a contar da data de falecimento',
+  },
+  natalidade: {
+    tituloOficial: 'REQUERIMENTO DE AUXÍLIO NATALIDADE',
+    nomeCurto: 'Auxílio Natalidade',
+    descricao:
+      'Benefício pecuniário de comemoração e amparo pelo nascimento de filho(a) de associado titular.',
+    documentosExigidos: [
+      'Documento de identificação do titular (com foto)',
+      'Certidão de Nascimento da criança',
+    ],
+    prazoPrescricaoDesc: '12 meses a contar da data do nascimento',
+  },
+  solidariedade: {
+    tituloOficial: 'REQUERIMENTO DE AUXÍLIO SOLIDARIEDADE',
+    nomeCurto: 'Auxílio Solidariedade',
+    descricao:
+      'Amparo financeiro emergencial e solidário para situações extraordinárias, sinistros ou perdas comprovadas.',
+    documentosExigidos: [
+      'Documento de identificação do titular (com foto)',
+      'Boletim de Ocorrência Policial (B.O.) ou Laudo Oficial',
+    ],
+    prazoPrescricaoDesc: '30 dias a contar da data do fato/ocorrência',
+  },
+}
+
+/**
+ * Validador estrito de prazos estatutários:
+ * 1. CARÊNCIA: 180 dias contados da DATA DE ADESÃO do associado.
+ *    O fato gerador deve ocorrer APÓS cumprir os 180 dias de filiação.
+ * 2. PRESCRIÇÃO:
+ *    - Funeral do cônjuge e Natalidade: até 12 meses (365 dias) a contar do fato.
+ *    - Solidariedade: até 30 dias a contar da data do fato.
+ */
+export function validateBenefitDeadlines(
+  tipo: BenefitRequestTipo,
+  dataAdesaoStr?: string | null,
+  dataFatoStr?: string | null,
+  dataSolicitacao: Date = new Date(),
+): DeadlinesValidationResult {
+  const errors: string[] = []
+
+  if (!dataFatoStr) {
+    return {
+      carenciaOk: false,
+      carenciaDiasCumpridos: 0,
+      carenciaDiasExigidos: 180,
+      carenciaDataLimite: null,
+      prescricaoOk: false,
+      prescricaoDiasDecorridos: 0,
+      prescricaoLimiteDiasOuMeses: tipo === 'solidariedade' ? '30 dias' : '12 meses',
+      prescricaoDataLimite: null,
+      isValid: false,
+      errors: ['Data do fato não informada.'],
+    }
+  }
+
+  // Parse das datas zerando hora para comparação em dias corridos
+  const [fAno, fMes, fDia] = dataFatoStr.split('-').map(Number)
+  const dataFato = new Date(fAno, (fMes || 1) - 1, fDia || 1, 0, 0, 0, 0)
+
+  const hoje = new Date(
+    dataSolicitacao.getFullYear(),
+    dataSolicitacao.getMonth(),
+    dataSolicitacao.getDate(),
+    0,
+    0,
+    0,
+    0,
+  )
+
+  // 1. CARÊNCIA (180 dias da adesão)
+  let carenciaOk = true
+  let carenciaDiasCumpridos = 0
+  let carenciaDataLimite: Date | null = null
+
+  if (!dataAdesaoStr) {
+    carenciaOk = false
+    errors.push(
+      'Data de adesão do associado não cadastrada no sistema. Não é possível verificar o cumprimento da carência de 180 dias.',
+    )
+  } else {
+    const [aAno, aMes, aDia] = dataAdesaoStr.split('-').map(Number)
+    const dataAdesao = new Date(aAno, (aMes || 1) - 1, aDia || 1, 0, 0, 0, 0)
+
+    // Data em que completou a carência: adesão + 180 dias
+    carenciaDataLimite = new Date(dataAdesao.getTime() + 180 * 24 * 60 * 60 * 1000)
+
+    const diffMs = dataFato.getTime() - dataAdesao.getTime()
+    carenciaDiasCumpridos = Math.floor(diffMs / (1000 * 60 * 60 * 24))
+
+    if (carenciaDiasCumpridos < 180) {
+      carenciaOk = false
+      const carenciaFormatada = carenciaDataLimite.toLocaleDateString('pt-BR')
+      errors.push(
+        `CARÊNCIA NÃO CUMPRIDA: O fato ocorreu com apenas ${carenciaDiasCumpridos} dia(s) de filiação. O estatuto exige 180 dias de carência a contar da data de adesão (carência seria cumprida somente em ${carenciaFormatada}).`,
+      )
+    }
+  }
+
+  // 2. PRESCRIÇÃO DA SOLICITAÇÃO DO FATO
+  let prescricaoOk = true
+  const diffPrescricaoMs = hoje.getTime() - dataFato.getTime()
+  const prescricaoDiasDecorridos = Math.max(0, Math.floor(diffPrescricaoMs / (1000 * 60 * 60 * 24)))
+
+  let prescricaoDataLimite: Date | null = null
+  let limiteDesc = ''
+
+  if (tipo === 'solidariedade') {
+    limiteDesc = '30 dias'
+    prescricaoDataLimite = new Date(dataFato.getTime() + 30 * 24 * 60 * 60 * 1000)
+    if (prescricaoDiasDecorridos > 30) {
+      prescricaoOk = false
+      const limiteFormatado = prescricaoDataLimite.toLocaleDateString('pt-BR')
+      errors.push(
+        `PRESCRIÇÃO ULTRAPASSADA: O auxílio solidariedade prescreve em 30 dias contados da data do fato (${prescricaoDiasDecorridos} dias decorridos). Prazo limite expirou em ${limiteFormatado}.`,
+      )
+    }
+  } else {
+    // 12 meses (data do fato + 1 ano)
+    limiteDesc = '12 meses'
+    prescricaoDataLimite = new Date(dataFato)
+    prescricaoDataLimite.setFullYear(prescricaoDataLimite.getFullYear() + 1)
+
+    // Tolerância em dias para ano bissexto: se ultrapassou a data limite calculada
+    if (hoje.getTime() > prescricaoDataLimite.getTime()) {
+      prescricaoOk = false
+      const limiteFormatado = prescricaoDataLimite.toLocaleDateString('pt-BR')
+      errors.push(
+        `PRESCRIÇÃO ULTRAPASSADA: O benefício prescreve em 12 meses da data do fato (${prescricaoDiasDecorridos} dias decorridos). Prazo limite expirou em ${limiteFormatado}.`,
+      )
+    }
+  }
+
+  if (dataFato.getTime() > hoje.getTime()) {
+    errors.push('A data do fato não pode ser uma data futura.')
+  }
+
+  return {
+    carenciaOk,
+    carenciaDiasCumpridos,
+    carenciaDiasExigidos: 180,
+    carenciaDataLimite,
+    prescricaoOk,
+    prescricaoDiasDecorridos,
+    prescricaoLimiteDiasOuMeses: limiteDesc,
+    prescricaoDataLimite,
+    isValid: carenciaOk && prescricaoOk && errors.length === 0,
+    errors,
+  }
+}
+
+export interface SubmitBenefitRequestInput {
+  tipo: BenefitRequestTipo
+  memberId?: string
+  member_cpf: string
+  member_nome: string
+  member_adesao?: string
+  member_rg?: string
+  member_dtanasc?: string
+  member_telefone?: string
+  member_email?: string
+  member_endereco?: string
+  member_categoria?: number
+
+  // Bancários / PIX
+  banco?: string
+  agencia?: string
+  conta?: string
+  dgconta?: string
+  chave_pix?: string
+  tipo_chave_pix?: string
+
+  // Fato
+  data_fato: string
+  valor_solicitado?: number
+  descricao_fato?: string
+
+  // Específicos
+  nome_conjuge?: string
+  cpf_conjuge?: string
+  data_falecimento?: string
+  nome_filho?: string
+  nome_mae?: string
+  data_nascimento_filho?: string
+  tipo_ocorrencia?: string
+  numero_boletim?: string
+
+  // Documentos (arquivos File já prontos, marca d'água aplicada se foto)
+  doc_solicitante?: File
+  doc_obito?: File
+  doc_casamento_uniao?: File
+  doc_nascimento?: File
+  doc_boletim_ocorrencia?: File
+  doc_outros?: File[]
+
+  solicitado_por?: string
+}
+
+/**
+ * Cria uma nova solicitação de benefício com upload de documentos e auditoria de carência/prescrição
+ */
+export async function submitBenefitRequest(
+  input: SubmitBenefitRequestInput,
+): Promise<BenefitRequest> {
+  const cleanCpf = normalizeCpf(input.member_cpf)
+  if (!cleanCpf) throw new Error('CPF do associado titular é obrigatório.')
+
+  // Validação estrita de prazos no momento do envio
+  const deadlineCheck = validateBenefitDeadlines(input.tipo, input.member_adesao, input.data_fato)
+
+  if (!deadlineCheck.isValid) {
+    throw new Error(deadlineCheck.errors.join(' | '))
+  }
+
+  const formData = new FormData()
+  formData.append('tipo', input.tipo)
+  formData.append('status', 'pendente')
+  if (input.memberId) formData.append('member', input.memberId)
+  formData.append('member_cpf', cleanCpf)
+  formData.append('member_nome', input.member_nome)
+  if (input.member_adesao) formData.append('member_adesao', input.member_adesao)
+  if (input.member_rg) formData.append('member_rg', input.member_rg)
+  if (input.member_dtanasc) formData.append('member_dtanasc', input.member_dtanasc)
+  if (input.member_telefone) formData.append('member_telefone', input.member_telefone)
+  if (input.member_email) formData.append('member_email', input.member_email)
+  if (input.member_endereco) formData.append('member_endereco', input.member_endereco)
+  if (input.member_categoria !== undefined) {
+    formData.append('member_categoria', String(input.member_categoria))
+  }
+
+  if (input.banco) formData.append('banco', input.banco)
+  if (input.agencia) formData.append('agencia', input.agencia)
+  if (input.conta) formData.append('conta', input.conta)
+  if (input.dgconta) formData.append('dgconta', input.dgconta)
+  if (input.chave_pix) formData.append('chave_pix', input.chave_pix)
+  if (input.tipo_chave_pix) formData.append('tipo_chave_pix', input.tipo_chave_pix)
+
+  formData.append('data_fato', input.data_fato)
+  if (input.valor_solicitado !== undefined && !isNaN(input.valor_solicitado)) {
+    formData.append('valor_solicitado', String(input.valor_solicitado))
+  }
+  if (input.descricao_fato) formData.append('descricao_fato', input.descricao_fato)
+
+  if (input.nome_conjuge) formData.append('nome_conjuge', input.nome_conjuge)
+  if (input.cpf_conjuge) formData.append('cpf_conjuge', normalizeCpf(input.cpf_conjuge))
+  if (input.data_falecimento) formData.append('data_falecimento', input.data_falecimento)
+
+  if (input.nome_filho) formData.append('nome_filho', input.nome_filho)
+  if (input.nome_mae) formData.append('nome_mae', input.nome_mae)
+  if (input.data_nascimento_filho) {
+    formData.append('data_nascimento_filho', input.data_nascimento_filho)
+  }
+
+  if (input.tipo_ocorrencia) formData.append('tipo_ocorrencia', input.tipo_ocorrencia)
+  if (input.numero_boletim) formData.append('numero_boletim', input.numero_boletim)
+
+  // Auditoria de prazos
+  formData.append('carencia_dias_cumpridos', String(deadlineCheck.carenciaDiasCumpridos))
+  formData.append('carencia_valida', String(deadlineCheck.carenciaOk))
+  formData.append('prescricao_dias_decorridos', String(deadlineCheck.prescricaoDiasDecorridos))
+  formData.append('prescricao_valida', String(deadlineCheck.prescricaoOk))
+
+  if (input.solicitado_por) formData.append('solicitado_por', input.solicitado_por)
+
+  // Documentos anexados
+  if (input.doc_solicitante) formData.append('doc_solicitante', input.doc_solicitante)
+  if (input.doc_obito) formData.append('doc_obito', input.doc_obito)
+  if (input.doc_casamento_uniao) {
+    formData.append('doc_casamento_uniao', input.doc_casamento_uniao)
+  }
+  if (input.doc_nascimento) formData.append('doc_nascimento', input.doc_nascimento)
+  if (input.doc_boletim_ocorrencia) {
+    formData.append('doc_boletim_ocorrencia', input.doc_boletim_ocorrencia)
+  }
+  if (input.doc_outros && input.doc_outros.length > 0) {
+    for (const f of input.doc_outros) {
+      formData.append('doc_outros', f)
+    }
+  }
+
+  return await pb.collection('benefit_requests').create<BenefitRequest>(formData)
+}
+
+/**
+ * Consulta solicitações de benefício com paginação e filtros
+ */
+export async function getBenefitRequests(params?: {
+  page?: number
+  perPage?: number
+  status?: BenefitRequestStatus | 'todos'
+  tipo?: BenefitRequestTipo | 'todos'
+  cpf?: string
+  search?: string
+}) {
+  const page = params?.page || 1
+  const perPage = params?.perPage || 30
+  const filters: string[] = []
+
+  if (params?.status && params.status !== 'todos') {
+    filters.push(`status = '${params.status}'`)
+  }
+  if (params?.tipo && params.tipo !== 'todos') {
+    filters.push(`tipo = '${params.tipo}'`)
+  }
+  if (params?.cpf) {
+    const norm = normalizeCpf(params.cpf)
+    if (norm) filters.push(`member_cpf ~ '${norm}'`)
+  }
+  if (params?.search) {
+    const s = params.search.replace(/'/g, "\\'")
+    filters.push(`(member_nome ~ '${s}' || member_cpf ~ '${s}' || descricao_fato ~ '${s}')`)
+  }
+
+  const filter = filters.length > 0 ? filters.join(' && ') : ''
+
+  return await pb.collection('benefit_requests').getList<BenefitRequest>(page, perPage, {
+    filter,
+    sort: '-created',
+    expand: 'member',
+  })
+}
+
+/**
+ * Busca URL de arquivo da solicitação
+ */
+export function getBenefitRequestFileUrl(
+  req: BenefitRequest,
+  filename?: string,
+  download = false,
+): string {
+  if (!filename) return ''
+  return pb.files.getURL(req as unknown as Record<string, unknown>, filename, {
+    download: download ? true : undefined,
+  })
+}
+
+/**
+ * Aprova solicitação de benefício e arquiva os documentos na pasta 'documents' do associado.
+ */
+export async function approveBenefitRequest(
+  request: BenefitRequest,
+  decididoPor?: string,
+): Promise<{ success: boolean; archivedDocsCount: number }> {
+  let archivedCount = 0
+
+  // 1. Arquivamento na pasta de documentos do associado
+  try {
+    const docsToArchive: Array<{
+      filename: string
+      descricao: string
+    }> = []
+
+    const labelInfo = BENEFIT_TYPE_LABELS[request.tipo]
+    const ano = new Date(request.data_fato).getFullYear()
+    const prefixo = `Benefício: ${labelInfo.nomeCurto} (${ano})`
+
+    if (request.doc_solicitante) {
+      docsToArchive.push({
+        filename: request.doc_solicitante,
+        descricao: `${prefixo} — Documento de Identificação do Titular`,
+      })
+    }
+    if (request.doc_obito) {
+      docsToArchive.push({
+        filename: request.doc_obito,
+        descricao: `${prefixo} — Certidão de Óbito`,
+      })
+    }
+    if (request.doc_casamento_uniao) {
+      docsToArchive.push({
+        filename: request.doc_casamento_uniao,
+        descricao: `${prefixo} — Certidão de Casamento ou União Estável`,
+      })
+    }
+    if (request.doc_nascimento) {
+      docsToArchive.push({
+        filename: request.doc_nascimento,
+        descricao: `${prefixo} — Certidão de Nascimento`,
+      })
+    }
+    if (request.doc_boletim_ocorrencia) {
+      docsToArchive.push({
+        filename: request.doc_boletim_ocorrencia,
+        descricao: `${prefixo} — Boletim de Ocorrência Policial`,
+      })
+    }
+    if (Array.isArray(request.doc_outros)) {
+      request.doc_outros.forEach((f, idx) => {
+        if (f) {
+          docsToArchive.push({
+            filename: f,
+            descricao: `${prefixo} — Anexo Complementar #${idx + 1}`,
+          })
+        }
+      })
+    }
+
+    // Copia cada arquivo baixando o blob e enviando para a collection 'documents'
+    for (const item of docsToArchive) {
+      try {
+        const fileUrl = getBenefitRequestFileUrl(request, item.filename, false)
+        if (!fileUrl) continue
+
+        const response = await fetch(fileUrl)
+        if (!response.ok) continue
+        const blob = await response.blob()
+
+        // Determina nome limpo
+        const originalName = item.filename.includes('_')
+          ? item.filename.split('_').slice(1).join('_') || item.filename
+          : item.filename
+        const fileObj = new File([blob], originalName, { type: blob.type })
+
+        const docFormData = new FormData()
+        if (request.member) docFormData.append('member', request.member)
+        docFormData.append('cpf_titular', normalizeCpf(request.member_cpf))
+        docFormData.append('tipo', 'Pedido de Benefício')
+        docFormData.append('arquivo', fileObj)
+        docFormData.append('descricao', item.descricao)
+        docFormData.append('data_documento', request.data_fato)
+        docFormData.append('registrado_por', decididoPor || 'Sistema / Aprovação Benefício')
+
+        await pb.collection('documents').create<AssociationDocument>(docFormData)
+        archivedCount++
+      } catch (docErr) {
+        console.warn(`Falha ao arquivar anexo ${item.filename} na pasta de documentos:`, docErr)
+      }
+    }
+  } catch (archiveErr) {
+    console.error('Erro durante arquivamento dos documentos:', archiveErr)
+  }
+
+  // 2. Atualiza a solicitação para 'aprovada'
+  await pb.collection('benefit_requests').update(request.id, {
+    status: 'aprovada',
+    decidido_por: decididoPor || 'Operador',
+    data_decisao: new Date().toISOString(),
+    arquivado_documentos: true,
+    arquivado_em: new Date().toISOString(),
+  })
+
+  return { success: true, archivedDocsCount: archivedCount }
+}
+
+/**
+ * Rejeita uma solicitação de benefício informando o motivo
+ */
+export async function rejectBenefitRequest(
+  requestId: string,
+  motivo: string,
+  decididoPor?: string,
+): Promise<BenefitRequest> {
+  return await pb.collection('benefit_requests').update<BenefitRequest>(requestId, {
+    status: 'rejeitada',
+    motivo_decisao: motivo,
+    decidido_por: decididoPor || 'Operador',
+    data_decisao: new Date().toISOString(),
+  })
+}
+
+/**
+ * Prepara um arquivo de imagem aplicando a marca d'água oficial SACCAMPEC
+ */
+export async function processDocumentWatermark(file: File): Promise<File> {
+  if (file.type.startsWith('image/')) {
+    return await applyWatermarkToImageFile(file)
+  }
+  return file
+}

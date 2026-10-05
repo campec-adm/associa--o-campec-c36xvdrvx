@@ -443,3 +443,80 @@ export interface AdhesionRequest {
   created: string
   updated: string
 }
+
+export type BenefitRequestTipo = 'funeral_conjuge' | 'natalidade' | 'solidariedade'
+export type BenefitRequestStatus = 'pendente' | 'aprovada' | 'rejeitada'
+
+export interface BenefitRequest {
+  id: string
+  tipo: BenefitRequestTipo
+  status: BenefitRequestStatus
+  member?: string
+  member_cpf: string
+  member_nome: string
+  member_adesao?: string
+  member_rg?: string
+  member_dtanasc?: string
+  member_telefone?: string
+  member_email?: string
+  member_endereco?: string
+  member_categoria?: number
+
+  // Bancários / PIX
+  banco?: string
+  agencia?: string
+  conta?: string
+  dgconta?: string
+  chave_pix?: string
+  tipo_chave_pix?: string
+
+  // Dados do fato
+  data_fato: string
+  valor_solicitado?: number
+  descricao_fato?: string
+
+  // Funeral cônjuge
+  nome_conjuge?: string
+  cpf_conjuge?: string
+  data_falecimento?: string
+
+  // Natalidade
+  nome_filho?: string
+  nome_mae?: string
+  data_nascimento_filho?: string
+
+  // Solidariedade
+  tipo_ocorrencia?: string
+  numero_boletim?: string
+
+  // Auditoria de prazos
+  carencia_dias_cumpridos?: number
+  carencia_valida?: boolean
+  prescricao_dias_decorridos?: number
+  prescricao_valida?: boolean
+
+  // Arquivos
+  doc_solicitante?: string
+  doc_obito?: string
+  doc_casamento_uniao?: string
+  doc_nascimento?: string
+  doc_boletim_ocorrencia?: string
+  doc_outros?: string[]
+
+  // Arquivamento
+  arquivado_documentos?: boolean
+  arquivado_em?: string
+
+  // Auditoria
+  solicitado_por?: string
+  decidido_por?: string
+  data_decisao?: string
+  motivo_decisao?: string
+
+  created: string
+  updated: string
+
+  expand?: {
+    member?: Member
+  }
+}
