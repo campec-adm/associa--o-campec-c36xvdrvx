@@ -51,6 +51,7 @@ import {
   DeadlinesValidationResult,
 } from '@/services/benefitRequests'
 import { printIcatuDedicatedForms } from '@/lib/icatuPrintHelper'
+import { downloadIcatuFormsPdf } from '@/lib/icatuPdfService'
 import { useToast } from '@/hooks/use-toast'
 
 export interface IcatuFuneralTitularModalProps {
@@ -93,6 +94,7 @@ export function IcatuFuneralTitularModal({
   const { toast } = useToast()
   const [activeTab, setActiveTab] = useState<'sinistro' | 'herdeiros' | 'pagamento'>('sinistro')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false)
   const [isPrinting, setIsPrinting] = useState(false)
 
   // Estado que controla se o registro de falecimento foi concluído (tela final de orientação)
@@ -322,40 +324,64 @@ export function IcatuFuneralTitularModal({
     },
   })
 
-  // Dispara geração / download / impressão dos 3 formulários Icatu pré-preenchidos (SEM marca d'água)
-  const handleDownloadForms = async () => {
+  // Prepara o objeto BenefitRequest temporário ou concluído para renderização dos formulários
+  const getBenefitRequestForForms = (): BenefitRequest => ({
+    id: completedRequest ? completedRequest.id : 'PREVIA-' + (member.cpf || 'TITULAR'),
+    tipo: 'funeral_titular',
+    status: completedRequest ? completedRequest.status : 'registrado_falecimento',
+    member: member.id,
+    member_cpf: member.cpf,
+    member_nome: member.nome,
+    member_adesao: member.adesao,
+    member_dtanasc: member.dtanasc,
+    member_telefone: member.telefone,
+    member_email: member.email,
+    member_endereco: member.endereco,
+    data_fato: dataFalecimento,
+    data_falecimento: dataFalecimento,
+    banco: bancoNumeroNome,
+    agencia: agenciaDigito,
+    conta: contaNumeroDv,
+    descricao_fato: descricaoOcorrencia,
+    icatu_dados_json: buildIcatuPayload(),
+    created: completedRequest ? completedRequest.created : new Date().toISOString(),
+    updated: completedRequest ? completedRequest.updated : new Date().toISOString(),
+  })
+
+  // Dispara o DOWNLOAD REAL DIRETO do PDF com as 3 páginas pré-preenchidas (sem marca d'água)
+  const handleDownloadDirectPdf = async () => {
+    setIsDownloadingPdf(true)
+    try {
+      const req = getBenefitRequestForForms()
+      const { fileName } = await downloadIcatuFormsPdf(req)
+      toast({
+        title: 'Download Iniciado com Sucesso!',
+        description: `O arquivo ${fileName} foi salvo no seu dispositivo. Você já pode abri-lo ou transferi-lo para preencher e assinar.`,
+      })
+    } catch (downloadErr) {
+      console.error(downloadErr)
+      toast({
+        title: 'Erro no Download do PDF',
+        description:
+          'Não foi possível gerar o arquivo PDF. Tente novamente ou use a opção Imprimir.',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsDownloadingPdf(false)
+    }
+  }
+
+  // Dispara a janela de impressão física nativa (para quem desejar imprimir direto na impressora)
+  const handlePrintPhysicalForms = async () => {
     setIsPrinting(true)
     try {
-      const dummyReq: BenefitRequest = {
-        id: completedRequest ? completedRequest.id : 'PREVIA-' + (member.cpf || 'TITULAR'),
-        tipo: 'funeral_titular',
-        status: completedRequest ? completedRequest.status : 'registrado_falecimento',
-        member: member.id,
-        member_cpf: member.cpf,
-        member_nome: member.nome,
-        member_adesao: member.adesao,
-        member_dtanasc: member.dtanasc,
-        member_telefone: member.telefone,
-        member_email: member.email,
-        member_endereco: member.endereco,
-        data_fato: dataFalecimento,
-        data_falecimento: dataFalecimento,
-        banco: bancoNumeroNome,
-        agencia: agenciaDigito,
-        conta: contaNumeroDv,
-        descricao_fato: descricaoOcorrencia,
-        icatu_dados_json: buildIcatuPayload(),
-        created: completedRequest ? completedRequest.created : new Date().toISOString(),
-        updated: completedRequest ? completedRequest.updated : new Date().toISOString(),
-      }
-      // O printIcatuDedicatedForms gera o HTML fiel A4 dos 3 formulários Icatu sem marca d'água,
-      // abrindo a caixa de diálogo de impressão nativa (permitindo Salvar como PDF ou Imprimir).
-      await printIcatuDedicatedForms(dummyReq)
+      const req = getBenefitRequestForForms()
+      await printIcatuDedicatedForms(req)
     } catch (printErr) {
       console.error(printErr)
       toast({
-        title: 'Erro ao gerar formulários',
-        description: 'Não foi possível renderizar a impressão/download dos formulários Icatu.',
+        title: 'Erro ao abrir impressão',
+        description: 'Não foi possível renderizar a impressão dos formulários Icatu.',
         variant: 'destructive',
       })
     } finally {
@@ -503,16 +529,33 @@ export function IcatuFuneralTitularModal({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={handleDownloadForms}
-                disabled={isPrinting}
+                onClick={handlePrintPhysicalForms}
+                disabled={isPrinting || isDownloadingPdf}
                 className="bg-white/10 hover:bg-white/20 text-white border-white/20 text-xs h-9 gap-1.5 shadow-sm"
+                title="Abrir caixa de impressão"
               >
                 {isPrinting ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
+                  <Printer className="h-3.5 w-3.5 text-teal-200" />
+                )}
+                <span className="hidden sm:inline">Imprimir</span>
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleDownloadDirectPdf}
+                disabled={isDownloadingPdf || isPrinting}
+                className="bg-teal-500/30 hover:bg-teal-500/40 text-white border-teal-300/40 text-xs h-9 gap-1.5 shadow-sm font-semibold"
+              >
+                {isDownloadingPdf ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
                   <Download className="h-3.5 w-3.5 text-teal-300" />
                 )}
-                <span>Baixar Formulários (PDF/Impressão)</span>
+                <span>Baixar Formulários (PDF)</span>
               </Button>
             </div>
           </div>
@@ -554,24 +597,42 @@ export function IcatuFuneralTitularModal({
                   Baixar os 3 Formulários Icatu Pré-Preenchidos
                 </h4>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Gere o arquivo pronto para impressão A4 sem marcas d&apos;água (Aviso de Sinistro,
-                  Declaração de Herdeiros e Autorização de Pagamento PF).
+                  Download direto no seu celular ou computador do PDF A4 único com 3 páginas (Aviso
+                  de Sinistro, Declaração de Herdeiros e Autorização de Pagamento PF) sem marca
+                  d&apos;água.
                 </p>
               </div>
 
-              <Button
-                type="button"
-                onClick={handleDownloadForms}
-                disabled={isPrinting}
-                className="bg-[#0F3A4D] hover:bg-[#0c2f3e] text-white text-xs h-10 px-4 gap-2 shrink-0 shadow"
-              >
-                {isPrinting ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Download className="h-4 w-4" />
-                )}
-                <span>Baixar Formulários (PDF / Impressão)</span>
-              </Button>
+              <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handlePrintPhysicalForms}
+                  disabled={isPrinting || isDownloadingPdf}
+                  className="text-xs h-10 px-3 gap-1.5 border-slate-300 text-slate-700 hover:bg-slate-100 flex-1 sm:flex-initial"
+                >
+                  {isPrinting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Printer className="h-4 w-4 text-slate-600" />
+                  )}
+                  <span>Imprimir</span>
+                </Button>
+
+                <Button
+                  type="button"
+                  onClick={handleDownloadDirectPdf}
+                  disabled={isDownloadingPdf || isPrinting}
+                  className="bg-[#0F3A4D] hover:bg-[#0c2f3e] text-white text-xs h-10 px-4 gap-2 shadow flex-1 sm:flex-initial font-semibold"
+                >
+                  {isDownloadingPdf ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Download className="h-4 w-4" />
+                  )}
+                  <span>Baixar Formulários (PDF)</span>
+                </Button>
+              </div>
             </div>
 
             {/* Quadro de Contato Direto com a Corretora */}
@@ -1567,16 +1628,32 @@ export function IcatuFuneralTitularModal({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={handleDownloadForms}
-                  disabled={isPrinting}
-                  className="text-xs h-9 gap-1.5 border-teal-300 text-teal-900 hover:bg-teal-50"
+                  onClick={handlePrintPhysicalForms}
+                  disabled={isPrinting || isDownloadingPdf}
+                  className="text-xs h-9 gap-1.5 border-slate-300 text-slate-700 hover:bg-slate-50"
+                  title="Abrir caixa de diálogo de impressão"
                 >
                   {isPrinting ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
-                    <Download className="h-3.5 w-3.5" />
+                    <Printer className="h-3.5 w-3.5 text-slate-600" />
                   )}
-                  <span>Baixar Formulários</span>
+                  <span className="hidden sm:inline">Imprimir</span>
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleDownloadDirectPdf}
+                  disabled={isDownloadingPdf || isPrinting}
+                  className="text-xs h-9 gap-1.5 border-teal-500 text-teal-950 bg-teal-50 hover:bg-teal-100 font-semibold shadow-xs"
+                >
+                  {isDownloadingPdf ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5 text-teal-700" />
+                  )}
+                  <span>Baixar Formulários (PDF)</span>
                 </Button>
 
                 <Button
