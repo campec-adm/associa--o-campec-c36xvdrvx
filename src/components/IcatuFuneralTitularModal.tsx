@@ -1026,182 +1026,44 @@ export function IcatuFuneralTitularModal({
               </div>
             </div>
 
-            {/* SEÇÃO DE REGISTRO DO FALECIMENTO PARA EXCLUSÃO DO QUADRO */}
-            <form
-              onSubmit={handleRegisterFalecimento}
-              className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-5"
-            >
-              <div className="border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <UserX className="h-4 w-4 text-amber-600" />
-                  <h4 className="font-bold text-sm text-slate-900">
-                    Registro de Falecimento para Exclusão do Quadro Associativo
-                  </h4>
-                </div>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  A partir do óbito não há mais vínculo com a associação. O sistema registra
-                  exclusivamente o fato para que a retaguarda realize a exclusão cadastral, sem
-                  arquivamento de formulários nem envio de e-mails.
-                </p>
-              </div>
-
-              {/* AUDITORIA DE PRAZOS EM TEMPO REAL */}
-              <div
-                className={`rounded-xl border p-4 transition-colors ${
-                  deadlinesCheck.isValid
-                    ? 'bg-emerald-50/60 border-emerald-200 text-emerald-950'
-                    : 'bg-red-50/70 border-red-200 text-red-950'
-                }`}
+            {/* LINHA FINAL DE AÇÕES: VOLTAR, SAIR SEM REGISTRAR, REGISTRAR O FALECIMENTO PARA EXCLUSÃO */}
+            <div className="border-t border-slate-200 pt-2 flex flex-col sm:flex-row items-center justify-between gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setStep('capa')}
+                disabled={isSubmitting}
+                className="text-xs h-9 text-slate-700 border-slate-300 hover:bg-slate-100 w-full sm:w-auto"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    {deadlinesCheck.isValid ? (
-                      <CheckCircle2 className="h-5 w-5 text-emerald-600 mt-0.5 shrink-0" />
-                    ) : (
-                      <AlertTriangle className="h-5 w-5 text-red-600 mt-0.5 shrink-0" />
-                    )}
-                    <div>
-                      <h4 className="font-bold text-xs sm:text-sm">
-                        {deadlinesCheck.isValid
-                          ? 'Prazos Estatutários Regulares — Registro Habilitado'
-                          : 'Alerta de Violação de Prazos Estatutários — Registro Bloqueado'}
-                      </h4>
-                      <p className="text-[11px] mt-0.5 opacity-90">
-                        Carência exigida: 180 dias da adesão ({member.adesao || 'Não cadastrada'})
-                        &bull; Prescrição máxima: 12 meses da data do falecimento.
-                      </p>
-                    </div>
-                  </div>
+                Voltar
+              </Button>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Badge
-                      className={
-                        deadlinesCheck.carenciaOk
-                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                          : 'bg-red-100 text-red-800 border-red-300'
-                      }
-                    >
-                      Carência 180d: {deadlinesCheck.carenciaOk ? 'OK' : 'Violada'} (
-                      {deadlinesCheck.carenciaDiasCumpridos}d)
-                    </Badge>
-                    <Badge
-                      className={
-                        deadlinesCheck.prescricaoOk
-                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                          : 'bg-red-100 text-red-800 border-red-300'
-                      }
-                    >
-                      Prescrição 12m: {deadlinesCheck.prescricaoOk ? 'OK' : 'Violada'} (
-                      {deadlinesCheck.prescricaoDiasDecorridos}d)
-                    </Badge>
-                  </div>
-                </div>
-
-                {!deadlinesCheck.isValid && (
-                  <div className="mt-2.5 rounded-lg bg-red-100/80 p-2.5 text-[11px] font-semibold text-red-900 border border-red-200">
-                    {deadlinesCheck.errors.map((err, i) => (
-                      <p key={i}>&bull; {err}</p>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* CAMPOS DO REGISTRO */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <Label className="text-xs font-semibold text-slate-700">
-                    Data do Falecimento / Óbito *
-                  </Label>
-                  <Input
-                    type="date"
-                    required
-                    value={dataFalecimento}
-                    onChange={(e) => setDataFalecimento(e.target.value)}
-                    className="mt-1 h-9 text-xs bg-white"
-                  />
-                  <p className="text-[10px] text-slate-500 mt-1">
-                    Data oficial da Certidão de Óbito
-                  </p>
-                </div>
-
-                <div>
-                  <Label className="text-xs font-semibold text-slate-700">
-                    Nome do Informante / Solicitante *
-                  </Label>
-                  <Input
-                    required
-                    value={informanteNome}
-                    onChange={(e) => setInformanteNome(e.target.value)}
-                    placeholder="Nome completo de quem informa"
-                    className="mt-1 h-9 text-xs bg-white"
-                  />
-                  <p className="text-[10px] text-slate-500 mt-1">Herdeiro ou solicitante</p>
-                </div>
-
-                <div>
-                  <Label className="text-xs font-semibold text-slate-700">
-                    Grau de Parentesco / Relação
-                  </Label>
-                  <Input
-                    value={informanteParentesco}
-                    onChange={(e) => setInformanteParentesco(e.target.value)}
-                    placeholder="Ex: Filho(a), Cônjuge, Procurador"
-                    className="mt-1 h-9 text-xs bg-white"
-                  />
-                  <p className="text-[10px] text-slate-500 mt-1">Relação com o falecido</p>
-                </div>
-              </div>
-
-              <div>
-                <Label className="text-xs font-semibold text-slate-700">
-                  Observações Administrativas (Opcional)
-                </Label>
-                <Input
-                  value={informanteObservacoes}
-                  onChange={(e) => setInformanteObservacoes(e.target.value)}
-                  placeholder="Informações relevantes para o processo de exclusão da retaguarda"
-                  className="mt-1 h-9 text-xs bg-white"
-                />
-              </div>
-
-              {/* BARRA DE AÇÃO INFERIOR */}
-              <div className="border-t border-slate-200 pt-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
                 <Button
                   type="button"
-                  variant="ghost"
-                  onClick={() => setStep('capa')}
+                  variant="outline"
+                  onClick={onClose}
                   disabled={isSubmitting}
-                  className="text-xs h-9 text-slate-600 hover:text-slate-900"
+                  className="text-xs h-9 text-slate-700 border-slate-300 hover:bg-slate-100 flex-1 sm:flex-none"
                 >
-                  &larr; Voltar à Capa Oficial
+                  Sair sem registrar
                 </Button>
 
-                <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={onClose}
-                    disabled={isSubmitting}
-                    className="text-xs h-9"
-                  >
-                    Fechar sem Registrar
-                  </Button>
-
-                  <Button
-                    type="submit"
-                    disabled={isSubmitting || !deadlinesCheck.isValid}
-                    className="bg-[#0F3A4D] hover:bg-[#0c2f3e] text-white text-xs h-9 px-4 gap-2 shadow font-semibold"
-                  >
-                    {isSubmitting ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Check className="h-4 w-4" />
-                    )}
-                    <span>Registrar Falecimento para Exclusão</span>
-                  </Button>
-                </div>
+                <Button
+                  type="button"
+                  onClick={(e) => handleRegisterFalecimento(e)}
+                  disabled={isSubmitting || !deadlinesCheck.isValid}
+                  className="bg-[#0F3A4D] hover:bg-[#0c2f3e] text-white text-xs h-9 px-4 gap-2 shadow font-semibold flex-1 sm:flex-none"
+                >
+                  {isSubmitting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <UserX className="h-4 w-4" />
+                  )}
+                  <span>Registrar o falecimento para exclusão</span>
+                </Button>
               </div>
-            </form>
+            </div>
           </div>
         )}
 
