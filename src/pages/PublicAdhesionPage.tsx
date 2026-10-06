@@ -43,6 +43,7 @@ import { formatCpf, normalizeCpf, isValidCpf } from '@/lib/cpf'
 import { CATEGORIAS_OFICIAIS } from '@/lib/constants/categories'
 import { FORMAS_DESCONTO } from '@/lib/constants/paymentMethods'
 import { AdhesionDependentItem } from '@/types/association'
+import { calculateAge, evaluateStatutoryCompliance } from '@/lib/constants/dependents'
 import { checkCpfAdhesion, submitAdhesionRequest } from '@/services/adhesions'
 import { SignatureCanvas } from '@/components/SignatureCanvas'
 import { DocumentPhotoUpload } from '@/components/DocumentPhotoUpload'
@@ -550,11 +551,45 @@ export default function PublicAdhesionPage() {
       return
     }
 
-    // Validar CPFs dos dependentes informados
+    // Validar dependentes informados (nome, data de nascimento obrigatória, CPF e regra estatutária)
     for (let i = 0; i < dependents.length; i++) {
       const dep = dependents[i]
+      const depNome = dep.nome?.trim() || `Dependente #${i + 1}`
+
+      if (!dep.nome || !dep.nome.trim()) {
+        setGeneralError(`Informe o nome completo do dependente #${i + 1}.`)
+        return
+      }
+
+      const birth = dep.data_nascimento || dep.dtanasc
+      if (!birth || !birth.trim()) {
+        setGeneralError(
+          `A data de nascimento é obrigatória para o dependente #${i + 1} (${depNome}). Ela é necessária para verificação da regra estatutária.`,
+        )
+        return
+      }
+
       if (dep.cpf_dep && !isValidCpf(dep.cpf_dep)) {
-        setGeneralError(`O CPF do dependente #${i + 1} (${dep.nome || 'sem nome'}) é inválido.`)
+        setGeneralError(`O CPF do dependente #${i + 1} (${depNome}) é inválido.`)
+        return
+      }
+
+      // Regra estatutária:
+      // Se for dependente (situação D ou C):
+      // - Filho(a) DEVE ter idade menor que 18 anos
+      const compliance = evaluateStatutoryCompliance(dep.grau_parentesco, birth, dep.situacao)
+
+      if (compliance.status === 'filho_maior') {
+        setGeneralError(
+          `Bloqueio estatutário no dependente #${i + 1} (${depNome}): Filho(a) dependente somente menor de 18 anos (idade calculada: ${compliance.age} anos).`,
+        )
+        return
+      }
+
+      if (compliance.status === 'grau_invalido') {
+        setGeneralError(
+          `Atenção no dependente #${i + 1} (${depNome}): O estatuto define dependente exclusivamente como cônjuge/companheiro(a) ou filho(a) menor de 18 anos. Para outros parentescos, altere a situação para "Beneficiário (B)" ou regularize o cadastro.`,
+        )
         return
       }
     }

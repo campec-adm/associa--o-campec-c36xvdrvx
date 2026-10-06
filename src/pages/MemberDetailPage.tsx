@@ -55,6 +55,9 @@ import {
   getSituacaoLabel,
   getSituacaoBadgeClass,
   getGrauParentescoLabel,
+  formatBirthDate,
+  calculateAge,
+  evaluateStatutoryCompliance,
 } from '@/lib/constants/dependents'
 import {
   Dependent,
@@ -884,10 +887,11 @@ export default function MemberDetailPage() {
                     <tr className="bg-[#F1F5F9] text-slate-700 font-semibold border-b">
                       <th className="p-2.5">Nome do Dependente</th>
                       <th className="p-2.5">CPF Dependente</th>
+                      <th className="p-2.5">Nascimento (Idade)</th>
                       <th className="p-2.5">Parentesco</th>
                       <th className="p-2.5">Situação</th>
                       <th className="p-2.5">Telefone</th>
-                      <th className="p-2.5">E-mail</th>
+                      <th className="p-2.5">Regra Estatutária</th>
                       <th className="p-2.5 text-right">Ações</th>
                     </tr>
                   </thead>
@@ -905,6 +909,23 @@ export default function MemberDetailPage() {
                         <td className="p-2.5 font-mono text-slate-600">
                           {formatCpf(dep.cpf_dep) || '-'}
                         </td>
+                        <td className="p-2.5 whitespace-nowrap">
+                          {dep.data_nascimento ? (
+                            <span className="font-medium text-slate-800">
+                              {formatBirthDate(dep.data_nascimento)}{' '}
+                              {(() => {
+                                const age = calculateAge(dep.data_nascimento)
+                                return age !== null ? (
+                                  <span className="text-slate-500 font-normal">
+                                    ({age} {age === 1 ? 'ano' : 'anos'})
+                                  </span>
+                                ) : null
+                              })()}
+                            </span>
+                          ) : (
+                            <span className="text-amber-700 italic text-[11px]">Data pendente</span>
+                          )}
+                        </td>
                         <td className="p-2.5 font-medium">
                           <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-800 border border-slate-200">
                             {getGrauParentescoLabel(dep.grau_parentesco)}
@@ -920,8 +941,22 @@ export default function MemberDetailPage() {
                         <td className="p-2.5 text-slate-600 whitespace-nowrap">
                           {dep.telefone || '-'}
                         </td>
-                        <td className="p-2.5 text-slate-600 max-w-[150px] truncate">
-                          {dep.email || '-'}
+                        <td className="p-2.5 whitespace-nowrap">
+                          {(() => {
+                            const comp = evaluateStatutoryCompliance(
+                              dep.grau_parentesco,
+                              dep.data_nascimento,
+                              dep.situacao,
+                            )
+                            return (
+                              <span
+                                className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] border ${comp.badgeClass}`}
+                                title={comp.message}
+                              >
+                                {comp.badgeLabel}
+                              </span>
+                            )
+                          })()}
                         </td>
                         <td
                           className="p-2.5 text-right whitespace-nowrap"

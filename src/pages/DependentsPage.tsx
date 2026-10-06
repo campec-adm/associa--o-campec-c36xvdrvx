@@ -44,6 +44,9 @@ import {
   getSituacaoLabel,
   getSituacaoBadgeClass,
   getGrauParentescoLabel,
+  formatBirthDate,
+  calculateAge,
+  evaluateStatutoryCompliance,
 } from '@/lib/constants/dependents'
 import { DependentDetailModal } from '@/components/DependentDetailModal'
 import { CsvImportModal } from '@/components/CsvImportModal'
@@ -64,6 +67,9 @@ export default function DependentsPage() {
   const [search, setSearch] = useState(searchParams.get('q') || '')
   const [situacao, setSituacao] = useState('todas')
   const [grauParentesco, setGrauParentesco] = useState('todos')
+  const [filtroRegra, setFiltroRegra] = useState<
+    'todos' | 'conforme' | 'fora_regra' | 'sem_data' | 'filho_maior' | 'grau_invalido'
+  >('todos')
   const [sortField, setSortField] = useState('nome')
 
   // Modais
@@ -75,6 +81,7 @@ export default function DependentsPage() {
   const fetchDependentsList = useCallback(async () => {
     try {
       setLoading(true)
+      // Para poder aplicar contadores e filtro de exceção estatutária na listagem
       const res = await getDependents({
         page,
         perPage,
@@ -83,6 +90,7 @@ export default function DependentsPage() {
         grauParentesco,
         sort: sortField,
       })
+
       setDependents(res.items)
       setTotalItems(res.totalItems)
       setTotalPages(res.totalPages)
@@ -137,6 +145,53 @@ export default function DependentsPage() {
     }
   }
 
+  // Estatísticas de conformidade estatutária da página/lista carregada
+  const statutoryStats = React.useMemo(() => {
+    let conformeCount = 0
+    let filhoMaiorCount = 0
+    let grauInvalidoCount = 0
+    let semDataCount = 0
+
+    for (const dep of dependents) {
+      const comp = evaluateStatutoryCompliance(
+        dep.grau_parentesco,
+        dep.data_nascimento,
+        dep.situacao,
+      )
+      if (comp.status === 'conforme') conformeCount++
+      else if (comp.status === 'filho_maior') filhoMaiorCount++
+      else if (comp.status === 'grau_invalido') grauInvalidoCount++
+      else if (comp.status === 'sem_data') semDataCount++
+    }
+
+    const totalForaRegra = filhoMaiorCount + grauInvalidoCount + semDataCount
+    return {
+      conformeCount,
+      filhoMaiorCount,
+      grauInvalidoCount,
+      semDataCount,
+      totalForaRegra,
+    }
+  }, [dependents])
+
+  // Lista filtrada pelo seletor de regra estatutária no frontend
+  const displayedDependents = React.useMemo(() => {
+    if (filtroRegra === 'todos') return dependents
+    return dependents.filter((dep) => {
+      const comp = evaluateStatutoryCompliance(
+        dep.grau_parentesco,
+        dep.data_nascimento,
+        dep.situacao,
+      )
+      if (filtroRegra === 'conforme') return comp.status === 'conforme'
+      if (filtroRegra === 'fora_regra') return comp.status !== 'conforme'
+      if (filtroRegra === 'filho_maior') return comp.status === 'filho_maior'
+      if (filtroRegra === 'grau_invalido') return comp.status === 'grau_invalido'
+      if (filtroRegra === 'sem_data') return comp.status === 'sem_data'
+      return true
+    })
+  }, [dependents, filtroRegra])
+
   return (
     <div className="space-y-6">
       {/* Cabeçalho */}
@@ -181,12 +236,16 @@ export default function DependentsPage() {
           </div>
           <div>
             <h3 className="text-sm font-bold text-teal-950">
-              Alterações exclusivamente via formulário de adesão/atualização
+              Regra Estatutária & Alterações via Formulário de Adesão/Atualização
             </h3>
             <p className="text-xs text-slate-600 mt-0.5">
-              Como dependentes geram direitos e reflexos estatutários, qualquer inclusão ou
-              alteração de dados deve ser realizada pelo formulário oficial de
-              adesão/recadastramento (/adesao), nunca por edição direta nesta tela.
+              Pelo estatuto social da SACCAMPEC:{' '}
+              <strong>
+                &quot;Dependente é cônjuge/companheiro(a), filho(a) menor de 18 anos&quot;
+              </strong>
+              . Como dependentes geram reflexos e direitos estatutários, qualquer inclusão ou
+              alteração de dados deve ser realizada exclusivamente pelo formulário oficial
+              (/adesao), sem edição direta nesta tela de consulta.
             </p>
           </div>
         </div>
@@ -201,11 +260,80 @@ export default function DependentsPage() {
         </Button>
       </div>
 
+      {/* Relatório de Exceções Estatutárias (Painel de Auditoria e Cards) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div
+          onClick={() => setFiltroRegra('todos')}
+          className={`cursor-pointer rounded-xl border p-3.5 transition-all ${
+            filtroRegra === 'todos'
+              ? 'border-teal-600 bg-teal-50/80 shadow-sm'
+              : 'border-slate-200 bg-white hover:border-slate-300'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-600">Total na Página</span>
+            <span className="text-lg font-bold text-slate-800">{dependents.length}</span>
+          </div>
+          <p className="text-[11px] text-slate-500 mt-1">Exibindo todos os registros</p>
+        </div>
+
+        <div
+          onClick={() => setFiltroRegra('fora_regra')}
+          className={`cursor-pointer rounded-xl border p-3.5 transition-all ${
+            filtroRegra === 'fora_regra'
+              ? 'border-rose-600 bg-rose-50 shadow-sm'
+              : 'border-slate-200 bg-white hover:border-rose-300'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-rose-800">Fora da Regra (Exceções)</span>
+            <Badge className="bg-rose-100 text-rose-800 border-rose-300 font-bold">
+              {statutoryStats.totalForaRegra}
+            </Badge>
+          </div>
+          <p className="text-[11px] text-rose-700/80 mt-1">Requer regularização via /adesao</p>
+        </div>
+
+        <div
+          onClick={() => setFiltroRegra('filho_maior')}
+          className={`cursor-pointer rounded-xl border p-3.5 transition-all ${
+            filtroRegra === 'filho_maior'
+              ? 'border-rose-600 bg-rose-50/70 shadow-sm'
+              : 'border-slate-200 bg-white hover:border-rose-200'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-700">Filho(a) ≥ 18 anos</span>
+            <span className="text-base font-bold text-rose-700">
+              {statutoryStats.filhoMaiorCount}
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-500 mt-1">Idade superior ao limite estatutário</p>
+        </div>
+
+        <div
+          onClick={() => setFiltroRegra('sem_data')}
+          className={`cursor-pointer rounded-xl border p-3.5 transition-all ${
+            filtroRegra === 'sem_data'
+              ? 'border-amber-600 bg-amber-50 shadow-sm'
+              : 'border-slate-200 bg-white hover:border-amber-300'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-amber-900">Data Pendente (Legado)</span>
+            <span className="text-base font-bold text-amber-800">
+              {statutoryStats.semDataCount}
+            </span>
+          </div>
+          <p className="text-[11px] text-amber-700/80 mt-1">Filhos sem dtanasc cadastrada</p>
+        </div>
+      </div>
+
       {/* Filtros e Busca */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
           {/* Busca por nome ou CPF */}
-          <div className="sm:col-span-5">
+          <div className="sm:col-span-4">
             <form onSubmit={handleSearchSubmit} className="relative">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <Input
@@ -217,8 +345,27 @@ export default function DependentsPage() {
             </form>
           </div>
 
-          {/* Filtro Situação (D/B/C) */}
+          {/* Filtro Regra Estatutária */}
           <div className="sm:col-span-3">
+            <Select value={filtroRegra} onValueChange={(val: any) => setFiltroRegra(val)}>
+              <SelectTrigger className="h-10 text-xs bg-slate-50/70">
+                <SelectValue placeholder="Regra Estatutária" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todos">Todos os registros</SelectItem>
+                <SelectItem value="conforme">
+                  Conforme Estatuto (Cônjuge / Filho &lt; 18)
+                </SelectItem>
+                <SelectItem value="fora_regra">Fora da Regra (Exceções)</SelectItem>
+                <SelectItem value="filho_maior">Filho(a) com 18 anos ou mais</SelectItem>
+                <SelectItem value="grau_invalido">Grau diferente de Cônjuge/Filho</SelectItem>
+                <SelectItem value="sem_data">Data de Nascimento Pendente (Legado)</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* Filtro Situação (D/B/C) */}
+          <div className="sm:col-span-2">
             <Select
               value={situacao}
               onValueChange={(val) => {
@@ -264,7 +411,7 @@ export default function DependentsPage() {
           </div>
 
           {/* Itens por página */}
-          <div className="sm:col-span-2">
+          <div className="sm:col-span-1">
             <Select
               value={String(perPage)}
               onValueChange={(val) => {
@@ -276,9 +423,9 @@ export default function DependentsPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="10">10 por página</SelectItem>
-                <SelectItem value="25">25 por página</SelectItem>
-                <SelectItem value="50">50 por página</SelectItem>
+                <SelectItem value="10">10</SelectItem>
+                <SelectItem value="25">25</SelectItem>
+                <SelectItem value="50">50</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -291,125 +438,162 @@ export default function DependentsPage() {
         <div className="block md:hidden divide-y divide-slate-100">
           {loading ? (
             <div className="p-8 text-center text-slate-500">Carregando dependentes...</div>
-          ) : dependents.length === 0 ? (
+          ) : displayedDependents.length === 0 ? (
             <div className="p-8 text-center text-slate-500">
-              Nenhum dependente ou beneficiário encontrado.
+              Nenhum dependente ou beneficiário encontrado para os filtros selecionados.
             </div>
           ) : (
-            dependents.map((dep) => (
-              <div
-                key={dep.id}
-                onClick={() => {
-                  setSelectedDependent(dep)
-                  setDetailModalOpen(true)
-                }}
-                className="p-4 space-y-2 hover:bg-teal-50/40 active:bg-teal-50/70 cursor-pointer transition-colors duration-150"
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
+            displayedDependents.map((dep) => {
+              const comp = evaluateStatutoryCompliance(
+                dep.grau_parentesco,
+                dep.data_nascimento,
+                dep.situacao,
+              )
+              return (
+                <div
+                  key={dep.id}
+                  onClick={() => {
                     setSelectedDependent(dep)
                     setDetailModalOpen(true)
-                  }
-                }}
-              >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h4 className="font-bold text-[#1A2B3C] text-sm">{dep.nome}</h4>
-                    <p className="text-xs text-slate-500">
-                      CPF Dep:{' '}
-                      <span className="font-mono">{formatCpf(dep.cpf_dep) || 'Não informado'}</span>
-                    </p>
-                  </div>
-                  <span
-                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold border ${getSituacaoBadgeClass(dep.situacao)}`}
-                  >
-                    {getSituacaoLabel(dep.situacao)}
-                  </span>
-                </div>
-
-                <div className="text-xs text-slate-600 space-y-1">
-                  <div>
-                    Parentesco: <strong>{getGrauParentescoLabel(dep.grau_parentesco)}</strong>
-                  </div>
-                  <div className="bg-slate-50 p-2 rounded border border-slate-100">
-                    <span className="text-slate-500 block">Associado Titular Vinculado:</span>
-                    {dep.titular ? (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          navigate(`/associados/${dep.titular?.id}`)
-                        }}
-                        className="text-left font-semibold text-[#0F3A4D] hover:underline flex items-center gap-1"
-                      >
-                        {dep.titular.nome}
-                        <ExternalLink className="h-3 w-3" />
-                      </button>
-                    ) : (
-                      <span className="font-mono text-slate-700">
-                        CPF: {formatCpf(dep.cpf_titular)}
-                      </span>
-                    )}
-                  </div>
-                  {(dep.telefone || dep.email) && (
-                    <div className="text-slate-500 text-[11px] pt-1">
-                      {dep.telefone && <span>Tel: {dep.telefone} </span>}
-                      {dep.email && <span>&bull; {dep.email}</span>}
-                    </div>
-                  )}
-                </div>
-
-                <div
-                  className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
+                  }}
+                  className="p-4 space-y-2 hover:bg-teal-50/40 active:bg-teal-50/70 cursor-pointer transition-colors duration-150"
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
                       setSelectedDependent(dep)
                       setDetailModalOpen(true)
-                    }}
-                    className="h-8 text-xs gap-1 border-teal-200 text-teal-800 hover:bg-teal-50"
+                    }
+                  }}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h4 className="font-bold text-[#1A2B3C] text-sm">{dep.nome}</h4>
+                      <p className="text-xs text-slate-500">
+                        CPF Dep:{' '}
+                        <span className="font-mono">
+                          {formatCpf(dep.cpf_dep) || 'Não informado'}
+                        </span>
+                      </p>
+                    </div>
+                    <span
+                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold border ${getSituacaoBadgeClass(dep.situacao)}`}
+                    >
+                      {getSituacaoLabel(dep.situacao)}
+                    </span>
+                  </div>
+
+                  <div className="text-xs text-slate-600 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>
+                        Parentesco: <strong>{getGrauParentescoLabel(dep.grau_parentesco)}</strong>
+                      </span>
+                      <span className="text-slate-300">&bull;</span>
+                      <span>
+                        Nascimento:{' '}
+                        {dep.data_nascimento ? (
+                          <strong>
+                            {formatBirthDate(dep.data_nascimento)}{' '}
+                            {comp.age !== null && (
+                              <span className="text-slate-500 font-normal">
+                                ({comp.age} {comp.age === 1 ? 'ano' : 'anos'})
+                              </span>
+                            )}
+                          </strong>
+                        ) : (
+                          <span className="text-amber-700 italic">Data pendente</span>
+                        )}
+                      </span>
+                    </div>
+
+                    <div>
+                      <span
+                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] border ${comp.badgeClass}`}
+                        title={comp.message}
+                      >
+                        {comp.badgeLabel}
+                      </span>
+                    </div>
+
+                    <div className="bg-slate-50 p-2 rounded border border-slate-100">
+                      <span className="text-slate-500 block">Associado Titular Vinculado:</span>
+                      {dep.titular ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            navigate(`/associados/${dep.titular?.id}`)
+                          }}
+                          className="text-left font-semibold text-[#0F3A4D] hover:underline flex items-center gap-1"
+                        >
+                          {dep.titular.nome}
+                          <ExternalLink className="h-3 w-3" />
+                        </button>
+                      ) : (
+                        <span className="font-mono text-slate-700">
+                          CPF: {formatCpf(dep.cpf_titular)}
+                        </span>
+                      )}
+                    </div>
+                    {(dep.telefone || dep.email) && (
+                      <div className="text-slate-500 text-[11px] pt-1">
+                        {dep.telefone && <span>Tel: {dep.telefone} </span>}
+                        {dep.email && <span>&bull; {dep.email}</span>}
+                      </div>
+                    )}
+                  </div>
+
+                  <div
+                    className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100"
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    <Eye className="h-3.5 w-3.5" /> Detalhes
-                  </Button>
-                  {dep.titular && (
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => navigate(`/associados/${dep.titular?.id}`)}
-                      className="h-8 text-xs gap-1 text-slate-700 hover:bg-slate-100"
+                      onClick={() => {
+                        setSelectedDependent(dep)
+                        setDetailModalOpen(true)
+                      }}
+                      className="h-8 text-xs gap-1 border-teal-200 text-teal-800 hover:bg-teal-50"
                     >
-                      <ExternalLink className="h-3.5 w-3.5" /> Ver Titular
+                      <Eye className="h-3.5 w-3.5" /> Detalhes
                     </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    title="Alterações exclusivamente pelo formulário de adesão"
-                    onClick={() => {
-                      const cleanCpf = dep.cpf_titular ? dep.cpf_titular.replace(/\D/g, '') : ''
-                      navigate(`/adesao?cpf=${cleanCpf}`)
-                    }}
-                    className="h-8 text-xs text-teal-800 hover:bg-teal-50"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    title="Excluir"
-                    onClick={() => setDeleteConfirmId(dep.id)}
-                    className="h-8 text-xs text-red-500 hover:bg-red-50"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                    {dep.titular && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => navigate(`/associados/${dep.titular?.id}`)}
+                        className="h-8 text-xs gap-1 text-slate-700 hover:bg-slate-100"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" /> Ver Titular
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      title="Alterações exclusivamente pelo formulário de adesão"
+                      onClick={() => {
+                        const cleanCpf = dep.cpf_titular ? dep.cpf_titular.replace(/\D/g, '') : ''
+                        navigate(`/adesao?cpf=${cleanCpf}`)
+                      }}
+                      className="h-8 text-xs text-teal-800 hover:bg-teal-50"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      title="Excluir"
+                      onClick={() => setDeleteConfirmId(dep.id)}
+                      className="h-8 text-xs text-red-500 hover:bg-red-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            ))
+              )
+            })
           )}
         </div>
 
@@ -427,11 +611,12 @@ export default function DependentsPage() {
                   </div>
                 </th>
                 <th className="px-3 py-3 whitespace-nowrap">CPF Dependente</th>
-                <th className="px-3 py-3 whitespace-nowrap">Titular Vinculado (CPF)</th>
+                <th className="px-3 py-3 whitespace-nowrap">Nascimento (Idade)</th>
                 <th className="px-3 py-3 whitespace-nowrap">Parentesco</th>
                 <th className="px-3 py-3 whitespace-nowrap">Situação</th>
-                <th className="px-3 py-3 whitespace-nowrap">Telefone</th>
-                <th className="px-3 py-3 whitespace-nowrap">E-mail</th>
+                <th className="px-3 py-3 whitespace-nowrap">Conformidade Estatutária</th>
+                <th className="px-3 py-3 whitespace-nowrap">Titular Vinculado (CPF)</th>
+                <th className="px-3 py-3 whitespace-nowrap">Contato</th>
                 <th className="px-3 py-3 text-right whitespace-nowrap">Ações</th>
               </tr>
             </thead>
@@ -442,136 +627,163 @@ export default function DependentsPage() {
                     Carregando registros...
                   </td>
                 </tr>
-              ) : dependents.length === 0 ? (
+              ) : displayedDependents.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
-                    Nenhum dependente ou beneficiário cadastrado.
+                    Nenhum dependente ou beneficiário atende aos filtros selecionados.
                   </td>
                 </tr>
               ) : (
-                dependents.map((dep) => (
-                  <tr
-                    key={dep.id}
-                    onClick={() => {
-                      setSelectedDependent(dep)
-                      setDetailModalOpen(true)
-                    }}
-                    className="cursor-pointer hover:bg-teal-50/50 transition-colors duration-150 group"
-                  >
-                    <td className="px-4 py-3">
-                      <div className="font-semibold text-[#1A2B3C]">{dep.nome}</div>
-                    </td>
-                    <td className="px-3 py-3 font-mono text-slate-600">
-                      {formatCpf(dep.cpf_dep) || '-'}
-                    </td>
-                    <td className="px-3 py-3">
-                      {dep.titular ? (
-                        <div>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              navigate(`/associados/${dep.titular?.id}`)
-                            }}
-                            className="font-medium text-[#0F3A4D] hover:underline flex items-center gap-1 text-left"
-                            title="Abrir cadastro do associado titular"
-                          >
-                            <span className="truncate max-w-[170px] inline-block">
-                              {dep.titular.nome}
-                            </span>
-                            <ExternalLink className="h-3 w-3 shrink-0 text-[#2E9E6B]" />
-                          </button>
-                          <div className="font-mono text-[11px] text-slate-400">
-                            {formatCpf(dep.cpf_titular)}
-                          </div>
-                        </div>
-                      ) : (
-                        <div>
-                          <span className="font-mono text-slate-700">
-                            {formatCpf(dep.cpf_titular)}
-                          </span>
-                          <span className="text-[10px] text-amber-600 block">
-                            (Associado não localizado)
-                          </span>
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-3 py-3 text-slate-700 font-medium whitespace-nowrap">
-                      <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-800 border border-slate-200">
-                        {getGrauParentescoLabel(dep.grau_parentesco)}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 whitespace-nowrap">
-                      <span
-                        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold border ${getSituacaoBadgeClass(dep.situacao)}`}
-                      >
-                        {getSituacaoLabel(dep.situacao)}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 text-slate-600 whitespace-nowrap">
-                      {dep.telefone ? (
-                        <span className="flex items-center gap-1 font-mono">
-                          <Phone className="h-3 w-3 text-slate-400" />
-                          {dep.telefone}
-                        </span>
-                      ) : (
-                        '-'
-                      )}
-                    </td>
-                    <td className="px-3 py-3 text-slate-600 max-w-[150px] truncate">
-                      {dep.email ? (
-                        <span className="flex items-center gap-1 truncate" title={dep.email}>
-                          <Mail className="h-3 w-3 text-slate-400 shrink-0" />
-                          <span className="truncate">{dep.email}</span>
-                        </span>
-                      ) : (
-                        '-'
-                      )}
-                    </td>
-                    <td
-                      className="px-3 py-3 text-right whitespace-nowrap"
-                      onClick={(e) => e.stopPropagation()}
+                displayedDependents.map((dep) => {
+                  const comp = evaluateStatutoryCompliance(
+                    dep.grau_parentesco,
+                    dep.data_nascimento,
+                    dep.situacao,
+                  )
+                  return (
+                    <tr
+                      key={dep.id}
+                      onClick={() => {
+                        setSelectedDependent(dep)
+                        setDetailModalOpen(true)
+                      }}
+                      className="cursor-pointer hover:bg-teal-50/50 transition-colors duration-150 group"
                     >
-                      <div className="flex items-center justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Visualizar Ficha do Dependente"
-                          onClick={() => {
-                            setSelectedDependent(dep)
-                            setDetailModalOpen(true)
-                          }}
-                          className="h-8 w-8 text-teal-700 hover:bg-teal-50"
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-[#1A2B3C]">{dep.nome}</div>
+                      </td>
+                      <td className="px-3 py-3 font-mono text-slate-600">
+                        {formatCpf(dep.cpf_dep) || '-'}
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        {dep.data_nascimento ? (
+                          <span className="font-medium text-slate-800">
+                            {formatBirthDate(dep.data_nascimento)}{' '}
+                            {comp.age !== null && (
+                              <span className="text-slate-500 font-normal">
+                                ({comp.age} {comp.age === 1 ? 'ano' : 'anos'})
+                              </span>
+                            )}
+                          </span>
+                        ) : (
+                          <span className="text-amber-700 italic text-[11px]">Data pendente</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-3 text-slate-700 font-medium whitespace-nowrap">
+                        <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-800 border border-slate-200">
+                          {getGrauParentescoLabel(dep.grau_parentesco)}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold border ${getSituacaoBadgeClass(dep.situacao)}`}
                         >
-                          <Eye className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Alterações exclusivamente pelo formulário de adesão"
-                          onClick={() => {
-                            const cleanCpf = dep.cpf_titular
-                              ? dep.cpf_titular.replace(/\D/g, '')
-                              : ''
-                            navigate(`/adesao?cpf=${cleanCpf}`)
-                          }}
-                          className="h-8 w-8 text-teal-800 hover:bg-teal-50"
+                          {getSituacaoLabel(dep.situacao)}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold border ${comp.badgeClass}`}
+                          title={comp.message}
                         >
-                          <ExternalLink className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Excluir"
-                          onClick={() => setDeleteConfirmId(dep.id)}
-                          className="h-8 w-8 text-red-500 hover:bg-red-50"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                          {comp.badgeLabel}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3">
+                        {dep.titular ? (
+                          <div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                navigate(`/associados/${dep.titular?.id}`)
+                              }}
+                              className="font-medium text-[#0F3A4D] hover:underline flex items-center gap-1 text-left"
+                              title="Abrir cadastro do associado titular"
+                            >
+                              <span className="truncate max-w-[150px] inline-block">
+                                {dep.titular.nome}
+                              </span>
+                              <ExternalLink className="h-3 w-3 shrink-0 text-[#2E9E6B]" />
+                            </button>
+                            <div className="font-mono text-[11px] text-slate-400">
+                              {formatCpf(dep.cpf_titular)}
+                            </div>
+                          </div>
+                        ) : (
+                          <div>
+                            <span className="font-mono text-slate-700">
+                              {formatCpf(dep.cpf_titular)}
+                            </span>
+                            <span className="text-[10px] text-amber-600 block">
+                              (Associado não localizado)
+                            </span>
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3 py-3 text-slate-600 whitespace-nowrap">
+                        {dep.telefone ? (
+                          <span className="flex items-center gap-1 font-mono text-[11px]">
+                            <Phone className="h-3 w-3 text-slate-400" />
+                            {dep.telefone}
+                          </span>
+                        ) : dep.email ? (
+                          <span
+                            className="flex items-center gap-1 truncate max-w-[120px] text-[11px]"
+                            title={dep.email}
+                          >
+                            <Mail className="h-3 w-3 text-slate-400 shrink-0" />
+                            <span className="truncate">{dep.email}</span>
+                          </span>
+                        ) : (
+                          '-'
+                        )}
+                      </td>
+                      <td
+                        className="px-3 py-3 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Visualizar Ficha do Dependente"
+                            onClick={() => {
+                              setSelectedDependent(dep)
+                              setDetailModalOpen(true)
+                            }}
+                            className="h-8 w-8 text-teal-700 hover:bg-teal-50"
+                          >
+                            <Eye className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Alterações exclusivamente pelo formulário de adesão"
+                            onClick={() => {
+                              const cleanCpf = dep.cpf_titular
+                                ? dep.cpf_titular.replace(/\D/g, '')
+                                : ''
+                              navigate(`/adesao?cpf=${cleanCpf}`)
+                            }}
+                            className="h-8 w-8 text-teal-800 hover:bg-teal-50"
+                          >
+                            <ExternalLink className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Excluir"
+                            onClick={() => setDeleteConfirmId(dep.id)}
+                            className="h-8 w-8 text-red-500 hover:bg-red-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })
               )}
             </tbody>
           </table>

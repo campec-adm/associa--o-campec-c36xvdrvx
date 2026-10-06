@@ -290,11 +290,18 @@ export async function approveAdhesionRequest(
   if (request.dependentes_json && Array.isArray(request.dependentes_json)) {
     for (const dep of request.dependentes_json) {
       if (dep.nome && dep.nome.trim()) {
+        const rawDate = dep.data_nascimento || dep.dtanasc || ''
+        const dateIso = rawDate
+          ? rawDate.includes('T')
+            ? rawDate
+            : `${rawDate.split(' ')[0]} 00:00:00.000Z`
+          : undefined
         try {
           await createDependent({
             cpf_titular: cleanCpf,
             cpf_dep: dep.cpf_dep ? normalizeCpf(dep.cpf_dep) : '',
             nome: dep.nome.trim().toUpperCase(),
+            data_nascimento: dateIso,
             grau_parentesco: dep.grau_parentesco || 'O',
             situacao: dep.situacao || 'D',
             email: dep.email || '',

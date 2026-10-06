@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-06T01:20:47.544Z",
+  "generatedAt": "2026-10-06T01:29:28.011Z",
   "collections": [
     {
       "name": "users",
@@ -920,6 +920,12 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "data_nascimento",
+          "type": "date",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

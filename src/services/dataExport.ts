@@ -219,6 +219,7 @@ export const EXPORT_COLLECTIONS: ExportCollectionConfig[] = [
       { field: 'cpf_titular', label: 'CPF do Titular' },
       { field: 'nome', label: 'Nome do Dependente' },
       { field: 'cpf_dep', label: 'CPF do Dependente' },
+      { field: 'data_nascimento', label: 'Data de Nascimento', formatter: formatDate },
       { field: 'grau_parentesco', label: 'Grau de Parentesco' },
       { field: 'situacao', label: 'Situação' },
       { field: 'telefone', label: 'Telefone' },

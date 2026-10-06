@@ -1,6 +1,16 @@
 import React from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Users, User, Phone, Mail, ShieldAlert, ExternalLink } from 'lucide-react'
+import {
+  Users,
+  User,
+  Phone,
+  Mail,
+  ShieldAlert,
+  ExternalLink,
+  Calendar,
+  AlertTriangle,
+  CheckCircle2,
+} from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -15,6 +25,9 @@ import {
   getSituacaoLabel,
   getSituacaoBadgeClass,
   getGrauParentescoLabel,
+  formatBirthDate,
+  calculateAge,
+  evaluateStatutoryCompliance,
 } from '@/lib/constants/dependents'
 import { formatCpf } from '@/services/dependents'
 
@@ -54,8 +67,23 @@ export function DependentDetailModal({
 
         <div className="space-y-4 pt-2">
           {/* Card Nome & Identificação */}
-          <div className="rounded-lg bg-slate-50 p-3.5 border border-slate-200/80 space-y-1.5">
-            <div className="font-bold text-[#1A2B3C] text-base">{dep.nome}</div>
+          <div className="rounded-lg bg-slate-50 p-3.5 border border-slate-200/80 space-y-2">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+              <div className="font-bold text-[#1A2B3C] text-base">{dep.nome}</div>
+              {(() => {
+                const comp = evaluateStatutoryCompliance(
+                  dep.grau_parentesco,
+                  dep.data_nascimento,
+                  dep.situacao,
+                )
+                return (
+                  <Badge variant="outline" className={`text-[10px] w-fit ${comp.badgeClass}`}>
+                    {comp.badgeLabel}
+                  </Badge>
+                )
+              })()}
+            </div>
+
             <div className="grid grid-cols-2 gap-2 text-xs text-slate-600">
               <div>
                 <span className="text-slate-400">CPF Dependente: </span>
@@ -70,11 +98,31 @@ export function DependentDetailModal({
                   {getGrauParentescoLabel(dep.grau_parentesco)}
                 </span>
               </div>
+
               <div>
                 <span className="text-slate-400">Situação: </span>
                 <span className="font-semibold text-slate-800">
                   {getSituacaoLabel(dep.situacao)}
                 </span>
+              </div>
+
+              <div>
+                <span className="text-slate-400">Data de Nasc.: </span>
+                {dep.data_nascimento ? (
+                  <span className="font-semibold text-slate-800">
+                    {formatBirthDate(dep.data_nascimento)}{' '}
+                    {(() => {
+                      const age = calculateAge(dep.data_nascimento)
+                      return age !== null ? (
+                        <span className="text-slate-500 font-normal">
+                          ({age} {age === 1 ? 'ano' : 'anos'})
+                        </span>
+                      ) : null
+                    })()}
+                  </span>
+                ) : (
+                  <span className="text-amber-700 italic">Data pendente (legado)</span>
+                )}
               </div>
             </div>
           </div>

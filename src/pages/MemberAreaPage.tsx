@@ -46,6 +46,8 @@ import {
   getGrauParentescoLabel,
   getSituacaoLabel,
   getSituacaoBadgeClass,
+  formatBirthDate,
+  calculateAge,
 } from '@/lib/constants/dependents'
 import { checkMemberAdimplencia } from '@/services/services'
 import { Member, Dependent, BenefitRequestTipo } from '@/types/association'
@@ -707,6 +709,24 @@ export default function MemberAreaPage() {
                             <strong className="text-slate-800">
                               {getGrauParentescoLabel(dep.grau_parentesco)}
                             </strong>
+                          </p>
+                          <p>
+                            <span className="text-slate-400">Data de Nasc.: </span>
+                            {dep.data_nascimento ? (
+                              <strong className="text-slate-800">
+                                {formatBirthDate(dep.data_nascimento)}{' '}
+                                {(() => {
+                                  const age = calculateAge(dep.data_nascimento)
+                                  return age !== null ? (
+                                    <span className="text-slate-500 font-normal">
+                                      ({age} {age === 1 ? 'ano' : 'anos'})
+                                    </span>
+                                  ) : null
+                                })()}
+                              </strong>
+                            ) : (
+                              <span className="text-amber-700 italic">Data pendente</span>
+                            )}
                           </p>
                           {dep.cpf_dep && (
                             <p>

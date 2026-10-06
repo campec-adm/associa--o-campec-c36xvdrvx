@@ -144,6 +144,7 @@ export async function createDependent(data: Partial<Dependent>): Promise<Depende
     cpf_dep: data.cpf_dep ? normalizeCpf(data.cpf_dep) || '' : '',
     nome: data.nome ? data.nome.trim().toUpperCase() : '',
     controle: normalizeControle(data.controle),
+    data_nascimento: data.data_nascimento || undefined,
   }
   return await pb.collection('dependents').create<Dependent>(payload)
 }
@@ -166,6 +167,9 @@ export async function updateDependent(id: string, data: Partial<Dependent>): Pro
   }
   if (data.controle !== undefined) {
     payload.controle = normalizeControle(data.controle)
+  }
+  if (data.data_nascimento !== undefined) {
+    payload.data_nascimento = data.data_nascimento || undefined
   }
   return await pb.collection('dependents').update<Dependent>(id, payload)
 }

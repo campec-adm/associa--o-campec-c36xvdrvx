@@ -254,6 +254,7 @@ export interface Dependent {
   cpf_titular: string
   cpf_dep?: string
   nome: string
+  data_nascimento?: string
   grau_parentesco?: GrauParentesco | string
   situacao?: SituacaoDependente | string
   email?: string
@@ -373,6 +374,7 @@ export interface AdhesionDependentItem {
   nome: string
   cpf_dep?: string
   dtanasc?: string
+  data_nascimento?: string
   situacao: SituacaoDependente | string
   grau_parentesco: GrauParentesco | string
   email?: string

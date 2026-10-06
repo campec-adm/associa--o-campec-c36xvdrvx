@@ -10,9 +10,23 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Card, CardContent } from '@/components/ui/card'
-import { Plus, Trash2, Users2, AlertCircle } from 'lucide-react'
-import { AdhesionDependentItem, SituacaoDependente, GrauParentesco } from '@/types/association'
-import { SITUACOES_DEPENDENTE, GRAUS_PARENTESCO } from '@/lib/constants/dependents'
+import {
+  Plus,
+  Trash2,
+  Users2,
+  AlertCircle,
+  ShieldAlert,
+  CheckCircle2,
+  AlertTriangle,
+  Info,
+} from 'lucide-react'
+import { AdhesionDependentItem } from '@/types/association'
+import {
+  SITUACOES_DEPENDENTE,
+  GRAUS_PARENTESCO,
+  calculateAge,
+  evaluateStatutoryCompliance,
+} from '@/lib/constants/dependents'
 import { formatCpf, normalizeCpf, isValidCpf } from '@/lib/cpf'
 
 interface DependentListManagerProps {
@@ -35,12 +49,23 @@ export const DependentListManager: React.FC<DependentListManagerProps> = ({
       nome: '',
       cpf_dep: '',
       dtanasc: '',
+      data_nascimento: '',
       situacao: 'D',
       grau_parentesco: 'F',
       email: '',
       telefone: '',
     }
     onChange([...dependents, newDep])
+  }
+
+  const handleDateChange = (index: number, val: string) => {
+    const updated = [...dependents]
+    updated[index] = {
+      ...updated[index],
+      dtanasc: val,
+      data_nascimento: val,
+    }
+    onChange(updated)
   }
 
   const handleRemove = (index: number) => {
@@ -63,10 +88,10 @@ export const DependentListManager: React.FC<DependentListManagerProps> = ({
         <div>
           <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
             <Users2 className="h-4 w-4 text-teal-600" />
-            Dependentes e Beneficiários
+            Dependentes e Beneficiários (Regra Estatutária)
           </h3>
           <p className="text-xs text-slate-500">
-            Adicione quantos dependentes e/ou beneficiários desejar incluir na ficha.
+            Adicione dependentes e/ou beneficiários a serem vinculados à ficha.
           </p>
         </div>
         <Button
@@ -79,6 +104,20 @@ export const DependentListManager: React.FC<DependentListManagerProps> = ({
           <Plus className="h-4 w-4" />
           Adicionar dependente
         </Button>
+      </div>
+
+      {/* Box explicativo da regra estatutária */}
+      <div className="rounded-lg border border-teal-200 bg-teal-50/70 p-3 text-xs text-teal-950 flex items-start gap-2.5">
+        <Info className="h-4 w-4 text-teal-700 shrink-0 mt-0.5" />
+        <div className="space-y-0.5">
+          <span className="font-bold block">Regra Estatutária de Dependência:</span>
+          <p className="text-[11px] text-teal-900/90 leading-relaxed">
+            Pelo estatuto social, são considerados dependentes válidos exclusivamente o{' '}
+            <strong>cônjuge / companheiro(a)</strong> e o(a){' '}
+            <strong>filho(a) menor de 18 anos</strong>. A data de nascimento é de preenchimento
+            obrigatório para cálculo da idade.
+          </p>
+        </div>
       </div>
 
       {dependents.length === 0 ? (
@@ -200,18 +239,104 @@ export const DependentListManager: React.FC<DependentListManagerProps> = ({
                     )}
                   </div>
 
-                  {/* Data de Nascimento */}
+                  {/* Data de Nascimento (Obrigatória) */}
                   <div className="space-y-1">
-                    <Label className="text-xs text-slate-600">Data de Nascimento</Label>
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs text-slate-700 font-semibold">
+                        Data de Nascimento <span className="text-red-500">*</span>
+                      </Label>
+                      {(() => {
+                        const birth = dep.data_nascimento || dep.dtanasc
+                        const age = calculateAge(birth)
+                        return age !== null ? (
+                          <span className="text-[10px] font-semibold text-slate-600">
+                            {age} {age === 1 ? 'ano' : 'anos'}
+                          </span>
+                        ) : null
+                      })()}
+                    </div>
                     <Input
                       type="date"
-                      value={dep.dtanasc ? dep.dtanasc.split('T')[0] : ''}
-                      onChange={(e) => handleChange(index, 'dtanasc', e.target.value)}
+                      value={
+                        dep.data_nascimento
+                          ? dep.data_nascimento.split('T')[0]
+                          : dep.dtanasc
+                            ? dep.dtanasc.split('T')[0]
+                            : ''
+                      }
+                      onChange={(e) => handleDateChange(index, e.target.value)}
                       disabled={disabled}
-                      className="h-8 text-xs bg-white"
+                      required
+                      className={`h-8 text-xs bg-white ${
+                        !(dep.data_nascimento || dep.dtanasc)
+                          ? 'border-amber-300 focus-visible:ring-amber-400'
+                          : ''
+                      }`}
                     />
                   </div>
                 </div>
+
+                {/* Validação estatutária em tempo real para cada dependente */}
+                {(() => {
+                  const birth = dep.data_nascimento || dep.dtanasc
+                  const comp = evaluateStatutoryCompliance(dep.grau_parentesco, birth, dep.situacao)
+
+                  if (comp.status === 'filho_maior') {
+                    return (
+                      <div className="rounded-md border border-rose-200 bg-rose-50/90 p-2.5 text-xs text-rose-900 flex items-start gap-2">
+                        <AlertCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                        <div>
+                          <strong className="block font-bold text-rose-800">
+                            Filho(a) com 18 anos ou mais ({comp.age} anos) — Bloqueado
+                          </strong>
+                          <span className="text-[11px] leading-snug">
+                            Regra estatutária: filho(a) dependente somente menor de 18 anos. Não é
+                            permitido incluir filho maior de idade como dependente.
+                          </span>
+                        </div>
+                      </div>
+                    )
+                  }
+
+                  if (comp.status === 'grau_invalido') {
+                    return (
+                      <div className="rounded-md border border-amber-300 bg-amber-50/90 p-2.5 text-xs text-amber-950 flex items-start gap-2">
+                        <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
+                        <div>
+                          <strong className="block font-bold text-amber-900">
+                            Grau de parentesco não atende à regra de dependência
+                          </strong>
+                          <span className="text-[11px] leading-snug">
+                            O estatuto define como dependente exclusivamente cônjuge/companheiro(a)
+                            ou filho(a) menor de 18 anos. Para outros parentescos, altere a situação
+                            para &quot;Apenas Beneficiário (B)&quot; se o objetivo for apenas
+                            vinculação assistencial, ou consulte a secretaria.
+                          </span>
+                        </div>
+                      </div>
+                    )
+                  }
+
+                  if (comp.status === 'sem_data') {
+                    return (
+                      <div className="rounded-md border border-amber-200 bg-amber-50/80 p-2 text-xs text-amber-800 flex items-center gap-1.5">
+                        <AlertCircle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                        <span className="text-[11px]">
+                          Informe a data de nascimento do dependente para validar o limite
+                          estatutário de 18 anos.
+                        </span>
+                      </div>
+                    )
+                  }
+
+                  // Conforme
+                  return (
+                    <div className="rounded-md border border-emerald-200 bg-emerald-50/70 p-2 text-xs text-emerald-800 flex items-center gap-1.5">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                      <span className="text-[11px] font-medium">{comp.message}</span>
+                    </div>
+                  )
+                })()}
               </CardContent>
             </Card>
           ))}
