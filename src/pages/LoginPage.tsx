@@ -17,7 +17,12 @@ export default function LoginPage() {
   const [password, setPassword] = useState('Skip@Pass')
   const [loading, setLoading] = useState(false)
 
-  const from = (location.state as { from?: { pathname: string } })?.from?.pathname || '/'
+  const locationState = location.state as {
+    from?: { pathname: string }
+    sessionExpired?: boolean
+  } | null
+  const from = locationState?.from?.pathname || '/'
+  const sessionExpired = Boolean(locationState?.sessionExpired)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -54,6 +59,16 @@ export default function LoginPage() {
             Associação dos Policiais Militares &bull; SACCAMPEC
           </p>
         </div>
+
+        {sessionExpired && (
+          <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800 flex items-start gap-2">
+            <Lock className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+            <span>
+              Sua credencial de acesso foi alterada ou expirou. Por favor, entre novamente para
+              continuar com sua nova senha.
+            </span>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="mt-8 space-y-5">
           <div className="space-y-4">

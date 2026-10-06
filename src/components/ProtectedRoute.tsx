@@ -1,5 +1,6 @@
 import React from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
+import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/contexts/AuthContext'
 import { PerfilType } from '@/types/association'
 import { Loader2 } from 'lucide-react'
@@ -25,7 +26,16 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: location }} replace />
+    return (
+      <Navigate
+        to="/login"
+        state={{
+          from: location,
+          sessionExpired: Boolean(pb.authStore.token && !pb.authStore.isValid),
+        }}
+        replace
+      />
+    )
   }
 
   // Se o usuário precisa obrigatoriamente trocar de senha (primeiro acesso ou reset administrativo),

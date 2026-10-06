@@ -87,7 +87,7 @@ const FALLBACK_PROFILES = [
 
 export default function UsersPage() {
   const { toast } = useToast()
-  const { user: currentUser, perfil: currentPerfil } = useAuth()
+  const { user: currentUser, perfil: currentPerfil, refreshUser } = useAuth()
   const isAdmin = currentPerfil === 'admin' || currentUser?.perfil === 'admin'
 
   const [users, setUsers] = useState<User[]>([])
@@ -346,6 +346,9 @@ export default function UsersPage() {
     const nextVal = !row.usuario_sistema
     try {
       await updateUser(row.originalUser.id, { usuario_sistema: nextVal })
+      if (currentUser?.id === row.originalUser.id) {
+        await refreshUser()
+      }
       toast({
         title: 'Acesso atualizado',
         description: `Acesso do usuário ${nextVal ? 'habilitado' : 'desabilitado'} com sucesso.`,
@@ -412,6 +415,9 @@ export default function UsersPage() {
           member_nome: formData.member_nome || '',
           service_id: formData.service_id || '',
         })
+        if (currentUser?.id === editingUser.id) {
+          await refreshUser()
+        }
         toast({ title: 'Sucesso', description: 'Usuário atualizado com sucesso!' })
       } else {
         await createUser({
@@ -1141,6 +1147,9 @@ export default function UsersPage() {
               setResettingPassword(true)
               try {
                 await adminResetUserPassword(userToReset.id, newPasswordForUser)
+                if (currentUser?.id === userToReset.id) {
+                  await refreshUser()
+                }
                 toast({
                   title: 'Senha redefinida com sucesso!',
                   description: `A nova senha foi gravada para o usuário ${userToReset.email}.`,

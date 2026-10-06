@@ -108,11 +108,12 @@ export function ChangePasswordModal({
     setLoading(true)
     try {
       await changeOwnPassword(user.id, oldPassword, newPassword)
+      // Após a troca e reautenticação automática no service, atualiza o usuário no contexto
       await refreshUser()
       setSuccess(true)
       toast({
         title: 'Senha definida com sucesso!',
-        description: 'Sua nova senha foi salva com segurança e seu acesso foi liberado.',
+        description: 'Sua nova senha foi salva com segurança e seu acesso foi mantido ativo.',
       })
       setTimeout(() => {
         resetForm()

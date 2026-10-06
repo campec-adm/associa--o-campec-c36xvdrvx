@@ -38,9 +38,48 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const refreshUser = async () => {
     if (pb.authStore.isValid && pb.authStore.record) {
       try {
+        // Tenta renovar o token e dados via authRefresh() se possível
+        try {
+          const authRefreshData = await pb.collection('users').authRefresh<User>()
+          if (authRefreshData?.record) {
+            setUser(authRefreshData.record)
+            return
+          }
+        } catch (refreshErr: unknown) {
+          // Se authRefresh falhou por 401 ou 404, o token no servidor expirou ou foi invalidado
+          const status =
+            refreshErr && typeof refreshErr === 'object' && 'status' in refreshErr
+              ? Number((refreshErr as { status?: unknown }).status)
+              : 0
+          if (status === 401 || status === 404) {
+            console.warn(
+              '[AuthContext] Sessão rejeitada pelo backend (401/404) ao renovar token:',
+              refreshErr,
+            )
+            // Não limpamos silenciosamente se o usuário ainda tem o record; tentamos buscar getOne
+          }
+        }
+
         const refreshed = await pb.collection('users').getOne<User>(pb.authStore.record.id)
         setUser(refreshed)
-      } catch {
+      } catch (err: unknown) {
+        const status =
+          err && typeof err === 'object' && 'status' in err
+            ? Number((err as { status?: unknown }).status)
+            : 0
+
+        // Se o backend explicitamente retornou 401/404 na leitura do perfil com o token atual,
+        // a sessão está irrevogavelmente inválida no servidor.
+        if (status === 401 || status === 404) {
+          console.error(
+            '[AuthContext] Sessão do usuário não é mais válida no backend (status ' + status + ').',
+          )
+          pb.authStore.clear()
+          setUser(null)
+          return
+        }
+
+        // Para falhas pontuais de rede (offline, timeout), mantém o modelo que já estava em memória
         setUser(mapAuthModel(pb.authStore.record))
       }
     } else {

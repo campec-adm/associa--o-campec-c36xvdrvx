@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { RecordModel } from 'pocketbase'
 import { User, Member, PerfilType } from '@/types/association'
 
 export async function getUsers() {
@@ -8,7 +9,21 @@ export async function getUsers() {
 }
 
 export async function updateUser(id: string, data: Partial<User>) {
-  return await pb.collection('users').update<User>(id, data)
+  const updated = await pb.collection('users').update<User>(id, data)
+
+  // Se o usuário editado for o próprio usuário autenticado no cliente,
+  // renova a sessão para refletir os dados atualizados (nome, perfil, etc.) no authStore.
+  if (pb.authStore.isValid && pb.authStore.record && pb.authStore.record.id === id) {
+    try {
+      await pb.collection('users').authRefresh<User>()
+    } catch {
+      // Se não conseguiu dar authRefresh mas a atualização de dados foi 200,
+      // salva o record atualizado no authStore mantendo o token atual.
+      pb.authStore.save(pb.authStore.token, updated as unknown as RecordModel)
+    }
+  }
+
+  return updated
 }
 
 /**
@@ -17,12 +32,28 @@ export async function updateUser(id: string, data: Partial<User>) {
  * Limpa a flag must_change_password para false após a troca.
  */
 export async function changeOwnPassword(userId: string, oldPassword: string, newPassword: string) {
-  return await pb.collection('users').update<User>(userId, {
+  const updated = await pb.collection('users').update<User>(userId, {
     oldPassword,
     password: newPassword,
     passwordConfirm: newPassword,
     must_change_password: false,
   })
+
+  // Se o usuário que teve a senha alterada for o usuário atualmente autenticado no cliente,
+  // o PocketBase invalida o tokenKey anterior. Reautenticamos imediatamente com a nova senha
+  // para que o cliente receba um novo JWT válido e continue na mesma tela sem 404/401 nem logout.
+  if (pb.authStore.isValid && pb.authStore.record && pb.authStore.record.id === userId) {
+    const authEmail = pb.authStore.record.email || updated.email
+    if (authEmail) {
+      try {
+        await pb.collection('users').authWithPassword<User>(authEmail, newPassword)
+      } catch (authErr) {
+        console.warn('[changeOwnPassword] Falha ao reautenticar automaticamente:', authErr)
+      }
+    }
+  }
+
+  return updated
 }
 
 /**
@@ -30,11 +61,27 @@ export async function changeOwnPassword(userId: string, oldPassword: string, new
  * Ao redefinir, marca must_change_password = true para exigir troca no próximo acesso do operador.
  */
 export async function adminResetUserPassword(userId: string, newPassword: string) {
-  return await pb.collection('users').update<User>(userId, {
+  const updated = await pb.collection('users').update<User>(userId, {
     password: newPassword,
     passwordConfirm: newPassword,
     must_change_password: true,
   })
+
+  // Caso raro: se o admin estiver redefinindo a senha da sua própria conta logada,
+  // reautentica para não invalidar a sessão do próprio admin.
+  // Se for de outro usuário, a sessão do admin permanece intacta.
+  if (pb.authStore.isValid && pb.authStore.record && pb.authStore.record.id === userId) {
+    const authEmail = pb.authStore.record.email || updated.email
+    if (authEmail) {
+      try {
+        await pb.collection('users').authWithPassword<User>(authEmail, newPassword)
+      } catch (authErr) {
+        console.warn('[adminResetUserPassword] Falha ao reautenticar sessão própria:', authErr)
+      }
+    }
+  }
+
+  return updated
 }
 
 export async function createUser(data: {
