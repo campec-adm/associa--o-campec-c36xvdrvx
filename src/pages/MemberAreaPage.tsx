@@ -646,7 +646,7 @@ export default function MemberAreaPage() {
           {/* SESSÃO: DEPENDENTES E BENEFICIÁRIOS VINCULADOS */}
           <Card className="border-slate-200 bg-white shadow-sm">
             <CardHeader className="border-b border-slate-100 py-3.5">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-2">
                   <Users2 className="h-5 w-5 text-teal-800" />
                   <CardTitle className="text-base font-bold text-slate-900">
@@ -656,9 +656,14 @@ export default function MemberAreaPage() {
                     {dependents.length}
                   </Badge>
                 </div>
-                <span className="text-xs text-slate-500">
-                  Registros vinculados ao CPF {formatCpf(member.cpf)}
-                </span>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                  <span>Registros vinculados ao CPF {formatCpf(member.cpf)}</span>
+                  <span className="hidden sm:inline text-slate-300">•</span>
+                  <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                    <Info className="h-3 w-3 text-teal-700" />
+                    Alterações exclusivamente via formulário de adesão/atualização
+                  </span>
+                </div>
               </div>
             </CardHeader>
 
@@ -724,6 +729,17 @@ export default function MemberAreaPage() {
                             </p>
                           )}
                         </div>
+                      </div>
+
+                      {/* Rodapé discreto orientador: dependente gera direitos, alteração só via formulário */}
+                      <div className="mt-3 border-t border-slate-100 pt-2 text-right">
+                        <span
+                          className="text-[11px] text-slate-400 hover:text-teal-700 cursor-pointer"
+                          title="Como dependente gera direitos, alterações devem ser feitas exclusivamente pelo formulário de adesão/atualização."
+                          onClick={handleGoToAdhesion}
+                        >
+                          Alterações pelo formulário de adesão &rarr;
+                        </span>
                       </div>
                     </div>
                   ))}
