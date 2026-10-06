@@ -336,6 +336,12 @@ export default function MemberAreaPage() {
     navigate(`/adesao?cpf=${clean}`)
   }
 
+  const handleGoToAgenda = () => {
+    if (!member) return
+    const clean = normalizeCpf(member.cpf)
+    navigate(`/agenda?cpf=${clean}`)
+  }
+
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       {/* Cabeçalho da Página */}
@@ -768,7 +774,7 @@ export default function MemberAreaPage() {
             </CardContent>
           </Card>
 
-          {/* SESSÃO: GRADE DOS 6 CARDS DE SERVIÇOS E AUXÍLIOS */}
+          {/* SESSÃO: GRADE DE CARDS DE SERVIÇOS E AUXÍLIOS */}
           <div className="space-y-3">
             <div>
               <h3 className="text-lg font-bold text-slate-900">Serviços e Solicitações</h3>
@@ -805,6 +811,38 @@ export default function MemberAreaPage() {
                   </p>
                   <div className="mt-3 flex items-center text-xs font-semibold text-teal-800">
                     <span>Acessar formulário</span>
+                    <ChevronRight className="ml-1 h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* CARD 2: Agendar Serviços (Leva a /agenda pré-carregando o CPF) */}
+              <Card
+                onClick={handleGoToAgenda}
+                className="group relative cursor-pointer border-slate-200 bg-white shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:border-teal-600 hover:shadow-md"
+              >
+                <div className="absolute right-4 top-4 rounded-full bg-teal-50 p-2 text-teal-800 transition-colors group-hover:bg-teal-800 group-hover:text-white">
+                  <ArrowRight className="h-4 w-4" />
+                </div>
+                <CardHeader className="pb-2">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-teal-800 text-white shadow-sm">
+                    <Calendar className="h-6 w-6" />
+                  </div>
+                  <CardTitle className="pt-2 text-base font-bold text-slate-900">
+                    Agendar Serviços
+                  </CardTitle>
+                  <CardDescription className="text-xs text-slate-500">
+                    Consultas jurídicas, massoterapia e atendimentos
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="pt-0">
+                  <p className="text-xs text-slate-600">
+                    Abre a agenda de serviços com o associado titular{' '}
+                    <strong>{member.nome.split(' ')[0]}</strong> pré-identificado no fluxo de
+                    agendamento.
+                  </p>
+                  <div className="mt-3 flex items-center text-xs font-semibold text-teal-800">
+                    <span>Agendar horário</span>
                     <ChevronRight className="ml-1 h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
                   </div>
                 </CardContent>
