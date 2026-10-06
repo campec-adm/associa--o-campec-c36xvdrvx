@@ -404,6 +404,61 @@ export async function unblockAppointmentSlot(appointmentId: string) {
   return await deleteAppointment(appointmentId)
 }
 
+// Bloquear múltiplos horários / dia inteiro de um profissional
+export async function blockDaySlots(params: {
+  serviceId: string
+  dateStr: string // Formato YYYY-MM-DD
+  slots: string[] // Lista de horários 'HH:mm'
+  motivo?: string
+  bloqueadoPor: string
+}): Promise<{ blockedCount: number; skippedCount: number }> {
+  let blockedCount = 0
+  let skippedCount = 0
+
+  for (const timeStr of params.slots) {
+    const fullIsoDate = `${params.dateStr}T${timeStr}:00.000Z`
+    try {
+      await blockAppointmentSlot({
+        serviceId: params.serviceId,
+        dataHora: fullIsoDate,
+        motivo: params.motivo || 'Dia bloqueado pela administração',
+        bloqueadoPor: params.bloqueadoPor,
+      })
+      blockedCount++
+    } catch (err) {
+      console.warn(`Horário ${timeStr} já ocupado ou bloqueado no dia ${params.dateStr}:`, err)
+      skippedCount++
+    }
+  }
+
+  return { blockedCount, skippedCount }
+}
+
+// Desbloquear todos os bloqueios de um dia específico para um profissional
+export async function unblockDaySlots(params: {
+  serviceId: string
+  dateStr: string // Formato YYYY-MM-DD
+}): Promise<{ unblockedCount: number }> {
+  const startIso = `${params.dateStr}T00:00:00.000Z`
+  const endIso = `${params.dateStr}T23:59:59.999Z`
+
+  const list = await pb.collection('appointments').getFullList<Appointment>({
+    filter: `service = '${params.serviceId}' && (status = 'bloqueado' || bloqueado = true) && data_hora >= '${startIso}' && data_hora <= '${endIso}'`,
+  })
+
+  let unblockedCount = 0
+  for (const item of list) {
+    try {
+      await deleteAppointment(item.id)
+      unblockedCount++
+    } catch (err) {
+      console.warn(`Erro ao desbloquear appointment ${item.id}:`, err)
+    }
+  }
+
+  return { unblockedCount }
+}
+
 // =================== VERIFICAÇÃO DE ADIMPLÊNCIA ===================
 /**
  * Retorna se o associado está inadimplente (tem mensalidades com status 'atrasado' ou 'pendente' com mes_referencia já vencido)
