@@ -1,16 +1,6 @@
 import React from 'react'
 import { useNavigate } from 'react-router-dom'
-import {
-  Users,
-  User,
-  Phone,
-  Mail,
-  ShieldAlert,
-  Edit2,
-  ExternalLink,
-  Calendar,
-  Building,
-} from 'lucide-react'
+import { Users, User, Phone, Mail, ShieldAlert, ExternalLink } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -39,7 +29,6 @@ export function DependentDetailModal({
   dependent: dep,
   open,
   onOpenChange,
-  onEdit,
 }: DependentDetailModalProps) {
   const navigate = useNavigate()
 
@@ -145,19 +134,35 @@ export function DependentDetailModal({
           </div>
         </div>
 
-        <DialogFooter className="border-t border-slate-100 pt-3 flex flex-row items-center justify-between sm:justify-between gap-2">
-          {onEdit ? (
+        {/* Aviso orientador: dependente gera direitos */}
+        <div className="rounded-lg bg-teal-50/60 border border-teal-100 p-3 text-xs text-slate-600 flex items-start gap-2">
+          <ShieldAlert className="h-4 w-4 text-teal-700 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <p className="font-semibold text-teal-950">
+              Alterações exclusivamente via formulário de adesão/atualização
+            </p>
+            <p className="text-[11px] text-slate-600 leading-relaxed">
+              Como dependentes geram direitos e reflexos estatutários, qualquer alteração cadastral
+              deve ser solicitada e registrada pelo formulário oficial de recadastramento.
+            </p>
+          </div>
+        </div>
+
+        <DialogFooter className="border-t border-slate-100 pt-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+          {dep.cpf_titular ? (
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={() => {
                 onOpenChange(false)
-                onEdit(dep)
+                const cleanCpf = dep.cpf_titular.replace(/\D/g, '')
+                navigate(`/adesao?cpf=${cleanCpf}`)
               }}
-              className="text-xs gap-1.5 text-slate-700"
+              className="text-xs gap-1.5 text-teal-800 border-teal-200 hover:bg-teal-50 hover:text-teal-900 justify-center"
+              title="Acessar formulário de adesão/atualização pré-preenchido com o CPF do associado titular"
             >
-              <Edit2 className="h-3.5 w-3.5" /> Editar Cadastro
+              <ExternalLink className="h-3.5 w-3.5" /> Alterações via Formulário de Adesão &rarr;
             </Button>
           ) : (
             <div />
@@ -168,7 +173,7 @@ export function DependentDetailModal({
             variant="default"
             size="sm"
             onClick={() => onOpenChange(false)}
-            className="bg-[#0F3A4D] hover:bg-[#0C2F3D] text-white text-xs h-8 px-4"
+            className="bg-[#0F3A4D] hover:bg-[#0C2F3D] text-white text-xs h-8 px-4 self-end sm:self-auto"
           >
             Fechar
           </Button>

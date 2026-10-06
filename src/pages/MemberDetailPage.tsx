@@ -18,7 +18,7 @@ import {
   AlertCircle,
   AlertTriangle,
   Users2,
-  Plus,
+  Info,
   Trash2,
   FileText,
   FileImage,
@@ -68,7 +68,6 @@ import {
   ExclusionReason,
 } from '@/types/association'
 import { MemberModal } from '@/components/MemberModal'
-import { DependentModal } from '@/components/DependentModal'
 import { DependentDetailModal } from '@/components/DependentDetailModal'
 import { DocumentUploadModal } from '@/components/DocumentUploadModal'
 import { DocumentBatchImportModal } from '@/components/DocumentBatchImportModal'
@@ -121,7 +120,6 @@ export default function MemberDetailPage() {
   const [documents, setDocuments] = useState<AssociationDocument[]>([])
 
   // Modal de Dependente no contexto do associado
-  const [dependentModalOpen, setDependentModalOpen] = useState(false)
   const [dependentDetailOpen, setDependentDetailOpen] = useState(false)
   const [selectedDependent, setSelectedDependent] = useState<Dependent | null>(null)
   const [deleteDepId, setDeleteDepId] = useState<string | null>(null)
@@ -316,13 +314,6 @@ export default function MemberDetailPage() {
         description: err instanceof Error ? err.message : 'Falha ao remover.',
         variant: 'destructive',
       })
-    }
-  }
-
-  const reloadDependents = async () => {
-    if (member?.cpf) {
-      const deps = await getDependentsByMemberCpf(member.cpf)
-      setDependents(deps)
     }
   }
 
@@ -836,20 +827,35 @@ export default function MemberDetailPage() {
                 </p>
               </div>
 
-              <Button
-                onClick={() => {
-                  setSelectedDependent(null)
-                  setDependentModalOpen(true)
-                }}
-                disabled={!member.cpf}
-                size="sm"
-                className="bg-[#2E9E6B] text-white hover:bg-[#258257] gap-1.5 text-xs h-8 shadow-xs self-start sm:self-auto"
-                title={
-                  !member.cpf ? 'Cadastre o CPF do associado para adicionar dependentes' : undefined
-                }
-              >
-                <Plus className="h-3.5 w-3.5" /> Adicionar Dependente
-              </Button>
+              {member.cpf ? (
+                <Button
+                  onClick={() => {
+                    const cleanCpf = member.cpf ? member.cpf.replace(/\D/g, '') : ''
+                    navigate(`/adesao?cpf=${cleanCpf}`)
+                  }}
+                  size="sm"
+                  className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-1.5 text-xs h-8 shadow-xs self-start sm:self-auto"
+                  title="Alterações cadastrais e inclusão de dependentes exclusivamente via formulário oficial de adesão/atualização"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" /> Alterações pelo formulário de adesão
+                  &rarr;
+                </Button>
+              ) : null}
+            </div>
+
+            {/* Aviso orientador: dependente gera direitos */}
+            <div className="rounded-lg bg-teal-50/70 border border-teal-200 p-3 text-xs text-slate-700 flex items-start gap-2.5">
+              <Info className="h-4 w-4 text-teal-800 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-semibold text-teal-950">
+                  Alterações exclusivamente via formulário de adesão/atualização
+                </p>
+                <p className="text-[11px] text-slate-600">
+                  Como dependente gera direitos e reflexos estatutários, a inclusão ou alteração de
+                  dados de dependentes deve ser feita exclusivamente pelo formulário de
+                  adesão/atualização cadastral (com conferência e assinatura).
+                </p>
+              </div>
             </div>
 
             {!member.cpf ? (
@@ -867,8 +873,8 @@ export default function MemberDetailPage() {
                   Nenhum dependente ou beneficiário vinculado.
                 </p>
                 <p className="text-slate-400 mt-0.5">
-                  Clique em &quot;Adicionar Dependente&quot; acima para registrar um dependente ou
-                  beneficiário.
+                  Para incluir novos dependentes, utilize o formulário oficial de
+                  adesão/atualização.
                 </p>
               </div>
             ) : (
@@ -937,14 +943,14 @@ export default function MemberDetailPage() {
                             <Button
                               variant="ghost"
                               size="icon"
-                              title="Editar"
+                              title="Alterações exclusivamente pelo formulário de adesão"
                               onClick={() => {
-                                setSelectedDependent(dep)
-                                setDependentModalOpen(true)
+                                const cleanCpf = member.cpf ? member.cpf.replace(/\D/g, '') : ''
+                                navigate(`/adesao?cpf=${cleanCpf}`)
                               }}
-                              className="h-7 w-7 text-slate-600 hover:bg-slate-100"
+                              className="h-7 w-7 text-teal-800 hover:bg-teal-50"
                             >
-                              <Edit2 className="h-3 w-3" />
+                              <ExternalLink className="h-3.5 w-3.5" />
                             </Button>
                             <Button
                               variant="ghost"
@@ -1294,24 +1300,11 @@ export default function MemberDetailPage() {
         memberToEdit={member}
         onSuccess={fetchAllDetails}
       />
-      {/* Modal Detalhes do Dependente */}
+      {/* Modal Detalhes do Dependente (somente consulta, sem edição direta) */}
       <DependentDetailModal
         open={dependentDetailOpen}
         onOpenChange={setDependentDetailOpen}
         dependent={selectedDependent}
-        onEdit={(dep) => {
-          setSelectedDependent(dep)
-          setDependentModalOpen(true)
-        }}
-      />
-      {/* Modal Adicionar/Editar Dependente com vínculo fixado */}
-      <DependentModal
-        open={dependentModalOpen}
-        onOpenChange={setDependentModalOpen}
-        dependentToEdit={selectedDependent}
-        fixedTitularCpf={member.cpf}
-        fixedTitularNome={member.nome}
-        onSuccess={reloadDependents}
       />
       {/* Modal Prévia do Documento */}
       <DocumentPreviewModal

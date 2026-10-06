@@ -2,11 +2,9 @@ import React, { useState, useEffect, useCallback } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Users2,
-  UserPlus,
   FileSpreadsheet,
   Search,
   Eye,
-  Edit2,
   Trash2,
   ArrowUpDown,
   ChevronLeft,
@@ -14,6 +12,7 @@ import {
   ExternalLink,
   Phone,
   Mail,
+  Info,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -46,7 +45,6 @@ import {
   getSituacaoBadgeClass,
   getGrauParentescoLabel,
 } from '@/lib/constants/dependents'
-import { DependentModal } from '@/components/DependentModal'
 import { DependentDetailModal } from '@/components/DependentDetailModal'
 import { CsvImportModal } from '@/components/CsvImportModal'
 
@@ -69,7 +67,6 @@ export default function DependentsPage() {
   const [sortField, setSortField] = useState('nome')
 
   // Modais
-  const [modalOpen, setModalOpen] = useState(false)
   const [detailModalOpen, setDetailModalOpen] = useState(false)
   const [selectedDependent, setSelectedDependent] = useState<Dependent | null>(null)
   const [csvModalOpen, setCsvModalOpen] = useState(false)
@@ -166,16 +163,42 @@ export default function DependentsPage() {
           </Button>
 
           <Button
-            onClick={() => {
-              setSelectedDependent(null)
-              setModalOpen(true)
-            }}
+            onClick={() => navigate('/adesao')}
             className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-2 h-10 shadow-sm"
+            title="Inclusão e alteração de dependentes exclusivamente via formulário de adesão/atualização"
           >
-            <UserPlus className="h-4 w-4" />
-            Novo Dependente
+            <ExternalLink className="h-4 w-4" />
+            Formulário de Adesão / Atualização
           </Button>
         </div>
+      </div>
+
+      {/* Banner Orientador: dependente gera direitos */}
+      <div className="rounded-xl border border-teal-200 bg-teal-50/70 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <div className="rounded-full bg-teal-100 p-2 text-teal-800 shrink-0 mt-0.5">
+            <Info className="h-5 w-5" />
+          </div>
+          <div>
+            <h3 className="text-sm font-bold text-teal-950">
+              Alterações exclusivamente via formulário de adesão/atualização
+            </h3>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Como dependentes geram direitos e reflexos estatutários, qualquer inclusão ou
+              alteração de dados deve ser realizada pelo formulário oficial de
+              adesão/recadastramento (/adesao), nunca por edição direta nesta tela.
+            </p>
+          </div>
+        </div>
+
+        <Button
+          onClick={() => navigate('/adesao')}
+          variant="outline"
+          size="sm"
+          className="border-teal-300 text-teal-900 hover:bg-teal-100/60 font-semibold text-xs shrink-0 self-start sm:self-auto gap-1.5"
+        >
+          <ExternalLink className="h-3.5 w-3.5" /> Acessar Formulário &rarr;
+        </Button>
       </div>
 
       {/* Filtros e Busca */}
@@ -366,17 +389,19 @@ export default function DependentsPage() {
                   <Button
                     size="sm"
                     variant="ghost"
+                    title="Alterações exclusivamente pelo formulário de adesão"
                     onClick={() => {
-                      setSelectedDependent(dep)
-                      setModalOpen(true)
+                      const cleanCpf = dep.cpf_titular ? dep.cpf_titular.replace(/\D/g, '') : ''
+                      navigate(`/adesao?cpf=${cleanCpf}`)
                     }}
-                    className="h-8 text-xs"
+                    className="h-8 text-xs text-teal-800 hover:bg-teal-50"
                   >
-                    <Edit2 className="h-3.5 w-3.5 text-slate-600" />
+                    <ExternalLink className="h-3.5 w-3.5" />
                   </Button>
                   <Button
                     size="sm"
                     variant="ghost"
+                    title="Excluir"
                     onClick={() => setDeleteConfirmId(dep.id)}
                     className="h-8 text-xs text-red-500 hover:bg-red-50"
                   >
@@ -523,14 +548,16 @@ export default function DependentsPage() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          title="Editar Cadastro"
+                          title="Alterações exclusivamente pelo formulário de adesão"
                           onClick={() => {
-                            setSelectedDependent(dep)
-                            setModalOpen(true)
+                            const cleanCpf = dep.cpf_titular
+                              ? dep.cpf_titular.replace(/\D/g, '')
+                              : ''
+                            navigate(`/adesao?cpf=${cleanCpf}`)
                           }}
-                          className="h-8 w-8 text-slate-600 hover:bg-slate-100"
+                          className="h-8 w-8 text-teal-800 hover:bg-teal-50"
                         >
-                          <Edit2 className="h-3.5 w-3.5" />
+                          <ExternalLink className="h-4 w-4" />
                         </Button>
                         <Button
                           variant="ghost"
@@ -579,23 +606,11 @@ export default function DependentsPage() {
         </div>
       </div>
 
-      {/* Modal Detalhes/Visualização */}
+      {/* Modal Detalhes/Visualização (somente consulta, sem edição direta) */}
       <DependentDetailModal
         open={detailModalOpen}
         onOpenChange={setDetailModalOpen}
         dependent={selectedDependent}
-        onEdit={(dep) => {
-          setSelectedDependent(dep)
-          setModalOpen(true)
-        }}
-      />
-
-      {/* Modal Cadastro/Edição */}
-      <DependentModal
-        open={modalOpen}
-        onOpenChange={setModalOpen}
-        dependentToEdit={selectedDependent}
-        onSuccess={fetchDependentsList}
       />
 
       {/* Modal Importar CSV */}
