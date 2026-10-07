@@ -622,8 +622,8 @@ export default function ServicesPage() {
 
   return (
     <div className="space-y-6">
-      {/* Top Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      {/* Top Header & Barra de Ações Rápidas */}
+      <div className="space-y-3">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-[#0F3A4D] flex items-center gap-2">
             <CalendarDays className="h-7 w-7 text-[#2E9E6B]" />
@@ -635,44 +635,45 @@ export default function ServicesPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+        {/* Botões de Ação posicionados abaixo do descritivo em linha sem barra de rolagem */}
+        <div className="flex flex-wrap items-center gap-2 pt-1">
           <Button
             onClick={() => handleOpenBlockSlotModal()}
             variant="outline"
             size="sm"
-            className="border-amber-400 text-amber-900 hover:bg-amber-50 gap-1.5 h-9 px-3 text-xs shrink-0 shadow-sm font-medium"
+            className="border-amber-400 text-amber-900 hover:bg-amber-50 gap-1.5 h-8 px-2.5 sm:px-3 text-xs shadow-sm font-medium"
             title="Bloquear um horário específico de um profissional"
           >
             <Lock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-            <span className="whitespace-nowrap">Bloquear Horário</span>
+            <span>Bloquear Horário</span>
           </Button>
 
           <Button
             onClick={() => handleOpenBlockDayModal()}
             variant="outline"
             size="sm"
-            className="border-red-300 text-red-800 hover:bg-red-50 gap-1.5 h-9 px-3 text-xs shrink-0 shadow-sm font-medium"
+            className="border-red-300 text-red-800 hover:bg-red-50 gap-1.5 h-8 px-2.5 sm:px-3 text-xs shadow-sm font-medium"
             title="Bloquear o dia inteiro de um profissional (fechar agenda do dia)"
           >
             <Ban className="h-3.5 w-3.5 text-red-600 shrink-0" />
-            <span className="whitespace-nowrap">Bloquear Dia</span>
+            <span>Bloquear Dia</span>
           </Button>
 
           <Button
             onClick={() => setServiceCrudModalOpen(true)}
             variant="outline"
             size="sm"
-            className="border-teal-700/30 text-[#0F3A4D] hover:bg-teal-50 gap-1.5 h-9 px-3 text-xs shrink-0 shadow-sm font-medium"
+            className="border-teal-700/30 text-[#0F3A4D] hover:bg-teal-50 gap-1.5 h-8 px-2.5 sm:px-3 text-xs shadow-sm font-medium"
             title="Gerenciar cadastro de profissionais e prestadores"
           >
             <Briefcase className="h-3.5 w-3.5 text-[#2E9E6B] shrink-0" />
-            <span className="whitespace-nowrap">Gerenciar Profissionais</span>
+            <span>Gerenciar Profissionais</span>
           </Button>
 
-          <a href="/agenda" className="shrink-0 inline-flex">
+          <a href="/agenda" className="inline-flex">
             <Button
               size="sm"
-              className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-1.5 h-9 px-3.5 text-xs shadow-sm font-semibold whitespace-nowrap"
+              className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-1.5 h-8 px-3 text-xs shadow-sm font-semibold"
             >
               <CalendarDays className="h-3.5 w-3.5 text-[#2E9E6B] shrink-0" />
               <span>Agendar Serviços</span>

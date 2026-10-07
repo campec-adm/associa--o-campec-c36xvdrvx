@@ -647,19 +647,21 @@ export default function Layout() {
               </Button>
             </div>
 
-            {/* Quick Action: Alterar Senha no Top Header */}
-            <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-slate-200">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setChangePasswordOpen(true)}
-                className="h-9 text-xs text-slate-700 hover:text-[#0F3A4D] hover:bg-slate-50 gap-1.5 border-slate-300"
-                title="Alterar minha senha de acesso"
-              >
-                <KeyRound className="h-3.5 w-3.5 text-[#2E9E6B]" />
-                <span className="hidden md:inline">Trocar Senha</span>
-              </Button>
-            </div>
+            {/* Quick Action: Alterar Senha no Top Header (ocultado em /servicos a pedido do usuário) */}
+            {!location.pathname.startsWith('/servicos') && (
+              <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-slate-200">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setChangePasswordOpen(true)}
+                  className="h-9 text-xs text-slate-700 hover:text-[#0F3A4D] hover:bg-slate-50 gap-1.5 border-slate-300"
+                  title="Alterar minha senha de acesso"
+                >
+                  <KeyRound className="h-3.5 w-3.5 text-[#2E9E6B]" />
+                  <span className="hidden md:inline">Trocar Senha</span>
+                </Button>
+              </div>
+            )}
           </div>
         </header>
 
