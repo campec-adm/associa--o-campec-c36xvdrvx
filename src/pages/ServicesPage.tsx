@@ -1,16 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import {
   CalendarDays,
-  Plus,
   Clock,
-  User,
-  Filter,
-  CheckCircle,
-  AlertCircle,
   ChevronLeft,
   ChevronRight,
   Briefcase,
-  Users2,
   Trash2,
   Eye,
   Mail,
@@ -45,8 +39,6 @@ import {
   updateService,
   deleteService,
   getAppointments,
-  createAppointment,
-  updateAppointment,
   deleteAppointment,
   sendAppointmentConfirmationEmail,
   generateAppointmentIcs,
@@ -58,15 +50,7 @@ import {
   unblockDaySlots,
 } from '@/services/services'
 import { formatCpf } from '@/lib/cpf'
-import { getAllMembersSimple } from '@/services/members'
-import {
-  ServiceItem,
-  Appointment,
-  Member,
-  ServiceType,
-  AppointmentStatus,
-  ProfessionalSchedule,
-} from '@/types/association'
+import { ServiceItem, Appointment, ServiceType, ProfessionalSchedule } from '@/types/association'
 import { useRealtime } from '@/hooks/use-realtime'
 
 export default function ServicesPage() {
@@ -75,7 +59,6 @@ export default function ServicesPage() {
 
   const [services, setServices] = useState<ServiceItem[]>([])
   const [appointments, setAppointments] = useState<Appointment[]>([])
-  const [members, setMembers] = useState<Member[]>([])
   const [schedules, setSchedules] = useState<ProfessionalSchedule[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -87,7 +70,6 @@ export default function ServicesPage() {
   const [weekOffset, setWeekOffset] = useState(0)
 
   // Modais
-  const [appointmentModalOpen, setAppointmentModalOpen] = useState(false)
   const [serviceCrudModalOpen, setServiceCrudModalOpen] = useState(false)
   const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null)
   const [detailModalOpen, setDetailModalOpen] = useState(false)
@@ -122,21 +104,6 @@ export default function ServicesPage() {
     motivo: '',
   })
 
-  // Formulário de Agendamento
-  const [appForm, setAppForm] = useState<{
-    service: string
-    member: string
-    data: string
-    hora: string
-    observacao: string
-  }>({
-    service: '',
-    member: '',
-    data: new Date().toISOString().substring(0, 10),
-    hora: '09:00',
-    observacao: '',
-  })
-
   // Formulário de CRUD Profissional / Serviço
   const [editingServiceId, setEditingServiceId] = useState<string | null>(null)
   const [serviceForm, setServiceForm] = useState<{
@@ -158,15 +125,13 @@ export default function ServicesPage() {
   const fetchData = useCallback(async () => {
     try {
       setLoading(true)
-      const [sRes, aRes, mRes, scRes] = await Promise.all([
+      const [sRes, aRes, scRes] = await Promise.all([
         getServices(),
         getAppointments(),
-        getAllMembersSimple(),
         getProfessionalSchedules(),
       ])
       setServices(sRes)
       setAppointments(aRes)
-      setMembers(mRes)
       setSchedules(scRes)
     } catch (err) {
       console.error(err)
@@ -494,77 +459,6 @@ export default function ServicesPage() {
     })
     return `Semana de ${start} a ${end}`
   }, [weekDays])
-
-  const handleOpenAppointmentModal = (serviceId?: string, dateStr?: string) => {
-    setAppForm({
-      service: serviceId || services[0]?.id || '',
-      member: members[0]?.id || '',
-      data: dateStr || new Date().toISOString().substring(0, 10),
-      hora: '09:00',
-      observacao: '',
-    })
-    setAppointmentModalOpen(true)
-  }
-
-  const handleSaveAppointment = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!appForm.service || !appForm.member) {
-      toast({
-        title: 'Atenção',
-        description: 'Selecione o profissional e o associado.',
-        variant: 'destructive',
-      })
-      return
-    }
-
-    try {
-      const fullIsoDate = `${appForm.data}T${appForm.hora}:00.000Z`
-
-      // Validação frontend prévia de bloqueio ou choque para resposta imediata
-      const existingApp = appointments.find((a) => {
-        if (a.service !== appForm.service) return false
-        if (a.status === 'cancelado') return false
-        const aTime = new Date(a.data_hora).getTime()
-        const targetTime = new Date(fullIsoDate).getTime()
-        return Math.abs(aTime - targetTime) < 25 * 60 * 1000
-      })
-
-      if (existingApp) {
-        if (existingApp.bloqueado || existingApp.status === 'bloqueado') {
-          toast({
-            title: 'Horário Bloqueado',
-            description: `Este horário está bloqueado: "${existingApp.motivo_bloqueio || 'Bloqueado pela administração'}". Desbloqueie-o antes de agendar.`,
-            variant: 'destructive',
-          })
-          return
-        }
-        toast({
-          title: 'Horário Ocupado',
-          description: 'Já existe um agendamento para este profissional neste mesmo horário.',
-          variant: 'destructive',
-        })
-        return
-      }
-
-      await createAppointment({
-        service: appForm.service,
-        member: appForm.member,
-        data_hora: fullIsoDate,
-        status: 'agendado',
-        observacao: appForm.observacao,
-      })
-
-      toast({ title: 'Agendamento confirmado!', description: 'Horário reservado com sucesso.' })
-      setAppointmentModalOpen(false)
-      fetchData()
-    } catch (err: unknown) {
-      toast({
-        title: 'Conflito ou Erro',
-        description: err instanceof Error ? err.message : 'Falha ao agendar.',
-        variant: 'destructive',
-      })
-    }
-  }
 
   const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -1026,22 +920,7 @@ export default function ServicesPage() {
               </div>
 
               {/* Ações inferiores da coluna do dia */}
-              <div className="mt-3 pt-2 border-t border-slate-100 flex items-center gap-1.5">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() =>
-                    handleOpenAppointmentModal(
-                      filterServiceId !== 'todos' ? filterServiceId : undefined,
-                      dateStr,
-                    )
-                  }
-                  className="flex-1 text-[11px] text-[#0F3A4D] hover:bg-teal-50 border border-dashed border-teal-200 h-7"
-                  title="Agendar associado neste dia"
-                >
-                  <Plus className="h-3 w-3 mr-0.5" /> Agendar
-                </Button>
-
+              <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-end">
                 <Button
                   variant="outline"
                   size="sm"
@@ -1051,121 +930,17 @@ export default function ServicesPage() {
                       dateStr,
                     )
                   }
-                  className="text-[10px] text-amber-800 border-amber-300 hover:bg-amber-50 h-7 px-2"
+                  className="w-full text-xs text-amber-800 border-amber-300 hover:bg-amber-50 h-7 px-2 gap-1.5"
                   title="Bloquear horário específico deste dia"
                 >
-                  <Lock className="h-3 w-3 text-amber-600" />
+                  <Lock className="h-3.5 w-3.5 text-amber-600" />
+                  <span>Bloquear Horário</span>
                 </Button>
               </div>
             </div>
           )
         })}
       </div>
-
-      {/* Modal: Novo Agendamento com Validação de Conflito */}
-      <Dialog open={appointmentModalOpen} onOpenChange={setAppointmentModalOpen}>
-        <DialogContent className="max-w-[500px] rounded-xl border-t-4 border-t-[#2E9E6B] p-6 shadow-2xl">
-          <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-[#0F3A4D]">
-              Novo Agendamento de Serviço
-            </DialogTitle>
-          </DialogHeader>
-
-          <form onSubmit={handleSaveAppointment} className="space-y-4 py-2 text-xs">
-            <div>
-              <label className="font-semibold text-slate-700 block mb-1">
-                Serviço & Profissional *
-              </label>
-              <Select
-                value={appForm.service}
-                onValueChange={(val) => setAppForm({ ...appForm, service: val })}
-              >
-                <SelectTrigger className="h-9">
-                  <SelectValue placeholder="Selecione o prestador..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {services.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.prestador} — {s.tipo.toUpperCase()} ({s.horario || 'Horário comercial'})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div>
-              <label className="font-semibold text-slate-700 block mb-1">Associado *</label>
-              <Select
-                value={appForm.member}
-                onValueChange={(val) => setAppForm({ ...appForm, member: val })}
-              >
-                <SelectTrigger className="h-9">
-                  <SelectValue placeholder="Selecione o associado..." />
-                </SelectTrigger>
-                <SelectContent className="max-h-56">
-                  {members.map((m) => (
-                    <SelectItem key={m.id} value={m.id}>
-                      {m.nome} (CPF: {m.cpf || '-'})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Data *</label>
-                <Input
-                  type="date"
-                  required
-                  value={appForm.data}
-                  onChange={(e) => setAppForm({ ...appForm, data: e.target.value })}
-                  className="h-9"
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Horário *</label>
-                <Input
-                  type="time"
-                  required
-                  value={appForm.hora}
-                  onChange={(e) => setAppForm({ ...appForm, hora: e.target.value })}
-                  className="h-9"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="font-semibold text-slate-700 block mb-1">Observações</label>
-              <Input
-                value={appForm.observacao}
-                onChange={(e) => setAppForm({ ...appForm, observacao: e.target.value })}
-                placeholder="Ex: Primeira consulta, trazer exames..."
-                className="h-9"
-              />
-            </div>
-
-            <div className="rounded-lg bg-teal-50 p-2.5 text-[11px] text-teal-800 border border-teal-200">
-              O sistema verifica automaticamente se já existe atendimento para o mesmo profissional
-              no intervalo selecionado para evitar choque de horários.
-            </div>
-
-            <DialogFooter className="pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setAppointmentModalOpen(false)}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D]">
-                Confirmar Agendamento
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
 
       {/* Modal: Gerenciar Profissionais / Tipos de Serviço */}
       <Dialog open={serviceCrudModalOpen} onOpenChange={setServiceCrudModalOpen}>
