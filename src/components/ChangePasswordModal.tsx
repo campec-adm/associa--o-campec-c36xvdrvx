@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { changeOwnPassword } from '@/services/users'
+import { extractFieldErrors, getErrorMessage } from '@/lib/pocketbase/errors'
 
 interface ChangePasswordModalProps {
   open: boolean
@@ -107,23 +108,37 @@ export function ChangePasswordModal({
       }, 1500)
     } catch (err: unknown) {
       console.error('Erro ao alterar senha:', err)
-      const message =
-        err && typeof err === 'object' && 'response' in err
-          ? JSON.stringify((err as { response?: unknown }).response)
-          : err instanceof Error
-            ? err.message
-            : String(err)
+      const fieldErrors = extractFieldErrors(err)
 
-      if (
-        message.toLowerCase().includes('oldpassword') ||
-        message.toLowerCase().includes('failed to authenticate') ||
-        message.toLowerCase().includes('invalid old password')
-      ) {
-        setErrorMsg('A senha atual informada está incorreta. Verifique e tente novamente.')
-      } else if (message.toLowerCase().includes('min')) {
-        setErrorMsg('A nova senha não atende aos requisitos mínimos de tamanho.')
+      if (fieldErrors.oldPassword) {
+        setErrorMsg(`Senha atual: ${fieldErrors.oldPassword}`)
+      } else if (fieldErrors.password) {
+        setErrorMsg(`Nova senha: ${fieldErrors.password}`)
+      } else if (fieldErrors.passwordConfirm) {
+        setErrorMsg(`Confirmação de senha: ${fieldErrors.passwordConfirm}`)
       } else {
-        setErrorMsg('Não foi possível alterar sua senha. Verifique se a senha atual está correta.')
+        const message = getErrorMessage(err)
+        const lower = message.toLowerCase()
+
+        if (
+          lower.includes('oldpassword') ||
+          lower.includes('failed to authenticate') ||
+          lower.includes('invalid old password')
+        ) {
+          setErrorMsg('A senha atual informada está incorreta. Verifique e tente novamente.')
+        } else if (lower.includes('min') || lower.includes('length')) {
+          setErrorMsg('A nova senha não atende aos requisitos mínimos de tamanho.')
+        } else if (
+          message &&
+          message !== 'An unexpected error occurred.' &&
+          !lower.includes('failed to update')
+        ) {
+          setErrorMsg(message)
+        } else {
+          setErrorMsg(
+            'Não foi possível alterar sua senha. Verifique se a senha atual está correta.',
+          )
+        }
       }
     } finally {
       setLoading(false)

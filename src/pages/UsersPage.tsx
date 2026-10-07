@@ -60,6 +60,7 @@ import {
   adminResetUserPassword,
   changeOwnPassword,
 } from '@/services/users'
+import { extractFieldErrors, getErrorMessage } from '@/lib/pocketbase/errors'
 import { getAllProfiles, normalizeProfileCode } from '@/services/profiles'
 import { searchMembersAutocomplete } from '@/services/diretoria'
 import { User, Member, ProfileRecord } from '@/types/association'
@@ -143,6 +144,7 @@ export default function UsersPage() {
   const [currentPasswordForUser, setCurrentPasswordForUser] = useState('')
   const [newPasswordForUser, setNewPasswordForUser] = useState('')
   const [confirmPasswordForUser, setConfirmPasswordForUser] = useState('')
+  const [adminOverrideWithoutOldPassword, setAdminOverrideWithoutOldPassword] = useState(false)
   const [resettingPassword, setResettingPassword] = useState(false)
   const [resetErrorMsg, setResetErrorMsg] = useState<string | null>(null)
   const isResettingSelf = Boolean(
@@ -798,6 +800,7 @@ export default function UsersPage() {
                                 setCurrentPasswordForUser('')
                                 setNewPasswordForUser('')
                                 setConfirmPasswordForUser('')
+                                setAdminOverrideWithoutOldPassword(false)
                                 setResetErrorMsg(null)
                                 setResetModalOpen(true)
                               }}
@@ -1114,28 +1117,48 @@ export default function UsersPage() {
             setCurrentPasswordForUser('')
             setNewPasswordForUser('')
             setConfirmPasswordForUser('')
+            setAdminOverrideWithoutOldPassword(false)
           }
         }}
       >
         <DialogContent
-          className={`max-w-[440px] rounded-xl border-t-4 p-6 shadow-2xl ${
-            isResettingSelf ? 'border-t-[#0F3A4D]' : 'border-t-amber-600'
+          className={`max-w-[460px] rounded-xl border-t-4 p-6 shadow-2xl ${
+            isResettingSelf && !adminOverrideWithoutOldPassword
+              ? 'border-t-[#0F3A4D]'
+              : 'border-t-amber-600'
           }`}
         >
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
               <KeyRound
-                className={`h-5 w-5 ${isResettingSelf ? 'text-[#2E9E6B]' : 'text-amber-600'}`}
+                className={`h-5 w-5 ${
+                  isResettingSelf && !adminOverrideWithoutOldPassword
+                    ? 'text-[#2E9E6B]'
+                    : 'text-amber-600'
+                }`}
               />
-              {isResettingSelf ? 'Alterar Minha Senha' : 'Redefinir Senha de Usuário'}
+              {isResettingSelf
+                ? adminOverrideWithoutOldPassword
+                  ? 'Redefinição Administrativa da Minha Conta'
+                  : 'Alterar Minha Senha'
+                : 'Redefinir Senha de Usuário'}
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500">
               {isResettingSelf ? (
-                <>
-                  Você está alterando a senha da sua{' '}
-                  <strong className="text-slate-700">própria conta</strong> ({currentUser?.email}).
-                  Por segurança, informe sua senha atual.
-                </>
+                adminOverrideWithoutOldPassword ? (
+                  <>
+                    Você está aplicando a{' '}
+                    <strong className="text-slate-700">redefinição administrativa</strong> na sua
+                    própria conta ({currentUser?.email}) como administrador, sem necessidade de
+                    informar a senha atual.
+                  </>
+                ) : (
+                  <>
+                    Você está alterando a senha da sua{' '}
+                    <strong className="text-slate-700">própria conta</strong> ({currentUser?.email}
+                    ). Por padrão, informe sua senha atual.
+                  </>
+                )
               ) : (
                 <>
                   Definir uma nova senha para{' '}
@@ -1154,7 +1177,9 @@ export default function UsersPage() {
               setResetErrorMsg(null)
               if (!userToReset) return
 
-              if (isResettingSelf && !currentPasswordForUser.trim()) {
+              const requiresCurrentPassword = isResettingSelf && !adminOverrideWithoutOldPassword
+
+              if (requiresCurrentPassword && !currentPasswordForUser.trim()) {
                 const msg = 'Informe a sua senha atual para alterar a senha da própria conta.'
                 setResetErrorMsg(msg)
                 toast({
@@ -1187,7 +1212,7 @@ export default function UsersPage() {
                 return
               }
 
-              if (isResettingSelf && newPasswordForUser === currentPasswordForUser) {
+              if (requiresCurrentPassword && newPasswordForUser === currentPasswordForUser) {
                 const msg = 'A nova senha deve ser diferente da senha atual.'
                 setResetErrorMsg(msg)
                 toast({
@@ -1212,22 +1237,34 @@ export default function UsersPage() {
               setResettingPassword(true)
               try {
                 if (isResettingSelf) {
-                  // Fluxo para a própria conta: exige senha atual e renova a sessão silenciosamente
-                  await changeOwnPassword(
-                    userToReset.id,
-                    currentPasswordForUser,
-                    newPasswordForUser,
-                  )
-                  await refreshUser()
-                  await loadData()
-                  toast({
-                    title: 'Senha alterada com sucesso!',
-                    description:
-                      'Sua nova senha foi gravada e sua sessão foi mantida ativa com sucesso.',
-                  })
+                  if (adminOverrideWithoutOldPassword) {
+                    // Administrador redefinindo a própria senha sem oldPassword
+                    await adminResetUserPassword(userToReset.id, newPasswordForUser, false)
+                    await refreshUser()
+                    await loadData()
+                    toast({
+                      title: 'Senha redefinida com sucesso!',
+                      description:
+                        'A redefinição administrativa da sua conta foi aplicada e sua sessão foi mantida ativa.',
+                    })
+                  } else {
+                    // Fluxo padrão para a própria conta: com validação de oldPassword
+                    await changeOwnPassword(
+                      userToReset.id,
+                      currentPasswordForUser,
+                      newPasswordForUser,
+                    )
+                    await refreshUser()
+                    await loadData()
+                    toast({
+                      title: 'Senha alterada com sucesso!',
+                      description:
+                        'Sua nova senha foi gravada e sua sessão foi mantida ativa com sucesso.',
+                    })
+                  }
                 } else {
                   // Fluxo para terceiros: redefinição administrativa (marca must_change_password)
-                  await adminResetUserPassword(userToReset.id, newPasswordForUser)
+                  await adminResetUserPassword(userToReset.id, newPasswordForUser, true)
                   await loadData()
                   toast({
                     title: 'Senha redefinida com sucesso!',
@@ -1239,36 +1276,45 @@ export default function UsersPage() {
                 setCurrentPasswordForUser('')
                 setNewPasswordForUser('')
                 setConfirmPasswordForUser('')
+                setAdminOverrideWithoutOldPassword(false)
                 setResetErrorMsg(null)
               } catch (err: unknown) {
                 console.error('Erro ao redefinir/alterar senha:', err)
-                const rawMsg =
-                  err && typeof err === 'object' && 'response' in err
-                    ? JSON.stringify((err as { response?: unknown }).response)
-                    : err instanceof Error
-                      ? err.message
-                      : String(err)
-                const lower = rawMsg.toLowerCase()
 
-                let friendlyMsg = isResettingSelf
-                  ? 'Não foi possível alterar sua senha. Verifique se a senha atual está correta.'
-                  : 'Falha na redefinição de senha.'
+                // Extrair erros detalhados por campo via utilitário extractFieldErrors
+                const fieldErrors = extractFieldErrors(err)
+                let friendlyMsg = ''
 
-                if (
-                  lower.includes('oldpassword') ||
-                  lower.includes('failed to authenticate') ||
-                  lower.includes('invalid old password')
-                ) {
-                  friendlyMsg =
-                    'A senha atual informada está incorreta. Verifique e tente novamente.'
-                } else if (lower.includes('min') || lower.includes('length')) {
-                  friendlyMsg = 'A nova senha não atende aos requisitos mínimos de caracteres.'
-                } else if (
-                  !isResettingSelf &&
-                  (lower.includes('failed to update') || lower.includes('400'))
-                ) {
-                  friendlyMsg =
-                    'Não foi possível atualizar a senha deste usuário. Para sua própria conta, informe a senha atual.'
+                if (fieldErrors.oldPassword) {
+                  friendlyMsg = `Senha atual: ${fieldErrors.oldPassword}`
+                } else if (fieldErrors.password) {
+                  friendlyMsg = `Nova senha: ${fieldErrors.password}`
+                } else if (fieldErrors.passwordConfirm) {
+                  friendlyMsg = `Confirmação de senha: ${fieldErrors.passwordConfirm}`
+                } else {
+                  const generic = getErrorMessage(err)
+                  const lower = generic.toLowerCase()
+
+                  if (
+                    lower.includes('oldpassword') ||
+                    lower.includes('failed to authenticate') ||
+                    lower.includes('invalid old password')
+                  ) {
+                    friendlyMsg =
+                      'A senha atual informada está incorreta. Verifique e tente novamente.'
+                  } else if (lower.includes('min') || lower.includes('length')) {
+                    friendlyMsg = 'A nova senha não atende aos requisitos mínimos de caracteres.'
+                  } else if (
+                    generic &&
+                    generic !== 'An unexpected error occurred.' &&
+                    !lower.includes('failed to update')
+                  ) {
+                    friendlyMsg = generic
+                  } else {
+                    friendlyMsg = isResettingSelf
+                      ? 'Não foi possível alterar sua senha. Verifique os dados informados ou use a redefinição administrativa.'
+                      : 'Não foi possível redefinir a senha deste usuário.'
+                  }
                 }
 
                 setResetErrorMsg(friendlyMsg)
@@ -1290,7 +1336,36 @@ export default function UsersPage() {
               </div>
             )}
 
-            {isResettingSelf && (
+            {/* Opção administrativa para redefinir a própria conta sem senha atual se for admin */}
+            {isResettingSelf && isAdmin && (
+              <div className="rounded-lg bg-amber-50/70 border border-amber-200 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="space-y-0.5 pr-2">
+                    <label
+                      htmlFor="admin-override-toggle"
+                      className="font-semibold text-slate-800 text-xs block cursor-pointer"
+                    >
+                      Redefinição administrativa — não é necessária a senha atual
+                    </label>
+                    <p className="text-[11px] text-slate-500">
+                      Como administrador, você pode redefinir diretamente sua própria senha caso
+                      tenha esquecido a senha atual.
+                    </p>
+                  </div>
+                  <Switch
+                    id="admin-override-toggle"
+                    checked={adminOverrideWithoutOldPassword}
+                    onCheckedChange={(checked) => {
+                      setAdminOverrideWithoutOldPassword(checked)
+                      setResetErrorMsg(null)
+                    }}
+                    disabled={resettingPassword}
+                  />
+                </div>
+              </div>
+            )}
+
+            {isResettingSelf && !adminOverrideWithoutOldPassword && (
               <div className="space-y-1.5">
                 <label className="font-semibold text-slate-700 block">
                   Senha Atual (Sua Conta) *
@@ -1305,8 +1380,7 @@ export default function UsersPage() {
                   disabled={resettingPassword}
                 />
                 <span className="text-[10px] text-slate-500 block">
-                  Para alterar a senha do seu próprio usuário logado, é obrigatório informar a senha
-                  atual.
+                  Para alterar normalmente a senha do seu usuário logado, informe a senha atual.
                 </span>
               </div>
             )}
@@ -1374,7 +1448,7 @@ export default function UsersPage() {
                 type="submit"
                 disabled={resettingPassword}
                 className={
-                  isResettingSelf
+                  isResettingSelf && !adminOverrideWithoutOldPassword
                     ? 'bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-1.5'
                     : 'bg-amber-600 text-white hover:bg-amber-700 gap-1.5'
                 }
@@ -1385,7 +1459,11 @@ export default function UsersPage() {
                     Salvando...
                   </>
                 ) : isResettingSelf ? (
-                  'Salvar Minha Nova Senha'
+                  adminOverrideWithoutOldPassword ? (
+                    'Redefinir Diretamente (Admin)'
+                  ) : (
+                    'Salvar Minha Nova Senha'
+                  )
                 ) : (
                   'Salvar Nova Senha'
                 )}

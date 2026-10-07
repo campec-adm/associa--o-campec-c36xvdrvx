@@ -60,14 +60,48 @@ export async function changeOwnPassword(userId: string, oldPassword: string, new
  * Permite que um administrador redefina a senha de qualquer usuário sem precisar saber a senha atual.
  * Ao redefinir, marca must_change_password = true para exigir troca no próximo acesso do operador.
  */
-export async function adminResetUserPassword(userId: string, newPassword: string) {
-  const updated = await pb.collection('users').update<User>(userId, {
-    password: newPassword,
-    passwordConfirm: newPassword,
-    must_change_password: true,
-  })
+export async function adminResetUserPassword(
+  userId: string,
+  newPassword: string,
+  mustChangePassword: boolean = true,
+) {
+  let updated: User
 
-  // Caso raro: se o admin estiver redefinindo a senha da sua própria conta logada,
+  try {
+    // Tenta primeiro via SDK padrão com manageRule
+    updated = await pb.collection('users').update<User>(userId, {
+      password: newPassword,
+      passwordConfirm: newPassword,
+      must_change_password: mustChangePassword,
+    })
+  } catch (sdkErr) {
+    // Se o SDK falhar por limitação de manageRule/contexto de auth, recorre ao hook dedicado administrativo
+    try {
+      const response = await pb.send<{
+        success: boolean
+        message?: string
+        user?: { id: string; email: string; name: string }
+      }>('/backend/v1/users/admin-reset-password', {
+        method: 'POST',
+        body: {
+          userId,
+          newPassword,
+          mustChangePassword,
+        },
+      })
+
+      if (response && response.success) {
+        // Busca o usuário atualizado para retornar
+        updated = await pb.collection('users').getOne<User>(userId)
+      } else {
+        throw sdkErr
+      }
+    } catch {
+      throw sdkErr
+    }
+  }
+
+  // Se o admin estiver redefinindo a senha da sua própria conta logada,
   // reautentica para não invalidar a sessão do próprio admin.
   // Se for de outro usuário, a sessão do admin permanece intacta.
   if (pb.authStore.isValid && pb.authStore.record && pb.authStore.record.id === userId) {
