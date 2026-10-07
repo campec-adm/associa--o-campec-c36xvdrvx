@@ -57,6 +57,7 @@ import {
   createUser,
   deleteUser,
   adminResetUserPassword,
+  changeOwnPassword,
 } from '@/services/users'
 import { getAllProfiles, normalizeProfileCode } from '@/services/profiles'
 import { searchMembersAutocomplete } from '@/services/diretoria'
@@ -135,12 +136,17 @@ export default function UsersPage() {
   const [userToDelete, setUserToDelete] = useState<User | null>(null)
   const [deleting, setDeleting] = useState(false)
 
-  // Modal de Redefinição de Senha por Admin
+  // Modal de Redefinição de Senha por Admin (ou Troca Própria se for a própria conta)
   const [resetModalOpen, setResetModalOpen] = useState(false)
   const [userToReset, setUserToReset] = useState<User | null>(null)
+  const [currentPasswordForUser, setCurrentPasswordForUser] = useState('')
   const [newPasswordForUser, setNewPasswordForUser] = useState('')
   const [confirmPasswordForUser, setConfirmPasswordForUser] = useState('')
   const [resettingPassword, setResettingPassword] = useState(false)
+  const [resetErrorMsg, setResetErrorMsg] = useState<string | null>(null)
+  const isResettingSelf = Boolean(
+    currentUser?.id && userToReset?.id && currentUser.id === userToReset.id,
+  )
 
   // Carrega lista de usuários e perfis da retaguarda
   const loadData = useCallback(async () => {
@@ -788,8 +794,10 @@ export default function UsersPage() {
                               variant="ghost"
                               onClick={() => {
                                 setUserToReset(row.originalUser)
+                                setCurrentPasswordForUser('')
                                 setNewPasswordForUser('')
                                 setConfirmPasswordForUser('')
+                                setResetErrorMsg(null)
                                 setResetModalOpen(true)
                               }}
                               className="h-8 w-8 text-amber-600 hover:bg-amber-50 hover:text-amber-700"
@@ -1095,50 +1103,106 @@ export default function UsersPage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Modal Redefinir Senha por Administrador */}
-      <Dialog open={resetModalOpen} onOpenChange={setResetModalOpen}>
-        <DialogContent className="max-w-[440px] rounded-xl border-t-4 border-t-amber-600 p-6 shadow-2xl">
+      {/* Modal Redefinir Senha por Administrador / Troca de Senha Própria */}
+      <Dialog
+        open={resetModalOpen}
+        onOpenChange={(val) => {
+          setResetModalOpen(val)
+          if (!val) {
+            setResetErrorMsg(null)
+            setCurrentPasswordForUser('')
+            setNewPasswordForUser('')
+            setConfirmPasswordForUser('')
+          }
+        }}
+      >
+        <DialogContent
+          className={`max-w-[440px] rounded-xl border-t-4 p-6 shadow-2xl ${
+            isResettingSelf ? 'border-t-[#0F3A4D]' : 'border-t-amber-600'
+          }`}
+        >
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <KeyRound className="h-5 w-5 text-amber-600" />
-              Redefinir Senha de Usuário
+              <KeyRound
+                className={`h-5 w-5 ${isResettingSelf ? 'text-[#2E9E6B]' : 'text-amber-600'}`}
+              />
+              {isResettingSelf ? 'Alterar Minha Senha' : 'Redefinir Senha de Usuário'}
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500">
-              Definir uma nova senha para{' '}
-              <strong className="text-slate-700">
-                {userToReset?.nome_completo || userToReset?.email}
-              </strong>{' '}
-              sem necessidade de saber a senha atual dele.
+              {isResettingSelf ? (
+                <>
+                  Você está alterando a senha da sua{' '}
+                  <strong className="text-slate-700">própria conta</strong> ({currentUser?.email}).
+                  Por segurança, informe sua senha atual.
+                </>
+              ) : (
+                <>
+                  Definir uma nova senha para{' '}
+                  <strong className="text-slate-700">
+                    {userToReset?.nome_completo || userToReset?.email}
+                  </strong>{' '}
+                  sem necessidade de saber a senha atual dele.
+                </>
+              )}
             </DialogDescription>
           </DialogHeader>
 
           <form
             onSubmit={async (e) => {
               e.preventDefault()
+              setResetErrorMsg(null)
               if (!userToReset) return
 
+              if (isResettingSelf && !currentPasswordForUser.trim()) {
+                const msg = 'Informe a sua senha atual para alterar a senha da própria conta.'
+                setResetErrorMsg(msg)
+                toast({
+                  title: 'Senha atual obrigatória',
+                  description: msg,
+                  variant: 'destructive',
+                })
+                return
+              }
+
               if (!newPasswordForUser.trim()) {
+                const msg = 'Informe a nova senha.'
+                setResetErrorMsg(msg)
                 toast({
                   title: 'Atenção',
-                  description: 'Informe a nova senha.',
+                  description: msg,
                   variant: 'destructive',
                 })
                 return
               }
 
               if (newPasswordForUser.length < 6) {
+                const msg = 'A nova senha deve ter no mínimo 6 caracteres.'
+                setResetErrorMsg(msg)
                 toast({
                   title: 'Atenção',
-                  description: 'A nova senha deve ter no mínimo 6 caracteres.',
+                  description: msg,
+                  variant: 'destructive',
+                })
+                return
+              }
+
+              if (isResettingSelf && newPasswordForUser === currentPasswordForUser) {
+                const msg = 'A nova senha deve ser diferente da senha atual.'
+                setResetErrorMsg(msg)
+                toast({
+                  title: 'Atenção',
+                  description: msg,
                   variant: 'destructive',
                 })
                 return
               }
 
               if (newPasswordForUser !== confirmPasswordForUser) {
+                const msg = 'A confirmação de nova senha não coincide.'
+                setResetErrorMsg(msg)
                 toast({
                   title: 'Atenção',
-                  description: 'A confirmação de senha não coincide.',
+                  description: msg,
                   variant: 'destructive',
                 })
                 return
@@ -1146,23 +1210,70 @@ export default function UsersPage() {
 
               setResettingPassword(true)
               try {
-                await adminResetUserPassword(userToReset.id, newPasswordForUser)
-                if (currentUser?.id === userToReset.id) {
+                if (isResettingSelf) {
+                  // Fluxo para a própria conta: exige senha atual e renova a sessão silenciosamente
+                  await changeOwnPassword(
+                    userToReset.id,
+                    currentPasswordForUser,
+                    newPasswordForUser,
+                  )
                   await refreshUser()
+                  await loadData()
+                  toast({
+                    title: 'Senha alterada com sucesso!',
+                    description:
+                      'Sua nova senha foi gravada e sua sessão foi mantida ativa com sucesso.',
+                  })
+                } else {
+                  // Fluxo para terceiros: redefinição administrativa (marca must_change_password)
+                  await adminResetUserPassword(userToReset.id, newPasswordForUser)
+                  await loadData()
+                  toast({
+                    title: 'Senha redefinida com sucesso!',
+                    description: `A nova senha foi gravada para o usuário ${userToReset.email}.`,
+                  })
                 }
-                toast({
-                  title: 'Senha redefinida com sucesso!',
-                  description: `A nova senha foi gravada para o usuário ${userToReset.email}.`,
-                })
                 setResetModalOpen(false)
                 setUserToReset(null)
+                setCurrentPasswordForUser('')
                 setNewPasswordForUser('')
                 setConfirmPasswordForUser('')
+                setResetErrorMsg(null)
               } catch (err: unknown) {
+                console.error('Erro ao redefinir/alterar senha:', err)
+                const rawMsg =
+                  err && typeof err === 'object' && 'response' in err
+                    ? JSON.stringify((err as { response?: unknown }).response)
+                    : err instanceof Error
+                      ? err.message
+                      : String(err)
+                const lower = rawMsg.toLowerCase()
+
+                let friendlyMsg = isResettingSelf
+                  ? 'Não foi possível alterar sua senha. Verifique se a senha atual está correta.'
+                  : 'Falha na redefinição de senha.'
+
+                if (
+                  lower.includes('oldpassword') ||
+                  lower.includes('failed to authenticate') ||
+                  lower.includes('invalid old password')
+                ) {
+                  friendlyMsg =
+                    'A senha atual informada está incorreta. Verifique e tente novamente.'
+                } else if (lower.includes('min') || lower.includes('length')) {
+                  friendlyMsg = 'A nova senha não atende aos requisitos mínimos de caracteres.'
+                } else if (
+                  !isResettingSelf &&
+                  (lower.includes('failed to update') || lower.includes('400'))
+                ) {
+                  friendlyMsg =
+                    'Não foi possível atualizar a senha deste usuário. Para sua própria conta, informe a senha atual.'
+                }
+
+                setResetErrorMsg(friendlyMsg)
                 toast({
-                  title: 'Erro ao redefinir senha',
-                  description:
-                    err instanceof Error ? err.message : 'Falha na redefinição de senha.',
+                  title: isResettingSelf ? 'Erro ao alterar senha' : 'Erro ao redefinir senha',
+                  description: friendlyMsg,
                   variant: 'destructive',
                 })
               } finally {
@@ -1171,6 +1282,35 @@ export default function UsersPage() {
             }}
             className="space-y-4 pt-2 text-xs"
           >
+            {resetErrorMsg && (
+              <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700 flex items-start gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                <span>{resetErrorMsg}</span>
+              </div>
+            )}
+
+            {isResettingSelf && (
+              <div className="space-y-1.5">
+                <label className="font-semibold text-slate-700 block">
+                  Senha Atual (Sua Conta) *
+                </label>
+                <Input
+                  type="password"
+                  required
+                  value={currentPasswordForUser}
+                  onChange={(e) => setCurrentPasswordForUser(e.target.value)}
+                  placeholder="Digite sua senha atual"
+                  className="h-9 text-xs"
+                  autoComplete="current-password"
+                  disabled={resettingPassword}
+                />
+                <span className="text-[10px] text-slate-500 block">
+                  Para alterar a senha do seu próprio usuário logado, é obrigatório informar a senha
+                  atual.
+                </span>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <label className="font-semibold text-slate-700 block">Nova Senha *</label>
               <Input
@@ -1178,8 +1318,10 @@ export default function UsersPage() {
                 required
                 value={newPasswordForUser}
                 onChange={(e) => setNewPasswordForUser(e.target.value)}
-                placeholder="Mínimo de 6 caracteres (ex: Skip@Pass)"
+                placeholder="Mínimo de 6 caracteres"
                 className="h-9 text-xs"
+                autoComplete="new-password"
+                disabled={resettingPassword}
               />
             </div>
 
@@ -1192,19 +1334,34 @@ export default function UsersPage() {
                 onChange={(e) => setConfirmPasswordForUser(e.target.value)}
                 placeholder="Repita a nova senha"
                 className="h-9 text-xs"
+                autoComplete="new-password"
+                disabled={resettingPassword}
               />
             </div>
 
-            <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-800 space-y-1">
-              <div className="font-semibold flex items-center gap-1">
-                <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
-                Redefinição Administrativa
+            {isResettingSelf ? (
+              <div className="rounded-lg bg-teal-50 border border-teal-200 p-2.5 text-[11px] text-teal-900 space-y-1">
+                <div className="font-semibold flex items-center gap-1 text-[#0F3A4D]">
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#2E9E6B]" />
+                  Troca Própria com Sessão Ativa
+                </div>
+                <p>
+                  Sua sessão permanecerá conectada nesta mesma tela após salvar a nova senha, sem
+                  necessidade de fazer login novamente.
+                </p>
               </div>
-              <p>
-                Ao redefinir esta senha provisória, o operador será automaticamente solicitado a
-                definir sua própria senha pessoal no próximo login.
-              </p>
-            </div>
+            ) : (
+              <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-800 space-y-1">
+                <div className="font-semibold flex items-center gap-1">
+                  <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
+                  Redefinição Administrativa
+                </div>
+                <p>
+                  Ao redefinir esta senha provisória, o operador será automaticamente solicitado a
+                  definir sua própria senha pessoal no próximo login.
+                </p>
+              </div>
+            )}
 
             <DialogFooter className="pt-2 gap-2 sm:gap-0">
               <Button
@@ -1218,13 +1375,19 @@ export default function UsersPage() {
               <Button
                 type="submit"
                 disabled={resettingPassword}
-                className="bg-amber-600 text-white hover:bg-amber-700 gap-1.5"
+                className={
+                  isResettingSelf
+                    ? 'bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] gap-1.5'
+                    : 'bg-amber-600 text-white hover:bg-amber-700 gap-1.5'
+                }
               >
                 {resettingPassword ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     Salvando...
                   </>
+                ) : isResettingSelf ? (
+                  'Salvar Minha Nova Senha'
                 ) : (
                   'Salvar Nova Senha'
                 )}
