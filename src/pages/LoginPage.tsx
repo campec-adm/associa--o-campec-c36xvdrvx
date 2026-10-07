@@ -14,8 +14,8 @@ export default function LoginPage() {
   const { login } = useAuth()
   const { toast } = useToast()
 
-  const [email, setEmail] = useState('saccampec@gmail.com')
-  const [password, setPassword] = useState('Skip@Pass')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
 
   const locationState = location.state as {
@@ -82,7 +82,8 @@ export default function LoginPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="saccampec@gmail.com"
+                  placeholder="seu-email@dominio.com"
+                  autoComplete="username"
                   className="pl-9 h-11 text-xs sm:text-sm"
                 />
               </div>
@@ -102,16 +103,6 @@ export default function LoginPage() {
                   disabled={loading}
                 />
               </div>
-            </div>
-          </div>
-
-          <div className="rounded-lg bg-teal-50/70 p-3 text-xs text-teal-900 border border-teal-200/60">
-            <div className="font-semibold mb-1">Acesso Padrão de Administrador:</div>
-            <div>
-              E-mail: <strong>saccampec@gmail.com</strong>
-            </div>
-            <div>
-              Senha: <strong>Skip@Pass</strong>
             </div>
           </div>
 
