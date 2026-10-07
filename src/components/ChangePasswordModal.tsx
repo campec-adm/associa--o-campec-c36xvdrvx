@@ -1,13 +1,5 @@
 import React, { useState } from 'react'
-import {
-  KeyRound,
-  Eye,
-  EyeOff,
-  CheckCircle2,
-  ShieldCheck,
-  AlertCircle,
-  Loader2,
-} from 'lucide-react'
+import { KeyRound, CheckCircle2, ShieldCheck, AlertCircle, Loader2 } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -17,7 +9,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/ui/password-input'
 import { Label } from '@/components/ui/label'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
@@ -43,10 +35,6 @@ export function ChangePasswordModal({
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
 
-  const [showOldPassword, setShowOldPassword] = useState(false)
-  const [showNewPassword, setShowNewPassword] = useState(false)
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
-
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
@@ -55,9 +43,6 @@ export function ChangePasswordModal({
     setOldPassword('')
     setNewPassword('')
     setConfirmPassword('')
-    setShowOldPassword(false)
-    setShowNewPassword(false)
-    setShowConfirmPassword(false)
     setErrorMsg(null)
     setSuccess(false)
   }
@@ -208,27 +193,16 @@ export function ChangePasswordModal({
               <Label htmlFor="old-password" className="text-xs font-semibold text-slate-700">
                 Senha Atual *
               </Label>
-              <div className="relative">
-                <Input
-                  id="old-password"
-                  type={showOldPassword ? 'text' : 'password'}
-                  value={oldPassword}
-                  onChange={(e) => setOldPassword(e.target.value)}
-                  placeholder="Digite sua senha atual"
-                  disabled={loading}
-                  required
-                  className="pr-10 text-xs h-9"
-                  autoComplete="current-password"
-                />
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={() => setShowOldPassword(!showOldPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                >
-                  {showOldPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
+              <PasswordInput
+                id="old-password"
+                value={oldPassword}
+                onChange={(e) => setOldPassword(e.target.value)}
+                placeholder="Digite sua senha atual"
+                disabled={loading}
+                required
+                className="text-xs h-9"
+                autoComplete="current-password"
+              />
             </div>
 
             {/* Nova Senha */}
@@ -236,27 +210,16 @@ export function ChangePasswordModal({
               <Label htmlFor="new-password" className="text-xs font-semibold text-slate-700">
                 Nova Senha *
               </Label>
-              <div className="relative">
-                <Input
-                  id="new-password"
-                  type={showNewPassword ? 'text' : 'password'}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Mínimo de 6 caracteres"
-                  disabled={loading}
-                  required
-                  className="pr-10 text-xs h-9"
-                  autoComplete="new-password"
-                />
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={() => setShowNewPassword(!showNewPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                >
-                  {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
+              <PasswordInput
+                id="new-password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Mínimo de 6 caracteres"
+                disabled={loading}
+                required
+                className="text-xs h-9"
+                autoComplete="new-password"
+              />
             </div>
 
             {/* Confirmar Nova Senha */}
@@ -264,31 +227,16 @@ export function ChangePasswordModal({
               <Label htmlFor="confirm-password" className="text-xs font-semibold text-slate-700">
                 Confirmar Nova Senha *
               </Label>
-              <div className="relative">
-                <Input
-                  id="confirm-password"
-                  type={showConfirmPassword ? 'text' : 'password'}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Repita a nova senha"
-                  disabled={loading}
-                  required
-                  className="pr-10 text-xs h-9"
-                  autoComplete="new-password"
-                />
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                >
-                  {showConfirmPassword ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
+              <PasswordInput
+                id="confirm-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Repita a nova senha"
+                disabled={loading}
+                required
+                className="text-xs h-9"
+                autoComplete="new-password"
+              />
             </div>
 
             {isEnforced && (

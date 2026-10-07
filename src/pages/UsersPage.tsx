@@ -23,6 +23,7 @@ import {
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/ui/password-input'
 import { Switch } from '@/components/ui/switch'
 import {
   Select,
@@ -981,12 +982,12 @@ export default function UsersPage() {
                     <KeyRound className="h-3 w-3 text-slate-500" />
                     Senha Inicial
                   </label>
-                  <Input
-                    type="password"
+                  <PasswordInput
                     value={formData.password}
                     onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                     placeholder="Padrão: Skip@Pass (mínimo 8 caracteres)"
                     className="h-9"
+                    autoComplete="new-password"
                   />
                   <span className="text-[10px] text-slate-400">
                     Se vazio, será usada a senha padrão do sistema (Skip@Pass).
@@ -1294,8 +1295,7 @@ export default function UsersPage() {
                 <label className="font-semibold text-slate-700 block">
                   Senha Atual (Sua Conta) *
                 </label>
-                <Input
-                  type="password"
+                <PasswordInput
                   required
                   value={currentPasswordForUser}
                   onChange={(e) => setCurrentPasswordForUser(e.target.value)}
@@ -1313,8 +1313,7 @@ export default function UsersPage() {
 
             <div className="space-y-1.5">
               <label className="font-semibold text-slate-700 block">Nova Senha *</label>
-              <Input
-                type="password"
+              <PasswordInput
                 required
                 value={newPasswordForUser}
                 onChange={(e) => setNewPasswordForUser(e.target.value)}
@@ -1327,8 +1326,7 @@ export default function UsersPage() {
 
             <div className="space-y-1.5">
               <label className="font-semibold text-slate-700 block">Confirmar Nova Senha *</label>
-              <Input
-                type="password"
+              <PasswordInput
                 required
                 value={confirmPasswordForUser}
                 onChange={(e) => setConfirmPasswordForUser(e.target.value)}

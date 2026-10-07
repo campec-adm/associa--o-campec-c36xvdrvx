@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { Lock, Mail, Loader2, ArrowRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/ui/password-input'
 import { Label } from '@/components/ui/label'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/hooks/use-toast'
@@ -89,15 +90,16 @@ export default function LoginPage() {
 
             <div>
               <Label className="text-xs font-semibold text-slate-700">Senha</Label>
-              <div className="relative mt-1">
-                <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <Input
-                  type="password"
+              <div className="mt-1">
+                <PasswordInput
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="pl-9 h-11 text-xs sm:text-sm"
+                  autoComplete="current-password"
+                  startIcon={<Lock className="h-4 w-4" />}
+                  className="h-11 text-xs sm:text-sm"
+                  disabled={loading}
                 />
               </div>
             </div>
