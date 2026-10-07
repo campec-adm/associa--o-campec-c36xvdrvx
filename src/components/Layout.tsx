@@ -301,24 +301,65 @@ export default function Layout() {
       profissional: 'Profissional',
     }[perfil] || 'Usuário'
 
-  const sidebarContent = (
-    <div className="flex h-full flex-col justify-between text-slate-100">
-      <div>
-        {/* Brand Header */}
-        <div className="flex h-16 items-center gap-3 border-b border-teal-900/60 px-5">
-          <div className="flex h-10 w-12 items-center justify-center rounded-lg bg-white p-0.5 shadow-md">
-            <img src="/logo-campec.png" alt="Logo CAMPEC" className="h-9 w-auto object-contain" />
-          </div>
-          <div className="flex flex-col">
-            <span className="text-base font-bold tracking-tight text-white">CAMPEC</span>
-            <span className="text-[11px] font-medium text-teal-200/70">
-              Assoc. Policiais Militares
-            </span>
-          </div>
-        </div>
+  const [canScrollDown, setCanScrollDown] = useState(false)
+  const [canScrollUp, setCanScrollUp] = useState(false)
+  const navScrollRef = React.useRef<HTMLDivElement>(null)
 
-        {/* Navigation */}
-        <div className="px-3 py-4">
+  const checkScrollState = React.useCallback(() => {
+    const el = navScrollRef.current
+    if (!el) return
+    const hasMoreDown = el.scrollHeight - el.scrollTop - el.clientHeight > 8
+    const hasMoreUp = el.scrollTop > 8
+    setCanScrollDown(hasMoreDown)
+    setCanScrollUp(hasMoreUp)
+  }, [])
+
+  React.useEffect(() => {
+    checkScrollState()
+    const el = navScrollRef.current
+    if (!el) return
+    const onScroll = () => checkScrollState()
+    el.addEventListener('scroll', onScroll, { passive: true })
+    const resizeObserver = new ResizeObserver(() => {
+      checkScrollState()
+    })
+    resizeObserver.observe(el)
+    return () => {
+      el.removeEventListener('scroll', onScroll)
+      resizeObserver.disconnect()
+    }
+  }, [checkScrollState, openGroups, filteredNavEntries.length])
+
+  const sidebarContent = (
+    <div className="flex h-full min-h-0 flex-col text-slate-100">
+      {/* Brand Header - Fixo no topo */}
+      <div className="flex h-16 shrink-0 items-center gap-3 border-b border-teal-900/60 px-5">
+        <div className="flex h-10 w-12 items-center justify-center rounded-lg bg-white p-0.5 shadow-md">
+          <img src="/logo-campec.png" alt="Logo CAMPEC" className="h-9 w-auto object-contain" />
+        </div>
+        <div className="flex flex-col">
+          <span className="text-base font-bold tracking-tight text-white">CAMPEC</span>
+          <span className="text-[11px] font-medium text-teal-200/70">
+            Assoc. Policiais Militares
+          </span>
+        </div>
+      </div>
+
+      {/* Navigation Scrollable Container com indicador de overflow */}
+      <div className="relative flex-1 min-h-0">
+        {/* Fade indicador sutil no topo quando houver scroll para cima */}
+        <div
+          className={cn(
+            'pointer-events-none absolute inset-x-0 top-0 z-10 h-6 bg-gradient-to-b from-[#0F3A4D] to-transparent transition-opacity duration-200',
+            canScrollUp ? 'opacity-100' : 'opacity-0',
+          )}
+        />
+
+        <div
+          ref={navScrollRef}
+          onScroll={checkScrollState}
+          className="h-full overflow-y-auto px-3 py-4 [scrollbar-width:thin] [scrollbar-color:#1e4e63_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-teal-800/60 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-teal-700/80"
+        >
           <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-teal-200/50">
             Navegação Principal
           </p>
@@ -469,10 +510,18 @@ export default function Layout() {
             })}
           </nav>
         </div>
+
+        {/* Fade indicador sutil na base quando houver mais conteúdo abaixo */}
+        <div
+          className={cn(
+            'pointer-events-none absolute inset-x-0 bottom-0 z-10 h-8 bg-gradient-to-t from-[#0F3A4D] to-transparent transition-opacity duration-200',
+            canScrollDown ? 'opacity-100' : 'opacity-0',
+          )}
+        />
       </div>
 
-      {/* User Footer on Sidebar */}
-      <div className="border-t border-teal-900/60 p-3 space-y-2">
+      {/* User Footer on Sidebar - Fixo na base */}
+      <div className="shrink-0 border-t border-teal-900/60 p-3 space-y-2">
         <div className="flex items-center gap-3 rounded-lg bg-teal-950/40 p-2.5">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0F3A4D] border border-teal-600/40 text-sm font-bold text-teal-200">
             {userInitials}
@@ -542,10 +591,11 @@ export default function Layout() {
             className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity"
             onClick={() => setMobileOpen(false)}
           />
-          <div className="relative z-10 flex w-72 flex-col bg-[#0F3A4D] shadow-2xl">
+          <div className="relative z-10 flex h-full max-h-screen w-72 flex-col bg-[#0F3A4D] shadow-2xl">
             <button
               onClick={() => setMobileOpen(false)}
-              className="absolute right-3 top-4 rounded-md p-1.5 text-slate-300 hover:bg-teal-900/60 hover:text-white"
+              className="absolute right-3 top-4 z-20 rounded-md p-1.5 text-slate-300 hover:bg-teal-900/60 hover:text-white"
+              aria-label="Fechar menu"
             >
               <X className="h-5 w-5" />
             </button>
@@ -553,7 +603,6 @@ export default function Layout() {
           </div>
         </div>
       )}
-
       {/* Main Content Area */}
       <div className="flex flex-1 flex-col md:pl-[260px]">
         {/* Top Header (64px) */}
