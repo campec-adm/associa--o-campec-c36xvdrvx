@@ -620,17 +620,19 @@ export default function Layout() {
           </div>
 
           <div className="flex items-center gap-3">
-            {/* Quick search */}
-            <form onSubmit={handleGlobalSearch} className="relative hidden sm:block">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <Input
-                type="text"
-                placeholder="Buscar associado (nome ou CPF)..."
-                value={globalSearch}
-                onChange={(e) => setGlobalSearch(e.target.value)}
-                className="h-9 w-64 rounded-lg bg-slate-50 pl-9 text-xs transition-all focus:w-80 focus:bg-white"
-              />
-            </form>
+            {/* Quick search - Ocultado na rota /servicos para evitar duplicidade com a gestão */}
+            {!location.pathname.startsWith('/servicos') && (
+              <form onSubmit={handleGlobalSearch} className="relative hidden sm:block">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Input
+                  type="text"
+                  placeholder="Buscar associado (nome ou CPF)..."
+                  value={globalSearch}
+                  onChange={(e) => setGlobalSearch(e.target.value)}
+                  className="h-9 w-64 rounded-lg bg-slate-50 pl-9 text-xs transition-all focus:w-80 focus:bg-white"
+                />
+              </form>
+            )}
 
             {/* Notification placeholder badge */}
             <div className="relative">
