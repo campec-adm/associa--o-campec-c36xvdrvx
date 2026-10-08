@@ -836,25 +836,47 @@ export function IcatuFuneralTitularModal({
                 </p>
 
                 {/* CAIXA DE SELEÇÃO OBRIGATÓRIA */}
-                <label className="flex items-start gap-3 cursor-pointer pt-2 border-t border-slate-200/80">
-                  <Checkbox
-                    id="ciente-prazos-legais"
-                    checked={cientePrazosLegais}
-                    onCheckedChange={(val) => setCientePrazosLegais(!!val)}
-                    className="mt-0.5 data-[state=checked]:bg-emerald-600 data-[state=checked]:border-emerald-600"
-                  />
-                  <div className="text-xs text-slate-800 select-none">
-                    <strong className="text-slate-900 block font-bold">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={cientePrazosLegais}
+                  onClick={() => setCientePrazosLegais((prev) => !prev)}
+                  onKeyDown={(e) => {
+                    if (e.key === ' ' || e.key === 'Enter') {
+                      e.preventDefault()
+                      setCientePrazosLegais((prev) => !prev)
+                    }
+                  }}
+                  className="flex items-start gap-3.5 cursor-pointer pt-3 pb-1 border-t border-slate-200/80 rounded-lg select-none hover:bg-black/[0.02] active:bg-black/[0.04] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                >
+                  <div className="pt-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    <Checkbox
+                      id="ciente-prazos-legais"
+                      checked={cientePrazosLegais}
+                      onCheckedChange={(val) => setCientePrazosLegais(Boolean(val))}
+                      className="h-5 w-5 rounded border-2 border-slate-400 data-[state=checked]:bg-emerald-600 data-[state=checked]:border-emerald-600"
+                    />
+                  </div>
+                  <label
+                    htmlFor="ciente-prazos-legais"
+                    className="text-xs text-slate-800 cursor-pointer space-y-1 block flex-1"
+                    onClick={(e) => {
+                      // Evita duplo disparo já tratado pelo container role="button"
+                      e.stopPropagation()
+                      setCientePrazosLegais((prev) => !prev)
+                    }}
+                  >
+                    <strong className="text-slate-900 block font-bold text-xs sm:text-[13px] leading-snug">
                       Li e declaro ciência de todos os prazos legais, documentação exigida,
                       reconhecimento de firma cartorária da Declaração de Herdeiros e regras SPPREV
                       / CAIXA BENEFICENTE.
                     </strong>
-                    <span className="text-[11px] text-slate-600">
+                    <span className="text-[11px] text-slate-600 block">
                       (A marcação desta declaração é obrigatória para habilitar o protocolo dos
                       formulários e o registro do falecimento)
                     </span>
-                  </div>
-                </label>
+                  </label>
+                </div>
               </div>
 
               {/* RODAPÉ DO DOCUMENTO (SEM CAMPOS DE ASSINATURA/TELEFONE DO REQUERENTE CONFORME DECISÃO DO USUÁRIO) */}
