@@ -14,10 +14,13 @@ routerAdd('POST', '/backend/v1/users/admin-reset-password', (e) => {
   }
 
   const requesterPerfil = authUser.getString('perfil')
-  if (requesterPerfil !== 'admin') {
+  const isSuperuser = e.hasSuperuserAuth ? e.hasSuperuserAuth() : false
+
+  if (requesterPerfil !== 'admin' && !isSuperuser) {
     return e.json(403, {
       success: false,
-      message: 'Permissão negada. Apenas administradores podem executar esta operação.',
+      message:
+        'Permissão negada. Apenas administradores do sistema podem redefinir senhas de outros usuários.',
     })
   }
 
@@ -57,32 +60,35 @@ routerAdd('POST', '/backend/v1/users/admin-reset-password', (e) => {
     let targetRecord = null
     try {
       targetRecord = $app.findRecordById('users', targetUserId)
-    } catch (_) {
+    } catch (findErr) {
       return e.json(404, {
         success: false,
-        message: 'Usuário não encontrado.',
+        message: 'Usuário alvo não encontrado no sistema.',
       })
     }
 
     if (!targetRecord) {
       return e.json(404, {
         success: false,
-        message: 'Usuário não encontrado.',
+        message: 'Usuário alvo não encontrado no sistema.',
       })
     }
 
-    // Atualiza a senha e a flag de troca obrigatória
+    // Atualiza a credencial de senha e a flag de troca obrigatória
     targetRecord.setPassword(newPassword)
     targetRecord.set('must_change_password', mustChangePassword)
+
+    // Salva o registro atualizado (valida e persiste a credencial com hash bcrypt)
     $app.save(targetRecord)
 
     return e.json(200, {
       success: true,
-      message: 'Senha atualizada com sucesso pelo administrador.',
+      message:
+        'Senha provisória gravada com sucesso. O usuário deverá definir sua senha no próximo acesso.',
       user: {
         id: targetRecord.id,
         email: targetRecord.getString('email'),
-        name: targetRecord.getString('name'),
+        name: targetRecord.getString('name') || targetRecord.getString('nome_completo'),
         must_change_password: targetRecord.getBool('must_change_password'),
       },
     })
@@ -90,7 +96,7 @@ routerAdd('POST', '/backend/v1/users/admin-reset-password', (e) => {
     const errorMsg = err && err.message ? err.message : String(err)
     return e.json(400, {
       success: false,
-      message: 'Falha ao redefinir senha: ' + errorMsg,
+      message: 'Falha ao salvar nova senha no banco de dados: ' + errorMsg,
     })
   }
 })

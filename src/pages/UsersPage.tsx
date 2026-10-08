@@ -1303,17 +1303,20 @@ export default function UsersPage() {
                     friendlyMsg =
                       'A senha atual informada está incorreta. Verifique e tente novamente.'
                   } else if (lower.includes('min') || lower.includes('length')) {
-                    friendlyMsg = 'A nova senha não atende aos requisitos mínimos de caracteres.'
+                    friendlyMsg =
+                      'A nova senha não atende aos requisitos mínimos de caracteres (mínimo 6 caracteres).'
                   } else if (
                     generic &&
                     generic !== 'An unexpected error occurred.' &&
-                    !lower.includes('failed to update')
+                    !lower.includes('failed to update record')
                   ) {
                     friendlyMsg = generic
                   } else {
+                    // Se o erro do PocketBase for genérico "Failed to update record.",
+                    // tenta capturar detalhes internos de validação ou exibir explicação amigável
                     friendlyMsg = isResettingSelf
-                      ? 'Não foi possível alterar sua senha. Verifique os dados informados ou use a redefinição administrativa.'
-                      : 'Não foi possível redefinir a senha deste usuário.'
+                      ? 'Não foi possível alterar sua senha. Verifique os dados informados ou use o toggle de redefinição administrativa sem senha atual.'
+                      : `Não foi possível redefinir a senha do usuário ${userToReset?.email || ''}: ${generic || 'Erro na gravação das credenciais'}`
                   }
                 }
 

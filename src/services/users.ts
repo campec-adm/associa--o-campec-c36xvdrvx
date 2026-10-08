@@ -67,45 +67,48 @@ export async function adminResetUserPassword(
 ) {
   let updated: User
 
+  // 1. Tenta via endpoint administrativo dedicado primeiro (executado no servidor com $app.save)
+  let hookSuccess = false
   try {
-    // Tenta primeiro via SDK padrão com manageRule
+    const response = await pb.send<{
+      success: boolean
+      message?: string
+      user?: { id: string; email: string; name: string }
+    }>('/backend/v1/users/admin-reset-password', {
+      method: 'POST',
+      body: {
+        userId,
+        newPassword,
+        mustChangePassword,
+      },
+    })
+
+    if (response && response.success) {
+      hookSuccess = true
+      // Carrega o registro atualizado
+      updated = await pb.collection('users').getOne<User>(userId)
+    }
+  } catch (hookErr: unknown) {
+    console.warn(
+      '[adminResetUserPassword] Endpoint dedicado retornou erro, tentando fallback SDK:',
+      hookErr,
+    )
+  }
+
+  // 2. Se o endpoint dedicado não concluiu com sucesso, tenta fallback direto via SDK com manageRule
+  if (!hookSuccess) {
     updated = await pb.collection('users').update<User>(userId, {
       password: newPassword,
       passwordConfirm: newPassword,
       must_change_password: mustChangePassword,
     })
-  } catch (sdkErr) {
-    // Se o SDK falhar por limitação de manageRule/contexto de auth, recorre ao hook dedicado administrativo
-    try {
-      const response = await pb.send<{
-        success: boolean
-        message?: string
-        user?: { id: string; email: string; name: string }
-      }>('/backend/v1/users/admin-reset-password', {
-        method: 'POST',
-        body: {
-          userId,
-          newPassword,
-          mustChangePassword,
-        },
-      })
-
-      if (response && response.success) {
-        // Busca o usuário atualizado para retornar
-        updated = await pb.collection('users').getOne<User>(userId)
-      } else {
-        throw sdkErr
-      }
-    } catch {
-      throw sdkErr
-    }
   }
 
-  // Se o admin estiver redefinindo a senha da sua própria conta logada,
+  // 3. Se o admin estiver redefinindo a senha da sua própria conta logada,
   // reautentica para não invalidar a sessão do próprio admin.
   // Se for de outro usuário, a sessão do admin permanece intacta.
   if (pb.authStore.isValid && pb.authStore.record && pb.authStore.record.id === userId) {
-    const authEmail = pb.authStore.record.email || updated.email
+    const authEmail = pb.authStore.record.email || updated!.email
     if (authEmail) {
       try {
         await pb.collection('users').authWithPassword<User>(authEmail, newPassword)
@@ -115,7 +118,7 @@ export async function adminResetUserPassword(
     }
   }
 
-  return updated
+  return updated!
 }
 
 export async function createUser(data: {
