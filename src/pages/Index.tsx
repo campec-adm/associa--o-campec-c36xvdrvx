@@ -13,13 +13,13 @@ import {
   Wallet,
   ShieldCheck,
   UserX,
+  RefreshCw,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import pb from '@/lib/pocketbase/client'
-import { Member, Payment, Excluido } from '@/types/association'
+import { Member, Payment } from '@/types/association'
 import { useAuth } from '@/contexts/AuthContext'
-import { getCategoriaLabel } from '@/lib/constants/categories'
+import { getDashboardStats, DashboardStatsData, MeiosPagamentoStats } from '@/services/dashboard'
 import {
   ResponsiveContainer,
   PieChart,
@@ -33,22 +33,13 @@ import {
   CartesianGrid,
 } from 'recharts'
 
-interface MeiosPagamentoStats {
-  totalElegiveis: number
-  isentosCount: number
-  isentosPct: number
-  holerite: { count: number; pct: number }
-  debito: { count: number; pct: number }
-  boleto: { count: number; pct: number }
-  naoDefinido: { count: number; pct: number }
-}
-
 export default function IndexPage() {
   const navigate = useNavigate()
   const { user } = useAuth()
 
   const [loading, setLoading] = useState(true)
-  const [stats, setStats] = useState({
+  const [refreshing, setRefreshing] = useState(false)
+  const [stats, setStats] = useState<DashboardStatsData>({
     totalAssociados: 0,
     emDia: 0,
     meiosPagamento: {
@@ -59,230 +50,37 @@ export default function IndexPage() {
       debito: { count: 0, pct: 0 },
       boleto: { count: 0, pct: 0 },
       naoDefinido: { count: 0, pct: 0 },
-    } as MeiosPagamentoStats,
-    categoriaCounts: {} as Record<string, number>,
+    },
+    categoriaCounts: {},
     aniversariantes: [] as Member[],
     atrasados: [] as Payment[],
     exclusoes: {
       mesAtual: 0,
       anoAtual: 0,
       totalGeral: 0,
-      historico12Meses: [] as Array<{
-        mesAno: string
-        label: string
-        total: number
-      }>,
+      historico12Meses: [],
     },
   })
 
-  useEffect(() => {
-    async function loadDashboardData() {
-      try {
+  async function loadDashboard(forceRefresh = false) {
+    try {
+      if (forceRefresh) {
+        setRefreshing(true)
+      } else {
         setLoading(true)
-
-        // 1. Busca todos os associados para métricas, aniversariantes e meios de pagamento
-        const members = await pb.collection('members').getFullList<Member>({
-          sort: 'nome',
-        })
-
-        const totalAssociados = members.length
-        const isentos = members.filter(
-          (m) => m.vinculo === 'funcionario' || m.vinculo === 'diretoria',
-        ).length
-
-        // Base para Meios de Pagamento: associados ATIVOS que NÃO são isentos (cobráveis)
-        const cobrancaAtivos = members.filter((m) => {
-          const isAtivo = !m.data_exclusao
-          const isIsento = m.vinculo === 'funcionario' || m.vinculo === 'diretoria'
-          return isAtivo && !isIsento
-        })
-
-        let holeriteCount = 0
-        let debitoCount = 0
-        let boletoCount = 0
-        let naoDefinidoCount = 0
-
-        cobrancaAtivos.forEach((m) => {
-          const forma = Number(m.formadesconto)
-          if (forma === 1) {
-            holeriteCount++
-          } else if (forma === 2) {
-            debitoCount++
-          } else if (forma === 3) {
-            boletoCount++
-          } else {
-            naoDefinidoCount++
-          }
-        })
-
-        const totalElegiveis = cobrancaAtivos.length
-        const baseCalculo = totalElegiveis > 0 ? totalElegiveis : 1
-        const totalBaseAssociados = totalAssociados > 0 ? totalAssociados : 1
-
-        const meiosPagamento: MeiosPagamentoStats = {
-          totalElegiveis,
-          isentosCount: isentos,
-          isentosPct: Math.round((isentos / totalBaseAssociados) * 100),
-          holerite: {
-            count: holeriteCount,
-            pct: Math.round((holeriteCount / baseCalculo) * 100),
-          },
-          debito: {
-            count: debitoCount,
-            pct: Math.round((debitoCount / baseCalculo) * 100),
-          },
-          boleto: {
-            count: boletoCount,
-            pct: Math.round((boletoCount / baseCalculo) * 100),
-          },
-          naoDefinido: {
-            count: naoDefinidoCount,
-            pct: Math.round((naoDefinidoCount / baseCalculo) * 100),
-          },
-        }
-
-        // Distribuição por categoria
-        const catMap: Record<string, number> = {}
-        members.forEach((m) => {
-          const catKey = m.categoria ? getCategoriaLabel(m.categoria, true) : 'Sem Categoria'
-          catMap[catKey] = (catMap[catKey] || 0) + 1
-        })
-
-        // Aniversariantes do mês atual
-        const currentMonth = new Date().getMonth() + 1 // 1..12
-        const aniversariantes = members.filter((m) => {
-          if (!m.dtanasc) return false
-          const birthMonth = new Date(m.dtanasc).getUTCMonth() + 1
-          return birthMonth === currentMonth
-        })
-
-        // 2. Busca pagamentos para alertas de atraso e mensalidades em dia
-        const payments = await pb.collection('payments').getFullList<Payment>({
-          sort: '-mes_referencia',
-          expand: 'member',
-        })
-
-        const emDiaCount = payments.filter((p) => p.status === 'pago').length
-        const atrasados = payments.filter((p) => p.status === 'atrasado').slice(0, 5)
-
-        // 3. Métricas de Exclusão de Associados consultadas da coleção dedicada `excluidos`
-        let exclusoesMesAtual = 0
-        let exclusoesAnoAtual = 0
-        let exclusoesTotalGeral = 0
-
-        const now = new Date()
-        const currentYear = now.getFullYear()
-        const currentMonthIdx = now.getMonth() // 0..11
-
-        const mesesShort = [
-          'Jan',
-          'Fev',
-          'Mar',
-          'Abr',
-          'Mai',
-          'Jun',
-          'Jul',
-          'Ago',
-          'Set',
-          'Out',
-          'Nov',
-          'Dez',
-        ]
-        const last12Months: Array<{
-          key: string
-          label: string
-          total: number
-          year: number
-          month: number
-        }> = []
-
-        for (let i = 11; i >= 0; i--) {
-          const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
-          const y = d.getFullYear()
-          const m = d.getMonth() // 0..11
-          const key = `${y}-${String(m + 1).padStart(2, '0')}`
-          const label = `${mesesShort[m]}/${String(y).slice(2)}`
-          last12Months.push({ key, label, total: 0, year: y, month: m })
-        }
-
-        const bucketMap = new Map<string, number>()
-        last12Months.forEach((item) => bucketMap.set(item.key, 0))
-
-        try {
-          const excluidosList = await pb.collection('excluidos').getFullList<Excluido>({
-            sort: '-data_exclusao',
-          })
-          exclusoesTotalGeral = excluidosList.length
-
-          excluidosList.forEach((exc) => {
-            if (exc.data_exclusao) {
-              let d: Date | null = null
-              const raw = String(exc.data_exclusao).trim()
-              if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
-                d = new Date(
-                  raw.includes('T') || raw.includes(' ')
-                    ? raw.replace(' ', 'T')
-                    : `${raw}T00:00:00.000Z`,
-                )
-              } else if (/^\d{8}$/.test(raw)) {
-                const y = raw.substring(0, 4)
-                const mo = raw.substring(4, 6)
-                const dy = raw.substring(6, 8)
-                d = new Date(`${y}-${mo}-${dy}T00:00:00.000Z`)
-              } else {
-                const parsed = new Date(raw)
-                if (!isNaN(parsed.getTime())) d = parsed
-              }
-
-              if (d && !isNaN(d.getTime())) {
-                const y = d.getUTCFullYear()
-                const mIdx = d.getUTCMonth()
-                if (y === currentYear) {
-                  exclusoesAnoAtual++
-                  if (mIdx === currentMonthIdx) {
-                    exclusoesMesAtual++
-                  }
-                }
-
-                const key = `${y}-${String(mIdx + 1).padStart(2, '0')}`
-                if (bucketMap.has(key)) {
-                  bucketMap.set(key, (bucketMap.get(key) || 0) + 1)
-                }
-              }
-            }
-          })
-        } catch (excluidosErr) {
-          console.warn('Erro ao carregar dados da coleção excluidos:', excluidosErr)
-        }
-
-        const historico12Meses = last12Months.map((item) => ({
-          mesAno: item.key,
-          label: item.label,
-          total: bucketMap.get(item.key) || 0,
-        }))
-
-        setStats({
-          totalAssociados,
-          emDia: emDiaCount,
-          meiosPagamento,
-          categoriaCounts: catMap,
-          aniversariantes,
-          atrasados,
-          exclusoes: {
-            mesAtual: exclusoesMesAtual,
-            anoAtual: exclusoesAnoAtual,
-            totalGeral: exclusoesTotalGeral,
-            historico12Meses,
-          },
-        })
-      } catch (err) {
-        console.error('Falha ao carregar métricas do dashboard', err)
-      } finally {
-        setLoading(false)
       }
+      const data = await getDashboardStats(forceRefresh)
+      setStats(data)
+    } catch (err) {
+      console.error('Falha ao carregar métricas do dashboard:', err)
+    } finally {
+      setLoading(false)
+      setRefreshing(false)
     }
+  }
 
-    loadDashboardData()
+  useEffect(() => {
+    loadDashboard(false)
   }, [])
 
   const monthNames = [
@@ -321,6 +119,17 @@ export default function IndexPage() {
           </div>
 
           <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => loadDashboard(true)}
+              disabled={loading || refreshing}
+              className="bg-white/10 text-white border-white/20 hover:bg-white/20 text-xs h-9 font-semibold gap-1.5 shadow-sm"
+              title="Atualizar dados agora"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              {refreshing ? 'Atualizando...' : 'Atualizar'}
+            </Button>
             <Button
               onClick={() => navigate('/associados')}
               className="bg-[#2E9E6B] text-white hover:bg-[#258257] text-xs h-9 font-semibold gap-1.5 shadow-sm"

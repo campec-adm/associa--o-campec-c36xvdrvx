@@ -1,0 +1,302 @@
+// Endpoint otimizado para o dashboard da tela inicial (Index)
+// GET /backend/v1/dashboard/stats
+// Executa agregações SQLite diretas em vez de trafegar 4.300+ associados, mensalidades e excluídos
+
+routerAdd(
+  'GET',
+  '/backend/v1/dashboard/stats',
+  (e) => {
+    const authUser = e.auth
+    if (!authUser) {
+      return e.json(401, {
+        success: false,
+        error: 'Acesso não autorizado. Faça login.',
+      })
+    }
+
+    try {
+      // 1. Total de associados na coleção members
+      const totalMembersRow = {}
+      $app.db().newQuery('SELECT COUNT(*) AS total FROM members').one(totalMembersRow)
+      const totalAssociados = Number(totalMembersRow.total) || 0
+
+      // 2. Isentos: vinculo IN ('funcionario', 'diretoria')
+      const isentosRow = {}
+      $app
+        .db()
+        .newQuery(
+          "SELECT COUNT(*) AS total FROM members WHERE vinculo = 'funcionario' OR vinculo = 'diretoria'",
+        )
+        .one(isentosRow)
+      const isentosCount = Number(isentosRow.total) || 0
+
+      // 3. Meios de pagamento (base: associados ativos que NÃO são isentos e data_exclusao vazia/nula)
+      // Agrupamento por formadesconto
+      const meiosRows = []
+      $app
+        .db()
+        .newQuery(`
+          SELECT formadesconto, COUNT(*) AS count
+          FROM members
+          WHERE (data_exclusao IS NULL OR data_exclusao = '')
+            AND (vinculo IS NULL OR (vinculo != 'funcionario' AND vinculo != 'diretoria'))
+          GROUP BY formadesconto
+        `)
+        .all(meiosRows)
+
+      let holeriteCount = 0
+      let debitoCount = 0
+      let boletoCount = 0
+      let naoDefinidoCount = 0
+      let totalElegiveis = 0
+
+      for (let i = 0; i < meiosRows.length; i++) {
+        const r = meiosRows[i]
+        const count = Number(r.count) || 0
+        const forma = Number(r.formadesconto)
+        totalElegiveis += count
+
+        if (forma === 1) {
+          holeriteCount += count
+        } else if (forma === 2) {
+          debitoCount += count
+        } else if (forma === 3) {
+          boletoCount += count
+        } else {
+          naoDefinidoCount += count
+        }
+      }
+
+      const baseCalculo = totalElegiveis > 0 ? totalElegiveis : 1
+      const totalBaseAssociados = totalAssociados > 0 ? totalAssociados : 1
+
+      const meiosPagamento = {
+        totalElegiveis,
+        isentosCount,
+        isentosPct: Math.round((isentosCount / totalBaseAssociados) * 100),
+        holerite: {
+          count: holeriteCount,
+          pct: Math.round((holeriteCount / baseCalculo) * 100),
+        },
+        debito: {
+          count: debitoCount,
+          pct: Math.round((debitoCount / baseCalculo) * 100),
+        },
+        boleto: {
+          count: boletoCount,
+          pct: Math.round((boletoCount / baseCalculo) * 100),
+        },
+        naoDefinido: {
+          count: naoDefinidoCount,
+          pct: Math.round((naoDefinidoCount / baseCalculo) * 100),
+        },
+      }
+
+      // 4. Distribuição por categoria (agrupado no banco)
+      const catRows = []
+      $app
+        .db()
+        .newQuery(`
+          SELECT categoria, COUNT(*) AS count
+          FROM members
+          GROUP BY categoria
+        `)
+        .all(catRows)
+
+      const rawCategoriaCounts = {}
+      for (let i = 0; i < catRows.length; i++) {
+        const catKey =
+          catRows[i].categoria !== null && catRows[i].categoria !== undefined
+            ? String(catRows[i].categoria)
+            : 'sem_categoria'
+        rawCategoriaCounts[catKey] = Number(catRows[i].count) || 0
+      }
+
+      // 5. Aniversariantes do mês atual
+      // Extrair mês com strftime('%m', dtanasc) ou substr(dtanasc, 6, 2)
+      const currentMonthNum = new Date().getMonth() + 1 // 1..12
+      const currentMonthStr = String(currentMonthNum).padStart(2, '0')
+
+      const anivRows = []
+      $app
+        .db()
+        .newQuery(`
+          SELECT id, nome, dtanasc, telefone
+          FROM members
+          WHERE dtanasc IS NOT NULL AND dtanasc != ''
+            AND (strftime('%m', dtanasc) = {:m} OR substr(dtanasc, 6, 2) = {:m})
+          ORDER BY substr(dtanasc, 9, 2) ASC, nome ASC
+        `)
+        .bind({ m: currentMonthStr })
+        .all(anivRows)
+
+      const aniversariantes = anivRows.map((r) => ({
+        id: String(r.id),
+        nome: String(r.nome || ''),
+        dtanasc: String(r.dtanasc || ''),
+        telefone: String(r.telefone || ''),
+      }))
+
+      // 6. Pagamentos: contagem emDia (status='pago') e top 5 atrasados com join para obter nome do associado
+      const emDiaRow = {}
+      $app
+        .db()
+        .newQuery("SELECT COUNT(*) AS total FROM payments WHERE status = 'pago'")
+        .one(emDiaRow)
+      const emDiaCount = Number(emDiaRow.total) || 0
+
+      const atrasadosRows = []
+      $app
+        .db()
+        .newQuery(`
+          SELECT 
+            p.id, p.valor, p.desconto, p.status, p.forma_cobranca, p.mes_referencia,
+            m.id AS member_id, m.nome AS member_nome
+          FROM payments p
+          LEFT JOIN members m ON p.member = m.id
+          WHERE p.status = 'atrasado'
+          ORDER BY p.mes_referencia DESC, p.created DESC
+          LIMIT 5
+        `)
+        .all(atrasadosRows)
+
+      const atrasados = atrasadosRows.map((r) => ({
+        id: String(r.id),
+        valor: Number(r.valor) || 0,
+        desconto: Number(r.desconto) || 0,
+        status: String(r.status || 'atrasado'),
+        forma_cobranca: String(r.forma_cobranca || 'boleto'),
+        mes_referencia: String(r.mes_referencia || ''),
+        expand: {
+          member: {
+            id: String(r.member_id || ''),
+            nome: String(r.member_nome || 'Associado'),
+          },
+        },
+      }))
+
+      // 7. Métricas de Exclusões da coleção `excluidos`
+      const totalExcluidosRow = {}
+      try {
+        $app.db().newQuery('SELECT COUNT(*) AS total FROM excluidos').one(totalExcluidosRow)
+      } catch (_) {}
+      const exclusoesTotalGeral = Number(totalExcluidosRow.total) || 0
+
+      // Construir 12 meses retroativos
+      const nowDate = new Date()
+      const currentYear = nowDate.getFullYear()
+      const currentMonthIdx = nowDate.getMonth() // 0..11
+
+      const mesesShort = [
+        'Jan',
+        'Fev',
+        'Mar',
+        'Abr',
+        'Mai',
+        'Jun',
+        'Jul',
+        'Ago',
+        'Set',
+        'Out',
+        'Nov',
+        'Dez',
+      ]
+      const last12Months = []
+      const bucketMap = {}
+
+      for (let i = 11; i >= 0; i--) {
+        const d = new Date(nowDate.getFullYear(), nowDate.getMonth() - i, 1)
+        const y = d.getFullYear()
+        const m = d.getMonth()
+        const key = `${y}-${String(m + 1).padStart(2, '0')}`
+        const label = `${mesesShort[m]}/${String(y).slice(2)}`
+        last12Months.push({ key, label, total: 0, year: y, month: m })
+        bucketMap[key] = 0
+      }
+
+      let exclusoesMesAtual = 0
+      let exclusoesAnoAtual = 0
+
+      try {
+        const excluidosDates = []
+        $app
+          .db()
+          .newQuery(
+            'SELECT data_exclusao FROM excluidos WHERE data_exclusao IS NOT NULL AND data_exclusao != ""',
+          )
+          .all(excluidosDates)
+
+        for (let i = 0; i < excluidosDates.length; i++) {
+          const raw = String(excluidosDates[i].data_exclusao || '').trim()
+          if (!raw) continue
+
+          let y = 0
+          let mIdx = -1
+
+          if (/^\d{4}-\d{2}/.test(raw)) {
+            y = parseInt(raw.substring(0, 4), 10)
+            mIdx = parseInt(raw.substring(5, 7), 10) - 1
+          } else if (/^\d{8}$/.test(raw)) {
+            y = parseInt(raw.substring(0, 4), 10)
+            mIdx = parseInt(raw.substring(4, 6), 10) - 1
+          } else {
+            const parsed = new Date(raw)
+            if (!isNaN(parsed.getTime())) {
+              y = parsed.getUTCFullYear()
+              mIdx = parsed.getUTCMonth()
+            }
+          }
+
+          if (y > 0 && mIdx >= 0 && mIdx <= 11) {
+            if (y === currentYear) {
+              exclusoesAnoAtual++
+              if (mIdx === currentMonthIdx) {
+                exclusoesMesAtual++
+              }
+            }
+
+            const key = `${y}-${String(mIdx + 1).padStart(2, '0')}`
+            if (bucketMap[key] !== undefined) {
+              bucketMap[key]++
+            }
+          }
+        }
+      } catch (exclErr) {
+        console.warn('[Dashboard Stats] Erro ao agregar exclusões:', exclErr)
+      }
+
+      const historico12Meses = last12Months.map((item) => ({
+        mesAno: item.key,
+        label: item.label,
+        total: bucketMap[item.key] || 0,
+      }))
+
+      const payload = {
+        totalAssociados,
+        emDia: emDiaCount,
+        meiosPagamento,
+        rawCategoriaCounts,
+        aniversariantes,
+        atrasados,
+        exclusoes: {
+          mesAtual: exclusoesMesAtual,
+          anoAtual: exclusoesAnoAtual,
+          totalGeral: exclusoesTotalGeral,
+          historico12Meses,
+        },
+      }
+
+      return e.json(200, {
+        success: true,
+        ...payload,
+      })
+    } catch (err) {
+      console.error('[Dashboard Stats] Erro ao calcular estatísticas:', err)
+      return e.json(500, {
+        success: false,
+        error: 'Falha ao processar estatísticas do dashboard: ' + (err.message || String(err)),
+      })
+    }
+  },
+  $apis.requireAuth(),
+)
