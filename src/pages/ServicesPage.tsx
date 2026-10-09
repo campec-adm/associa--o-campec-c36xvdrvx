@@ -55,7 +55,8 @@ import { useRealtime } from '@/hooks/use-realtime'
 
 export default function ServicesPage() {
   const { toast } = useToast()
-  const { user } = useAuth()
+  const { user, perfil } = useAuth()
+  const isProfissional = perfil === 'profissional'
 
   const [services, setServices] = useState<ServiceItem[]>([])
   const [appointments, setAppointments] = useState<Appointment[]>([])
@@ -158,8 +159,30 @@ export default function ServicesPage() {
   const formatLocalDateStr = (d: Date) =>
     `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
 
+  // Pré-selecionar o serviço correspondente quando for perfil profissional
+  useEffect(() => {
+    if (isProfissional && services.length > 0) {
+      const myService =
+        services.find(
+          (s) =>
+            (user?.service_id && s.id === user.service_id) ||
+            (s.email && user?.email && s.email.toLowerCase() === user.email.toLowerCase()) ||
+            (s.user_id && s.user_id === user?.id) ||
+            (user?.nome_completo &&
+              s.prestador.toLowerCase().includes(user.nome_completo.toLowerCase())),
+        ) || services[0]
+
+      if (myService && filterServiceId === 'todos') {
+        setFilterServiceId(myService.id)
+      }
+    }
+  }, [isProfissional, services, user, filterServiceId])
+
   // Obter operador atual para registrar nos bloqueios
   const getOperatorName = () => {
+    if (isProfissional) {
+      return user?.nome_completo || user?.name || user?.email || 'Profissional'
+    }
     return user?.nome_completo || user?.name || user?.email || 'Administração'
   }
 
@@ -285,7 +308,11 @@ export default function ServicesPage() {
       await blockAppointmentSlot({
         serviceId: blockSlotForm.serviceId,
         dataHora: fullIsoDate,
-        motivo: blockSlotForm.motivo.trim() || 'Horário bloqueado pela administração',
+        motivo:
+          blockSlotForm.motivo.trim() ||
+          (isProfissional
+            ? 'Horário bloqueado pelo profissional'
+            : 'Horário bloqueado pela administração'),
         bloqueadoPor: operName,
       })
 
@@ -351,7 +378,9 @@ export default function ServicesPage() {
         serviceId: blockDayForm.serviceId,
         dateStr: blockDayForm.dateStr,
         slots,
-        motivo: blockDayForm.motivo.trim() || 'Dia fechado pela administração',
+        motivo:
+          blockDayForm.motivo.trim() ||
+          (isProfissional ? 'Dia fechado pelo profissional' : 'Dia fechado pela administração'),
         bloqueadoPor: operName,
       })
 
@@ -659,16 +688,18 @@ export default function ServicesPage() {
             <span>Bloquear Dia</span>
           </Button>
 
-          <Button
-            onClick={() => setServiceCrudModalOpen(true)}
-            variant="outline"
-            size="sm"
-            className="border-teal-700/30 text-[#0F3A4D] hover:bg-teal-50 gap-1.5 h-8 px-2.5 sm:px-3 text-xs shadow-sm font-medium"
-            title="Gerenciar cadastro de profissionais e prestadores"
-          >
-            <Briefcase className="h-3.5 w-3.5 text-[#2E9E6B] shrink-0" />
-            <span>Gerenciar Profissionais</span>
-          </Button>
+          {!isProfissional && (
+            <Button
+              onClick={() => setServiceCrudModalOpen(true)}
+              variant="outline"
+              size="sm"
+              className="border-teal-700/30 text-[#0F3A4D] hover:bg-teal-50 gap-1.5 h-8 px-2.5 sm:px-3 text-xs shadow-sm font-medium"
+              title="Gerenciar cadastro de profissionais e prestadores"
+            >
+              <Briefcase className="h-3.5 w-3.5 text-[#2E9E6B] shrink-0" />
+              <span>Gerenciar Profissionais</span>
+            </Button>
+          )}
 
           <a href="/agenda" className="inline-flex">
             <Button

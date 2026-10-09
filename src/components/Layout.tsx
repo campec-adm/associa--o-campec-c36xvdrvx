@@ -187,7 +187,7 @@ export default function Layout() {
       to: '/servicos',
       label: 'Gestão da Agenda',
       icon: CalendarDays,
-      roles: ['admin', 'analista', 'atendente'],
+      roles: ['admin', 'analista', 'atendente', 'profissional'],
     },
     {
       type: 'group',
