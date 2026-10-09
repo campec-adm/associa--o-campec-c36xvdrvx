@@ -33,6 +33,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ChangePasswordModal } from '@/components/ChangePasswordModal'
+import { NotificationBell } from '@/components/NotificationBell'
 
 type SubNavItem = {
   to: string
@@ -634,18 +635,8 @@ export default function Layout() {
               </form>
             )}
 
-            {/* Notification placeholder badge */}
-            <div className="relative">
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-9 w-9 text-slate-500 hover:text-slate-700"
-                title="Notificações"
-              >
-                <Bell className="h-4 w-4" />
-                <span className="absolute right-1.5 top-1.5 flex h-2 w-2 rounded-full bg-[#E07B39]" />
-              </Button>
-            </div>
+            {/* Sino funcional de pendências com contagem real e dropdown */}
+            <NotificationBell userRole={perfil} />
 
             {/* Quick Action: Alterar Senha no Top Header (ocultado em /servicos a pedido do usuário) */}
             {!location.pathname.startsWith('/servicos') && (
@@ -680,7 +671,7 @@ export default function Layout() {
         {/* Footer */}
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.109</span>
+            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.111</span>
             <div className="flex items-center gap-4">
               <span className="text-[#2E9E6B] font-medium">● Base conectada</span>
               <a href="#" className="hover:text-slate-700 hover:underline">
