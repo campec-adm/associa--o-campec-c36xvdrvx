@@ -1218,7 +1218,7 @@ export default function PaymentsPage() {
 
             <div>
               <label className="font-semibold text-slate-700 block mb-1">
-                Forma de Cobrança Padrão
+                Forma de Cobrança Fallback (caso não definida no associado)
               </label>
               <Select
                 value={batchForma}
@@ -1233,10 +1233,15 @@ export default function PaymentsPage() {
                   <SelectItem value="debito">Débito em Conta</SelectItem>
                 </SelectContent>
               </Select>
+              <p className="text-[11px] text-slate-500 mt-1">
+                O sistema usa prioritariamente a forma de desconto cadastrada em cada associado
+                (Holerite, Débito ou Boleto).
+              </p>
             </div>
 
             <div className="rounded-lg bg-teal-50 p-3 text-[11px] text-teal-800 border border-teal-200">
-              <strong>Atenção:</strong> Cobranças já geradas para o mesmo mês e associado não serão
+              <strong>Atenção:</strong> A forma de cobrança é herdada automaticamente do cadastro de
+              cada associado. Cobranças já geradas para o mesmo mês e associado não serão
               duplicadas. Membros com vínculo funcionário ou diretoria são ignorados automaticamente
               por isenção de mensalidade.
             </div>

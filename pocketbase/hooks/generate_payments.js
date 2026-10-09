@@ -24,7 +24,18 @@ routerAdd(
       filter += " && id = '" + memberId.replace(/'/g, '') + "'"
     }
 
-    const eligibleMembers = $app.findRecordsByFilter('members', filter, 'nome', 1000, 0)
+    // Buscar todos os associados elegíveis (usando paginação segura em lotes de 500 se necessário)
+    let eligibleMembers = []
+    let page = 0
+    const pageSize = 500
+    while (true) {
+      const batch = $app.findRecordsByFilter('members', filter, 'nome', pageSize, page * pageSize)
+      if (!batch || batch.length === 0) break
+      eligibleMembers = eligibleMembers.concat(batch)
+      if (batch.length < pageSize) break
+      page++
+    }
+
     let createdCount = 0
     let skippedCount = 0
 
@@ -41,6 +52,19 @@ routerAdd(
         continue
       }
 
+      // Mapear forma de cobrança a partir da forma de desconto do cadastro do associado:
+      // 1 -> holerite, 2 -> debito, 3 -> boleto
+      // Se não definido no cadastro do associado, utiliza o fallback informado na requisição (ou 'holerite')
+      let formaAssociado = formaCobranca || 'holerite'
+      const fd = m.getInt('formadesconto')
+      if (fd === 1) {
+        formaAssociado = 'holerite'
+      } else if (fd === 2) {
+        formaAssociado = 'debito'
+      } else if (fd === 3) {
+        formaAssociado = 'boleto'
+      }
+
       const valorMensal = m.getFloat('valormensal') || 105.0
       const payment = new Record(paymentsCol)
       payment.set('member', mid)
@@ -48,7 +72,7 @@ routerAdd(
       payment.set('valor', valorMensal)
       payment.set('desconto', 0)
       payment.set('status', 'pendente')
-      payment.set('forma_cobranca', formaCobranca)
+      payment.set('forma_cobranca', formaAssociado)
       payment.set('origem', 'lote')
       payment.set('observacao', 'Gerado automaticamente pelo sistema')
       $app.save(payment)
