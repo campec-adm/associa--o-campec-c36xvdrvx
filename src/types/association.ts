@@ -547,6 +547,37 @@ export interface IcatuFormsData {
   pagamento: IcatuPagamentoDados
 }
 
+export type BenefitPaymentStatus = 'aguardando' | 'pago'
+
+export interface BenefitPayment {
+  id: string
+  benefit_request?: string
+  member?: string
+  member_cpf: string
+  member_nome: string
+  benefit_type: 'funeral_conjuge' | 'natalidade' | 'solidariedade'
+  valor?: number
+  banco?: string
+  agencia?: string
+  conta?: string
+  dgconta?: string
+  chave_pix?: string
+  tipo_chave_pix?: string
+  status: BenefitPaymentStatus
+  aprovado_por?: string
+  aprovado_em?: string
+  pago_em?: string
+  pago_por?: string
+  observacao_pagamento?: string
+  comprovante?: string
+  created: string
+  updated: string
+  expand?: {
+    benefit_request?: BenefitRequest
+    member?: Member
+  }
+}
+
 export interface BenefitRequest {
   id: string
   tipo: BenefitRequestTipo

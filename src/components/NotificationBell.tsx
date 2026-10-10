@@ -8,14 +8,13 @@ import {
   ChevronRight,
   RefreshCw,
   Clock,
-  ArrowRight,
+  DollarSign,
 } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Button } from '@/components/ui/button'
@@ -26,17 +25,24 @@ import { cn } from '@/lib/utils'
 
 interface NotificationBellProps {
   userRole?: string
+  userCpf?: string
   className?: string
 }
 
-export function NotificationBell({ userRole = '', className }: NotificationBellProps) {
+export function NotificationBell({
+  userRole = '',
+  userCpf = '',
+  className,
+}: NotificationBellProps) {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
 
   // O sino é ativo para os perfis autorizados (admin, diretoria/analista, atendente)
   const isAuthorized = ['admin', 'analista', 'atendente'].includes(userRole)
-  const { total, adhesions, benefits, items, loading, refetch } = useNotifications({
+  const { total, adhesions, benefits, payments, items, loading, refetch } = useNotifications({
     enabled: isAuthorized,
+    userCpf,
+    userPerfil: userRole,
   })
 
   // Se o perfil não for autorizado a visualizar pendências, oculta o sino
@@ -65,7 +71,7 @@ export function NotificationBell({ userRole = '', className }: NotificationBellP
           )}
           title={
             hasNotifications
-              ? `${total} pendência${total > 1 ? 's' : ''} aguardando análise`
+              ? `${total} pendência${total > 1 ? 's' : ''} aguardando ação (fichas, benefícios e pagamentos)`
               : 'Nenhuma pendência no momento'
           }
           aria-label="Notificações de pendências"
@@ -127,7 +133,12 @@ export function NotificationBell({ userRole = '', className }: NotificationBellP
 
         {/* Resumo por categoria se houver pendências */}
         {hasNotifications && (
-          <div className="grid grid-cols-2 gap-2 p-2.5 bg-slate-50/60 border-b border-slate-100 text-xs">
+          <div
+            className={cn(
+              'grid gap-2 p-2.5 bg-slate-50/60 border-b border-slate-100 text-xs',
+              payments > 0 ? 'grid-cols-3' : 'grid-cols-2',
+            )}
+          >
             <button
               type="button"
               onClick={() => {
@@ -167,6 +178,30 @@ export function NotificationBell({ userRole = '', className }: NotificationBellP
                 {benefits}
               </Badge>
             </button>
+
+            {payments > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false)
+                  navigate('/beneficios?aba=pagamentos')
+                }}
+                className="flex items-center justify-between p-2 rounded-lg bg-white border border-amber-300 hover:border-amber-500 hover:bg-amber-50/40 transition-all text-left"
+              >
+                <div className="flex items-center gap-1.5 overflow-hidden">
+                  <DollarSign className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                  <span className="text-[11px] font-medium text-amber-800 truncate">
+                    Pagamentos
+                  </span>
+                </div>
+                <Badge
+                  variant="secondary"
+                  className="h-5 px-1.5 text-[10px] font-bold bg-amber-100 text-amber-900 border-amber-300 shrink-0"
+                >
+                  {payments}
+                </Badge>
+              </button>
+            )}
           </div>
         )}
 
@@ -184,16 +219,19 @@ export function NotificationBell({ userRole = '', className }: NotificationBellP
               </div>
               <p className="text-xs font-semibold text-slate-700">Tudo em dia!</p>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                Não há fichas de adesão nem benefícios pendentes de aprovação.
+                Não há fichas de adesão, benefícios nem pagamentos pendentes de ação.
               </p>
             </div>
           ) : (
             items.map((item) => {
+              const isPayment = item.type === 'payment'
               const isAdhesion = item.type === 'adhesion'
-              const Icon = isAdhesion ? ClipboardCheck : Gift
-              const iconColor = isAdhesion
-                ? 'text-teal-600 bg-teal-50 border-teal-200'
-                : 'text-purple-600 bg-purple-50 border-purple-200'
+              const Icon = isPayment ? DollarSign : isAdhesion ? ClipboardCheck : Gift
+              const iconColor = isPayment
+                ? 'text-amber-700 bg-amber-50 border-amber-300'
+                : isAdhesion
+                  ? 'text-teal-600 bg-teal-50 border-teal-200'
+                  : 'text-purple-600 bg-purple-50 border-purple-200'
 
               return (
                 <DropdownMenuItem
@@ -212,12 +250,12 @@ export function NotificationBell({ userRole = '', className }: NotificationBellP
 
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5 mb-0.5">
-                      <span className="text-xs font-semibold text-slate-800 truncate">
+                      <span className="text-xs font-semibold text-slate-800 line-clamp-1">
                         {item.title}
                       </span>
                     </div>
 
-                    <p className="text-[11px] text-slate-500 line-clamp-1">{item.description}</p>
+                    <p className="text-[11px] text-slate-500 line-clamp-2">{item.description}</p>
 
                     <div className="flex items-center gap-2 mt-1">
                       {item.detail && (
@@ -227,7 +265,8 @@ export function NotificationBell({ userRole = '', className }: NotificationBellP
                         </span>
                       )}
                       <span className="text-[10px] font-medium text-teal-700 hover:underline inline-flex items-center gap-0.5 ml-auto">
-                        Ver detalhes <ChevronRight className="h-2.5 w-2.5" />
+                        {isPayment ? 'Ver na Tesouraria' : 'Ver detalhes'}{' '}
+                        <ChevronRight className="h-2.5 w-2.5" />
                       </span>
                     </div>
                   </div>
@@ -239,7 +278,7 @@ export function NotificationBell({ userRole = '', className }: NotificationBellP
 
         {/* Rodapé de Ações Rápidas */}
         {hasNotifications && (
-          <div className="p-2 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-[11px]">
+          <div className="p-2 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-[11px] gap-1">
             <Button
               variant="ghost"
               size="sm"
@@ -247,9 +286,9 @@ export function NotificationBell({ userRole = '', className }: NotificationBellP
                 setOpen(false)
                 navigate('/adesoes')
               }}
-              className="h-7 text-[11px] text-teal-700 hover:text-teal-800 hover:bg-teal-50 px-2"
+              className="h-7 text-[11px] text-teal-700 hover:text-teal-800 hover:bg-teal-50 px-2 flex-1"
             >
-              Fila de Adesões
+              Fila Adesões
             </Button>
             <Button
               variant="ghost"
@@ -258,10 +297,23 @@ export function NotificationBell({ userRole = '', className }: NotificationBellP
                 setOpen(false)
                 navigate('/beneficios')
               }}
-              className="h-7 text-[11px] text-purple-700 hover:text-purple-800 hover:bg-purple-50 px-2"
+              className="h-7 text-[11px] text-purple-700 hover:text-purple-800 hover:bg-purple-50 px-2 flex-1"
             >
-              Fila de Benefícios
+              Requerimentos
             </Button>
+            {payments > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setOpen(false)
+                  navigate('/beneficios?aba=pagamentos')
+                }}
+                className="h-7 text-[11px] text-amber-800 hover:text-amber-900 hover:bg-amber-100 px-2 font-semibold flex-1"
+              >
+                Pagamentos
+              </Button>
+            )}
           </div>
         )}
       </DropdownMenuContent>

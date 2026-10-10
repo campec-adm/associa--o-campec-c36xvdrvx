@@ -636,7 +636,7 @@ export default function Layout() {
             )}
 
             {/* Sino funcional de pendências com contagem real e dropdown */}
-            <NotificationBell userRole={perfil} />
+            <NotificationBell userRole={perfil} userCpf={user?.member_cpf} />
 
             {/* Quick Action: Alterar Senha no Top Header (ocultado em /servicos a pedido do usuário) */}
             {!location.pathname.startsWith('/servicos') && (
@@ -671,7 +671,7 @@ export default function Layout() {
         {/* Footer */}
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.111</span>
+            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.114</span>
             <div className="flex items-center gap-4">
               <span className="text-[#2E9E6B] font-medium">● Base conectada</span>
               <a href="#" className="hover:text-slate-700 hover:underline">

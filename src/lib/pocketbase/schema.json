@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-09T17:31:46.696Z",
+  "generatedAt": "2026-10-10T23:44:47.128Z",
   "collections": [
     {
       "name": "users",
@@ -2324,6 +2324,157 @@
         "CREATE INDEX idx_benefit_req_status ON benefit_requests (status)",
         "CREATE INDEX idx_benefit_req_data_fato ON benefit_requests (data_fato)",
         "CREATE INDEX idx_benefit_req_created ON benefit_requests (created)"
+      ]
+    },
+    {
+      "name": "benefit_payments",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "benefit_request",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "benefit_requests"
+        },
+        {
+          "name": "member",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "members"
+        },
+        {
+          "name": "member_cpf",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "member_nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "benefit_type",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["funeral_conjuge", "natalidade", "solidariedade"]
+        },
+        {
+          "name": "valor",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "banco",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "agencia",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "conta",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "dgconta",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "chave_pix",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tipo_chave_pix",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["aguardando", "pago"]
+        },
+        {
+          "name": "aprovado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovado_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pago_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pago_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacao_pagamento",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "comprovante",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_benefit_pay_req ON benefit_payments (benefit_request)",
+        "CREATE INDEX idx_benefit_pay_cpf ON benefit_payments (member_cpf)",
+        "CREATE INDEX idx_benefit_pay_status ON benefit_payments (status)",
+        "CREATE INDEX idx_benefit_pay_created ON benefit_payments (created)"
       ]
     }
   ]

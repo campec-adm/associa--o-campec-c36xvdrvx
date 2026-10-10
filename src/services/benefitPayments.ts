@@ -1,0 +1,127 @@
+import pb from '@/lib/pocketbase/client'
+import { BenefitPayment, BenefitPaymentStatus } from '@/types/association'
+import { normalizeCpf } from '@/lib/cpf'
+
+export interface GetBenefitPaymentsParams {
+  page?: number
+  perPage?: number
+  status?: BenefitPaymentStatus | 'todos'
+  search?: string
+  sort?: string
+}
+
+/**
+ * Consulta a lista de pagamentos de benefícios aprovados
+ */
+export async function getBenefitPayments({
+  page = 1,
+  perPage = 30,
+  status = 'todos',
+  search = '',
+  sort = '-created',
+}: GetBenefitPaymentsParams = {}) {
+  const filters: string[] = []
+
+  if (status && status !== 'todos') {
+    filters.push(`status = '${status}'`)
+  }
+
+  const sTrim = search.trim()
+  if (sTrim) {
+    const sDigits = sTrim.replace(/\D/g, '')
+    const safeS = sTrim.replace(/'/g, "\\'")
+    if (sDigits.length >= 3) {
+      filters.push(
+        `(member_cpf ~ '${sDigits}' || member_nome ~ '${safeS}' || chave_pix ~ '${sDigits}')`,
+      )
+    } else {
+      filters.push(`(member_nome ~ '${safeS}' || banco ~ '${safeS}')`)
+    }
+  }
+
+  const filter = filters.length > 0 ? filters.join(' && ') : ''
+
+  return await pb.collection('benefit_payments').getList<BenefitPayment>(page, perPage, {
+    filter,
+    sort,
+    expand: 'benefit_request,member',
+  })
+}
+
+/**
+ * Registra a efetivação de um pagamento pelo tesoureiro (ou admin).
+ * Grava data do pagamento, quem pagou, observação e comprovante opcional.
+ */
+export async function registerBenefitPayment(
+  paymentId: string,
+  data: {
+    pago_em?: string
+    pago_por: string
+    observacao_pagamento?: string
+    comprovante?: File
+  },
+): Promise<BenefitPayment> {
+  const formData = new FormData()
+  formData.append('status', 'pago')
+  formData.append('pago_em', data.pago_em || new Date().toISOString())
+  formData.append('pago_por', data.pago_por)
+
+  if (data.observacao_pagamento) {
+    formData.append('observacao_pagamento', data.observacao_pagamento)
+  }
+
+  if (data.comprovante) {
+    formData.append('comprovante', data.comprovante)
+  }
+
+  return await pb.collection('benefit_payments').update<BenefitPayment>(paymentId, formData)
+}
+
+/**
+ * Obtém a URL do arquivo de comprovante do pagamento
+ */
+export function getBenefitPaymentFileUrl(
+  payment: BenefitPayment,
+  filename?: string,
+  download = false,
+): string {
+  const file = filename || payment.comprovante
+  if (!file) return ''
+  return pb.files.getURL(payment as unknown as Record<string, unknown>, file, {
+    download: download ? true : undefined,
+  })
+}
+
+/**
+ * Verifica se um usuário (ou seu CPF vinculado) é tesoureiro ou membro da diretoria
+ */
+export async function checkUserDiretoriaRole(userCpf?: string): Promise<{
+  isDiretoria: boolean
+  isTesoureiro: boolean
+  cargo?: string
+}> {
+  const normCpf = userCpf ? normalizeCpf(userCpf) : ''
+  if (!normCpf) {
+    return { isDiretoria: false, isTesoureiro: false }
+  }
+
+  try {
+    const records = await pb.collection('diretoria').getFullList({
+      filter: `cpf ~ '${normCpf}' || cpf = '${normCpf}'`,
+    })
+
+    const active = records.find((item) => !item.data_fim || String(item.data_fim).trim() === '')
+    if (active) {
+      const cargo = String(active.cargo || '')
+      return {
+        isDiretoria: true,
+        isTesoureiro: cargo === 'tesoureiro',
+        cargo,
+      }
+    }
+  } catch (err) {
+    console.warn('Erro ao consultar diretoria para usuário:', err)
+  }
+
+  return { isDiretoria: false, isTesoureiro: false }
+}

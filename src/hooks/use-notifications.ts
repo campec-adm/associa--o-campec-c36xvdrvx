@@ -7,16 +7,21 @@ const INITIAL_COUNTS: PendingCounts = {
   total: 0,
   adhesions: 0,
   benefits: 0,
+  payments: 0,
   items: [],
 }
 
 interface UseNotificationsOptions {
   enabled?: boolean
+  userCpf?: string
+  userPerfil?: string
   pollingIntervalMs?: number // padrão 45s
 }
 
 export function useNotifications({
   enabled = true,
+  userCpf,
+  userPerfil,
   pollingIntervalMs = 45000,
 }: UseNotificationsOptions = {}) {
   const [data, setData] = useState<PendingCounts>(INITIAL_COUNTS)
@@ -29,7 +34,10 @@ export function useNotifications({
     if (!enabled) return
     try {
       setLoading(true)
-      const res = await getPendingNotifications()
+      const res = await getPendingNotifications({
+        userCpf,
+        userPerfil,
+      })
       if (isMountedRef.current) {
         setData(res)
         setError(null)
@@ -44,7 +52,7 @@ export function useNotifications({
         setLoading(false)
       }
     }
-  }, [enabled])
+  }, [enabled, userCpf, userPerfil])
 
   // Refetch ao montar e ao navegar entre rotas
   useEffect(() => {
@@ -70,12 +78,13 @@ export function useNotifications({
     }
   }, [enabled, pollingIntervalMs, fetchCounts])
 
-  // Realtime subscription opcional para respostas imediatas quando uma ficha ou benefício for criado/atualizado
+  // Realtime subscription para respostas imediatas quando adhesion, benefit_request ou benefit_payment for criado/atualizado
   useEffect(() => {
     if (!enabled) return
 
     let unsubAdhesions: (() => void) | undefined
     let unsubBenefits: (() => void) | undefined
+    let unsubPayments: (() => void) | undefined
 
     try {
       pb.collection('adhesion_requests')
@@ -95,6 +104,15 @@ export function useNotifications({
           unsubBenefits = unsub
         })
         .catch(() => {})
+
+      pb.collection('benefit_payments')
+        .subscribe('*', () => {
+          fetchCounts()
+        })
+        .then((unsub) => {
+          unsubPayments = unsub
+        })
+        .catch(() => {})
     } catch {
       /* intentionally ignored */
     }
@@ -102,6 +120,7 @@ export function useNotifications({
     return () => {
       if (unsubAdhesions) unsubAdhesions()
       if (unsubBenefits) unsubBenefits()
+      if (unsubPayments) unsubPayments()
     }
   }, [enabled, fetchCounts])
 

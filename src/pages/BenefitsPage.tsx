@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   FileCheck,
   Search,
@@ -13,6 +14,12 @@ import {
   Cross,
   Eye,
   HeartHandshake,
+  DollarSign,
+  CheckCircle2,
+  Upload,
+  FileText,
+  ShieldCheck,
+  AlertCircle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -46,13 +53,62 @@ import {
   BENEFIT_TYPE_LABELS,
   SACCAMPEC_INFO,
 } from '@/services/benefitRequests'
-import { BenefitRequest, BenefitRequestTipo, BenefitRequestStatus } from '@/types/association'
+import {
+  getBenefitPayments,
+  registerBenefitPayment,
+  getBenefitPaymentFileUrl,
+  checkUserDiretoriaRole,
+} from '@/services/benefitPayments'
+import {
+  BenefitRequest,
+  BenefitRequestTipo,
+  BenefitRequestStatus,
+  BenefitPayment,
+  BenefitPaymentStatus,
+} from '@/types/association'
 
 export default function BenefitsPage() {
   const { toast } = useToast()
-  const { user } = useAuth()
+  const { user, perfil } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
 
-  // Gestão de Requerimentos de Benefícios (Funeral Cônjuge, Natalidade, Solidariedade)
+  // Controle de abas da tela: 'requerimentos' ou 'pagamentos'
+  const currentTab = searchParams.get('aba') === 'pagamentos' ? 'pagamentos' : 'requerimentos'
+
+  const setTab = (tab: 'requerimentos' | 'pagamentos') => {
+    if (tab === 'pagamentos') {
+      setSearchParams({ aba: 'pagamentos' })
+    } else {
+      searchParams.delete('aba')
+      setSearchParams(searchParams)
+    }
+  }
+
+  // Permissões: tesoureiro (via cargo em diretoria) e admin têm acesso à fila de pagamentos
+  const [diretoriaInfo, setDiretoriaInfo] = useState<{
+    isDiretoria: boolean
+    isTesoureiro: boolean
+    cargo?: string
+  }>({ isDiretoria: false, isTesoureiro: false })
+
+  useEffect(() => {
+    let active = true
+    checkUserDiretoriaRole(user?.member_cpf).then((info) => {
+      if (active) setDiretoriaInfo(info)
+    })
+    return () => {
+      active = false
+    }
+  }, [user?.member_cpf])
+
+  // Admin ou tesoureiro podem ver e operar a fila de pagamento
+  const canAccessPayments =
+    perfil === 'admin' || diretoriaInfo.isTesoureiro || diretoriaInfo.isDiretoria
+  const isTesoureiroOrAdmin = perfil === 'admin' || diretoriaInfo.isTesoureiro
+
+  // ==========================================
+  // ESTADOS DA ABA 1: REQUERIMENTOS
+  // ==========================================
   const [requests, setRequests] = useState<BenefitRequest[]>([])
   const [requestsLoading, setRequestsLoading] = useState(false)
   const [requestFilterStatus, setRequestFilterStatus] = useState<BenefitRequestStatus | 'todos'>(
@@ -79,8 +135,6 @@ export default function BenefitsPage() {
         search: requestSearch,
         perPage: 50,
       })
-      // A fila de benefícios é usada exclusivamente pelos 3 auxílios estatutários ativos
-      // funeral_titular apenas registra falecimento na Área do Associado
       const filtered = res.items.filter((item) => item.tipo !== 'funeral_titular')
       setRequests(filtered)
     } catch (err) {
@@ -99,17 +153,71 @@ export default function BenefitsPage() {
     fetchRequestsList()
   }, [fetchRequestsList])
 
-  // Contadores para os cards do topo
+  // Contadores de Requerimentos
   const totalCount = requests.length
   const pendentesCount = requests.filter((r) => r.status === 'pendente').length
   const aprovadasCount = requests.filter((r) => r.status === 'aprovada').length
   const rejeitadasCount = requests.filter((r) => r.status === 'rejeitada').length
 
+  // ==========================================
+  // ESTADOS DA ABA 2: FILA DE PAGAMENTOS
+  // ==========================================
+  const [payments, setPayments] = useState<BenefitPayment[]>([])
+  const [paymentsLoading, setPaymentsLoading] = useState(false)
+  const [paymentFilterStatus, setPaymentFilterStatus] = useState<BenefitPaymentStatus | 'todos'>(
+    'aguardando',
+  )
+  const [paymentSearch, setPaymentSearch] = useState('')
+
+  // Modal de Efetivação de Pagamento
+  const [payingPayment, setPayingPayment] = useState<BenefitPayment | null>(null)
+  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().split('T')[0])
+  const [paymentObs, setPaymentObs] = useState('')
+  const [paymentReceiptFile, setPaymentReceiptFile] = useState<File | null>(null)
+  const [paySubmitting, setPaySubmitting] = useState(false)
+
+  // Modal de Visualização de Detalhes do Pagamento
+  const [viewPayment, setViewPayment] = useState<BenefitPayment | null>(null)
+
+  const fetchPaymentsList = useCallback(async () => {
+    try {
+      setPaymentsLoading(true)
+      const res = await getBenefitPayments({
+        status: paymentFilterStatus,
+        search: paymentSearch,
+        perPage: 50,
+      })
+      setPayments(res.items)
+    } catch (err) {
+      console.error(err)
+      toast({
+        title: 'Erro ao carregar pagamentos',
+        description: 'Não foi possível buscar a fila de pagamentos.',
+        variant: 'destructive',
+      })
+    } finally {
+      setPaymentsLoading(false)
+    }
+  }, [paymentFilterStatus, paymentSearch, toast])
+
+  useEffect(() => {
+    if (canAccessPayments) {
+      fetchPaymentsList()
+    }
+  }, [canAccessPayments, fetchPaymentsList])
+
+  // Contadores de Pagamento
+  const aguardandoPagamentoCount = useMemo(
+    () => payments.filter((p) => p.status === 'aguardando').length,
+    [payments],
+  )
+  const pagosCount = useMemo(() => payments.filter((p) => p.status === 'pago').length, [payments])
+
   // Aprovação com arquivamento automático na pasta de documentos
   const handleApprove = async (req: BenefitRequest) => {
     if (
       !confirm(
-        `Confirma a APROVAÇÃO do requerimento de ${BENEFIT_TYPE_LABELS[req.tipo]?.nomeCurto || 'Benefício'} para ${req.member_nome}?\n\nOs documentos anexados serão automaticamente arquivados na pasta de Documentos do Associado.`,
+        `Confirma a APROVAÇÃO do requerimento de ${BENEFIT_TYPE_LABELS[req.tipo]?.nomeCurto || 'Benefício'} para ${req.member_nome}?\n\n- Os documentos anexados serão arquivados na pasta de Documentos do Associado.\n- Será gerado automaticamente um registro na fila do Tesoureiro para efetuar o pagamento.`,
       )
     ) {
       return
@@ -117,13 +225,19 @@ export default function BenefitsPage() {
 
     setActionLoading(true)
     try {
-      const res = await approveBenefitRequest(req, user?.name || user?.email || 'Operador')
+      const res = await approveBenefitRequest(
+        req,
+        user?.nome_completo || user?.name || user?.email || 'Operador',
+      )
       toast({
         title: 'Requerimento Aprovado!',
-        description: `Benefício concedido com sucesso. ${res.archivedDocsCount} documento(s) arquivado(s) na pasta do associado.`,
+        description: `Benefício concedido com sucesso. Enviado para a fila de pagamentos do Tesoureiro. (${res.archivedDocsCount} doc(s) arquivados).`,
       })
       setDetailModalOpen(false)
       fetchRequestsList()
+      if (canAccessPayments) {
+        fetchPaymentsList()
+      }
     } catch (err: unknown) {
       toast({
         title: 'Erro ao aprovar',
@@ -151,7 +265,7 @@ export default function BenefitsPage() {
       await rejectBenefitRequest(
         req.id,
         motivoRejeicao.trim(),
-        user?.name || user?.email || 'Operador',
+        user?.nome_completo || user?.name || user?.email || 'Operador',
       )
       toast({
         title: 'Requerimento Rejeitado',
@@ -169,6 +283,44 @@ export default function BenefitsPage() {
       })
     } finally {
       setActionLoading(false)
+    }
+  }
+
+  // Confirmar pagamento efetuado pelo Tesoureiro
+  const handleConfirmPayment = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!payingPayment) return
+
+    setPaySubmitting(true)
+    try {
+      const payerName = user?.nome_completo || user?.name || user?.email || 'Tesouraria'
+      await registerBenefitPayment(payingPayment.id, {
+        pago_em: paymentDate
+          ? new Date(paymentDate + 'T12:00:00Z').toISOString()
+          : new Date().toISOString(),
+        pago_por: payerName,
+        observacao_pagamento: paymentObs.trim(),
+        comprovante: paymentReceiptFile || undefined,
+      })
+
+      toast({
+        title: 'Pagamento Registrado!',
+        description: `Pagamento do benefício de ${payingPayment.member_nome} marcado como efetuado com sucesso. O aviso no sino foi concluído.`,
+      })
+
+      setPayingPayment(null)
+      setPaymentReceiptFile(null)
+      setPaymentObs('')
+      fetchPaymentsList()
+    } catch (err: unknown) {
+      console.error('Erro ao efetuar pagamento:', err)
+      toast({
+        title: 'Erro ao gravar pagamento',
+        description: err instanceof Error ? err.message : 'Falha ao registrar pagamento.',
+        variant: 'destructive',
+      })
+    } finally {
+      setPaySubmitting(false)
     }
   }
 
@@ -401,263 +553,886 @@ export default function BenefitsPage() {
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-[#0F3A4D] flex items-center gap-2">
             <FileCheck className="h-7 w-7 text-[#2E9E6B]" />
-            Requerimentos de Benefícios
+            Benefícios da Associação
           </h2>
           <p className="text-sm text-slate-500">
-            Fila de análise e homologação estatutária dos auxílios: Funeral do Cônjuge, Natalidade e
-            Solidariedade.
+            Requerimentos estatutários de auxílios e fluxo de pagamentos aprovados da Tesouraria.
           </p>
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={fetchRequestsList}
-          disabled={requestsLoading}
-          className="text-xs h-9 gap-1.5 self-start sm:self-auto"
-        >
-          {requestsLoading ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Clock className="h-3.5 w-3.5" />
+        <div className="flex items-center gap-2">
+          {canAccessPayments && (
+            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1 shadow-xs">
+              <button
+                type="button"
+                onClick={() => setTab('requerimentos')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                  currentTab === 'requerimentos'
+                    ? 'bg-[#0F3A4D] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <FileCheck className="h-3.5 w-3.5" />
+                <span>Requerimentos</span>
+                {pendentesCount > 0 && (
+                  <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-amber-500 text-white font-bold">
+                    {pendentesCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTab('pagamentos')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                  currentTab === 'pagamentos'
+                    ? 'bg-amber-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <DollarSign className="h-3.5 w-3.5" />
+                <span>Fila de Pagamentos (Tesoureiro)</span>
+                {aguardandoPagamentoCount > 0 && (
+                  <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-red-600 text-white font-bold animate-pulse">
+                    {aguardandoPagamentoCount}
+                  </span>
+                )}
+              </button>
+            </div>
           )}
-          <span>Atualizar Fila</span>
-        </Button>
-      </div>
 
-      {/* Cards de Contadores de Status */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">
-            Total na Fila
-          </span>
-          <span className="text-2xl font-bold text-[#0F3A4D] mt-1 block">{totalCount}</span>
-          <span className="text-[11px] text-slate-400">Auxílios solicitados</span>
-        </div>
-
-        <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 shadow-xs">
-          <span className="text-xs font-semibold text-amber-800 uppercase tracking-wider block">
-            Pendentes de Análise
-          </span>
-          <span className="text-2xl font-bold text-amber-700 mt-1 block">{pendentesCount}</span>
-          <span className="text-[11px] text-amber-600">Aguardando parecer</span>
-        </div>
-
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-xs">
-          <span className="text-xs font-semibold text-emerald-800 uppercase tracking-wider block">
-            Aprovados
-          </span>
-          <span className="text-2xl font-bold text-emerald-700 mt-1 block">{aprovadasCount}</span>
-          <span className="text-[11px] text-emerald-600">Documentos arquivados</span>
-        </div>
-
-        <div className="rounded-xl border border-red-200 bg-red-50/40 p-4 shadow-xs">
-          <span className="text-xs font-semibold text-red-800 uppercase tracking-wider block">
-            Rejeitados
-          </span>
-          <span className="text-2xl font-bold text-red-700 mt-1 block">{rejeitadasCount}</span>
-          <span className="text-[11px] text-red-600">Com justificativa</span>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              if (currentTab === 'requerimentos') fetchRequestsList()
+              else fetchPaymentsList()
+            }}
+            disabled={requestsLoading || paymentsLoading}
+            className="text-xs h-9 gap-1.5 self-start sm:self-auto"
+          >
+            {requestsLoading || paymentsLoading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Clock className="h-3.5 w-3.5" />
+            )}
+            <span>Atualizar</span>
+          </Button>
         </div>
       </div>
 
-      {/* Barra de Filtros */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          <div className="relative flex-1 sm:w-72">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-            <Input
-              placeholder="Buscar associado, CPF ou motivo..."
-              value={requestSearch}
-              onChange={(e) => setRequestSearch(e.target.value)}
-              className="pl-9 h-9 text-xs"
-            />
+      {/* ============================================================== */}
+      {/* ABA 1: REQUERIMENTOS DE BENEFÍCIOS */}
+      {/* ============================================================== */}
+      {currentTab === 'requerimentos' && (
+        <div className="space-y-6">
+          {/* Cards de Contadores de Status */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">
+                Total na Fila
+              </span>
+              <span className="text-2xl font-bold text-[#0F3A4D] mt-1 block">{totalCount}</span>
+              <span className="text-[11px] text-slate-400">Auxílios solicitados</span>
+            </div>
+
+            <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 shadow-xs">
+              <span className="text-xs font-semibold text-amber-800 uppercase tracking-wider block">
+                Pendentes de Análise
+              </span>
+              <span className="text-2xl font-bold text-amber-700 mt-1 block">{pendentesCount}</span>
+              <span className="text-[11px] text-amber-600">Aguardando parecer</span>
+            </div>
+
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-xs">
+              <span className="text-xs font-semibold text-emerald-800 uppercase tracking-wider block">
+                Aprovados
+              </span>
+              <span className="text-2xl font-bold text-emerald-700 mt-1 block">
+                {aprovadasCount}
+              </span>
+              <span className="text-[11px] text-emerald-600">Enviados ao Tesoureiro</span>
+            </div>
+
+            <div className="rounded-xl border border-red-200 bg-red-50/40 p-4 shadow-xs">
+              <span className="text-xs font-semibold text-red-800 uppercase tracking-wider block">
+                Rejeitados
+              </span>
+              <span className="text-2xl font-bold text-red-700 mt-1 block">{rejeitadasCount}</span>
+              <span className="text-[11px] text-red-600">Com justificativa</span>
+            </div>
           </div>
 
-          <Select
-            value={requestFilterStatus}
-            onValueChange={(val: BenefitRequestStatus | 'todos') => setRequestFilterStatus(val)}
-          >
-            <SelectTrigger className="w-36 h-9 text-xs">
-              <SelectValue placeholder="Status" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Todos os Status</SelectItem>
-              <SelectItem value="pendente">Pendente</SelectItem>
-              <SelectItem value="aprovada">Aprovada</SelectItem>
-              <SelectItem value="rejeitada">Rejeitada</SelectItem>
-            </SelectContent>
-          </Select>
+          {/* Barra de Filtros */}
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <div className="relative flex-1 sm:w-72">
+                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
+                <Input
+                  placeholder="Buscar associado, CPF ou motivo..."
+                  value={requestSearch}
+                  onChange={(e) => setRequestSearch(e.target.value)}
+                  className="pl-9 h-9 text-xs"
+                />
+              </div>
 
-          <Select
-            value={requestFilterTipo}
-            onValueChange={(val: 'todos' | 'funeral_conjuge' | 'natalidade' | 'solidariedade') =>
-              setRequestFilterTipo(val)
-            }
-          >
-            <SelectTrigger className="w-52 h-9 text-xs">
-              <SelectValue placeholder="Tipo de Auxílio" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Todos os Auxílios</SelectItem>
-              <SelectItem value="funeral_conjuge">Funeral do Cônjuge</SelectItem>
-              <SelectItem value="natalidade">Natalidade</SelectItem>
-              <SelectItem value="solidariedade">Solidariedade</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+              <Select
+                value={requestFilterStatus}
+                onValueChange={(val: BenefitRequestStatus | 'todos') => setRequestFilterStatus(val)}
+              >
+                <SelectTrigger className="w-36 h-9 text-xs">
+                  <SelectValue placeholder="Status" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todos">Todos os Status</SelectItem>
+                  <SelectItem value="pendente">Pendente</SelectItem>
+                  <SelectItem value="aprovada">Aprovada</SelectItem>
+                  <SelectItem value="rejeitada">Rejeitada</SelectItem>
+                </SelectContent>
+              </Select>
 
-        <span className="text-xs text-slate-500 font-medium">
-          Exibindo {requests.length} registro(s)
-        </span>
-      </div>
+              <Select
+                value={requestFilterTipo}
+                onValueChange={(
+                  val: 'todos' | 'funeral_conjuge' | 'natalidade' | 'solidariedade',
+                ) => setRequestFilterTipo(val)}
+              >
+                <SelectTrigger className="w-52 h-9 text-xs">
+                  <SelectValue placeholder="Tipo de Auxílio" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todos">Todos os Auxílios</SelectItem>
+                  <SelectItem value="funeral_conjuge">Funeral do Cônjuge</SelectItem>
+                  <SelectItem value="natalidade">Natalidade</SelectItem>
+                  <SelectItem value="solidariedade">Solidariedade</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
 
-      {/* Listagem de Requerimentos */}
-      {requestsLoading ? (
-        <div className="p-12 text-center text-slate-500">
-          <Loader2 className="mx-auto h-6 w-6 animate-spin text-teal-700 mb-2" />
-          Carregando requerimentos de benefícios...
-        </div>
-      ) : requests.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-200 bg-white p-12 text-center text-slate-500">
-          <FileCheck className="mx-auto h-10 w-10 text-slate-400 mb-2" />
-          <p className="font-bold text-slate-700 text-sm">
-            Nenhum requerimento de benefício encontrado.
-          </p>
-          <p className="text-xs text-slate-500 mt-1">
-            Solicitações enviadas pela Área do Associado aparecerão nesta fila de análise.
-          </p>
-        </div>
-      ) : (
-        <div className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider text-[11px]">
-                <tr>
-                  <th className="py-3 px-4">Benefício</th>
-                  <th className="py-3 px-4">Associado Solicitante</th>
-                  <th className="py-3 px-4">Data do Fato</th>
-                  <th className="py-3 px-4">Prazos Estatutários</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4">Enviado em</th>
-                  <th className="py-3 px-4 text-right">Ações</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {requests.map((req) => {
-                  const meta = BENEFIT_TYPE_LABELS[req.tipo]
-                  return (
-                    <tr key={req.id} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2">
-                          {req.tipo === 'funeral_conjuge' && (
-                            <Cross className="h-4 w-4 text-teal-800 shrink-0" />
-                          )}
-                          {req.tipo === 'natalidade' && (
-                            <Baby className="h-4 w-4 text-pink-600 shrink-0" />
-                          )}
-                          {req.tipo === 'solidariedade' && (
-                            <HeartHandshake className="h-4 w-4 text-emerald-700 shrink-0" />
-                          )}
-                          <div>
-                            <span className="font-bold text-slate-900 block">
-                              {meta?.nomeCurto || req.tipo}
-                            </span>
-                            <span className="text-[10px] text-slate-500 font-mono">
-                              ID: {req.id}
-                            </span>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div>
-                          <span className="font-semibold text-slate-900 block">
-                            {req.member_nome}
-                          </span>
-                          <span className="text-[11px] text-slate-500 font-mono">
-                            CPF: {formatCpf(req.member_cpf)}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 text-slate-800 font-medium">
-                        {req.data_fato
-                          ? new Date(req.data_fato + 'T00:00:00').toLocaleDateString('pt-BR')
-                          : '—'}
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="space-y-0.5 text-[10px]">
-                          <span
-                            className={`inline-block font-semibold ${req.carencia_valida ? 'text-emerald-700' : 'text-red-600'}`}
-                          >
-                            Carência 180d: {req.carencia_valida ? 'OK' : 'Violada'}
-                          </span>
-                          <br />
-                          <span
-                            className={`inline-block font-semibold ${req.prescricao_valida ? 'text-emerald-700' : 'text-red-600'}`}
-                          >
-                            Prescrição: {req.prescricao_valida ? 'OK' : 'Violada'}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <Badge
-                          className={
-                            req.status === 'pendente'
-                              ? 'bg-amber-100 text-amber-800 border-amber-300'
-                              : req.status === 'aprovada'
-                                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                : 'bg-red-100 text-red-800 border-red-300'
-                          }
-                        >
-                          {req.status === 'pendente'
-                            ? 'Pendente'
-                            : req.status === 'aprovada'
-                              ? 'Aprovada'
-                              : 'Rejeitada'}
-                        </Badge>
-                      </td>
-                      <td className="py-3 px-4 text-slate-500 text-[11px]">
-                        {new Date(req.created).toLocaleString('pt-BR', {
-                          dateStyle: 'short',
-                          timeStyle: 'short',
-                        })}
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setSelectedRequest(req)
-                              setRejecting(false)
-                              setDetailModalOpen(true)
-                            }}
-                            className="h-7 text-xs gap-1 border-slate-300"
-                          >
-                            <Eye className="h-3.5 w-3.5 text-teal-800" />
-                            <span>Ver Detalhes</span>
-                          </Button>
+            <span className="text-xs text-slate-500 font-medium">
+              Exibindo {requests.length} registro(s)
+            </span>
+          </div>
 
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            title="Imprimir Requerimento Oficial"
-                            onClick={() => handlePrintRequest(req)}
-                            className="h-7 w-7 text-slate-600 hover:bg-slate-100"
-                          >
-                            <Printer className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      </td>
+          {/* Listagem de Requerimentos */}
+          {requestsLoading ? (
+            <div className="p-12 text-center text-slate-500">
+              <Loader2 className="mx-auto h-6 w-6 animate-spin text-teal-700 mb-2" />
+              Carregando requerimentos de benefícios...
+            </div>
+          ) : requests.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-200 bg-white p-12 text-center text-slate-500">
+              <FileCheck className="mx-auto h-10 w-10 text-slate-400 mb-2" />
+              <p className="font-bold text-slate-700 text-sm">
+                Nenhum requerimento de benefício encontrado.
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                Solicitações enviadas pela Área do Associado aparecerão nesta fila de análise.
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider text-[11px]">
+                    <tr>
+                      <th className="py-3 px-4">Benefício</th>
+                      <th className="py-3 px-4">Associado Solicitante</th>
+                      <th className="py-3 px-4">Data do Fato</th>
+                      <th className="py-3 px-4">Prazos Estatutários</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4">Enviado em</th>
+                      <th className="py-3 px-4 text-right">Ações</th>
                     </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {requests.map((req) => {
+                      const meta = BENEFIT_TYPE_LABELS[req.tipo]
+                      return (
+                        <tr key={req.id} className="hover:bg-slate-50/60 transition-colors">
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-2">
+                              {req.tipo === 'funeral_conjuge' && (
+                                <Cross className="h-4 w-4 text-teal-800 shrink-0" />
+                              )}
+                              {req.tipo === 'natalidade' && (
+                                <Baby className="h-4 w-4 text-pink-600 shrink-0" />
+                              )}
+                              {req.tipo === 'solidariedade' && (
+                                <HeartHandshake className="h-4 w-4 text-emerald-700 shrink-0" />
+                              )}
+                              <div>
+                                <span className="font-bold text-slate-900 block">
+                                  {meta?.nomeCurto || req.tipo}
+                                </span>
+                                <span className="text-[10px] text-slate-500 font-mono">
+                                  ID: {req.id}
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div>
+                              <span className="font-semibold text-slate-900 block">
+                                {req.member_nome}
+                              </span>
+                              <span className="text-[11px] text-slate-500 font-mono">
+                                CPF: {formatCpf(req.member_cpf)}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-slate-800 font-medium">
+                            {req.data_fato
+                              ? new Date(req.data_fato + 'T00:00:00').toLocaleDateString('pt-BR')
+                              : '—'}
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="space-y-0.5 text-[10px]">
+                              <span
+                                className={`inline-block font-semibold ${req.carencia_valida ? 'text-emerald-700' : 'text-red-600'}`}
+                              >
+                                Carência 180d: {req.carencia_valida ? 'OK' : 'Violada'}
+                              </span>
+                              <br />
+                              <span
+                                className={`inline-block font-semibold ${req.prescricao_valida ? 'text-emerald-700' : 'text-red-600'}`}
+                              >
+                                Prescrição: {req.prescricao_valida ? 'OK' : 'Violada'}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <Badge
+                              className={
+                                req.status === 'pendente'
+                                  ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                  : req.status === 'aprovada'
+                                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                    : 'bg-red-100 text-red-800 border-red-300'
+                              }
+                            >
+                              {req.status === 'pendente'
+                                ? 'Pendente'
+                                : req.status === 'aprovada'
+                                  ? 'Aprovada'
+                                  : 'Rejeitada'}
+                            </Badge>
+                          </td>
+                          <td className="py-3 px-4 text-slate-500 text-[11px]">
+                            {new Date(req.created).toLocaleString('pt-BR', {
+                              dateStyle: 'short',
+                              timeStyle: 'short',
+                            })}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  setSelectedRequest(req)
+                                  setRejecting(false)
+                                  setDetailModalOpen(true)
+                                }}
+                                className="h-7 text-xs gap-1 border-slate-300"
+                              >
+                                <Eye className="h-3.5 w-3.5 text-teal-800" />
+                                <span>Ver Detalhes</span>
+                              </Button>
+
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                title="Imprimir Requerimento Oficial"
+                                onClick={() => handlePrintRequest(req)}
+                                className="h-7 w-7 text-slate-600 hover:bg-slate-100"
+                              >
+                                <Printer className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Modal Detalhes e Decisão do Requerimento */}
+      {/* ============================================================== */}
+      {/* ABA 2: FILA DE PAGAMENTOS DO TESOUREIRO (AUDITORIA E EXECUÇÃO) */}
+      {/* ============================================================== */}
+      {currentTab === 'pagamentos' && canAccessPayments && (
+        <div className="space-y-6">
+          {/* Card de Aviso Explicativo da Tesouraria */}
+          <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 shadow-xs">
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-600 text-white shrink-0 mt-0.5">
+                <DollarSign className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-amber-950">
+                  Fila Financeira de Pagamentos de Benefícios Aprovados
+                </h3>
+                <p className="text-xs text-amber-900/90 mt-0.5">
+                  Requerimentos homologados pela Diretoria aguardando efetivação de depósito/Pix
+                  pelo Diretor Tesoureiro. Cada pagamento efetuado encerra o aviso no sino de todos
+                  e registra a auditoria formal (
+                  <span className="font-semibold">aprovado por X → pago por Y</span>).
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Contadores da Tesouraria */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="rounded-xl border border-amber-300 bg-white p-4 shadow-xs">
+              <span className="text-xs font-semibold text-amber-800 uppercase tracking-wider block">
+                Aguardando Pagamento
+              </span>
+              <span className="text-2xl font-bold text-amber-700 mt-1 block">
+                {aguardandoPagamentoCount}
+              </span>
+              <span className="text-[11px] text-amber-600">Avisos ativos na Tesouraria</span>
+            </div>
+
+            <div className="rounded-xl border border-emerald-200 bg-white p-4 shadow-xs">
+              <span className="text-xs font-semibold text-emerald-800 uppercase tracking-wider block">
+                Pagamentos Efetuados
+              </span>
+              <span className="text-2xl font-bold text-emerald-700 mt-1 block">{pagosCount}</span>
+              <span className="text-[11px] text-emerald-600">Histórico com comprovante</span>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">
+                Total na Fila
+              </span>
+              <span className="text-2xl font-bold text-[#0F3A4D] mt-1 block">
+                {payments.length}
+              </span>
+              <span className="text-[11px] text-slate-400">Registros processados</span>
+            </div>
+          </div>
+
+          {/* Filtros da Tesouraria */}
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <div className="relative flex-1 sm:w-72">
+                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
+                <Input
+                  placeholder="Buscar associado, CPF ou chave Pix..."
+                  value={paymentSearch}
+                  onChange={(e) => setPaymentSearch(e.target.value)}
+                  className="pl-9 h-9 text-xs"
+                />
+              </div>
+
+              <Select
+                value={paymentFilterStatus}
+                onValueChange={(val: BenefitPaymentStatus | 'todos') => setPaymentFilterStatus(val)}
+              >
+                <SelectTrigger className="w-44 h-9 text-xs">
+                  <SelectValue placeholder="Status do Pagamento" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="aguardando">Aguardando Pagamento</SelectItem>
+                  <SelectItem value="pago">Pagamentos Efetuados</SelectItem>
+                  <SelectItem value="todos">Todos os Registros</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <span className="text-xs text-slate-500 font-medium">
+              Exibindo {payments.length} pagamento(s)
+            </span>
+          </div>
+
+          {/* Tabela de Pagamentos */}
+          {paymentsLoading ? (
+            <div className="p-12 text-center text-slate-500">
+              <Loader2 className="mx-auto h-6 w-6 animate-spin text-amber-600 mb-2" />
+              Carregando fila de pagamentos...
+            </div>
+          ) : payments.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-200 bg-white p-12 text-center text-slate-500">
+              <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-500 mb-2" />
+              <p className="font-bold text-slate-700 text-sm">
+                Nenhum pagamento pendente nesta visualização.
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                Quando requerimentos forem aprovados pela Diretoria, eles aparecerão aqui para
+                quitação.
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider text-[11px]">
+                    <tr>
+                      <th className="py-3 px-4">Benefício / Associado</th>
+                      <th className="py-3 px-4">Valor</th>
+                      <th className="py-3 px-4">Dados Bancários / Pix</th>
+                      <th className="py-3 px-4">Auditoria da Aprovação</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4">Execução do Pagamento</th>
+                      <th className="py-3 px-4 text-right">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {payments.map((pay) => {
+                      const meta = BENEFIT_TYPE_LABELS[pay.benefit_type]
+                      const valorFormatado = pay.valor
+                        ? pay.valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+                        : 'A definir'
+                      const isAguardando = pay.status === 'aguardando'
+
+                      return (
+                        <tr
+                          key={pay.id}
+                          className={`hover:bg-slate-50/60 transition-colors ${
+                            isAguardando ? 'bg-amber-50/20' : ''
+                          }`}
+                        >
+                          <td className="py-3 px-4">
+                            <div>
+                              <span className="font-bold text-slate-900 block">
+                                {pay.member_nome}
+                              </span>
+                              <span className="text-[11px] text-slate-600 block">
+                                {meta?.nomeCurto || pay.benefit_type}
+                              </span>
+                              <span className="text-[10px] text-slate-400 font-mono">
+                                CPF: {formatCpf(pay.member_cpf)}
+                              </span>
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-4">
+                            <span className="font-bold text-slate-900 text-sm block">
+                              {valorFormatado}
+                            </span>
+                          </td>
+
+                          <td className="py-3 px-4">
+                            <div className="space-y-0.5 text-[11px]">
+                              {pay.chave_pix ? (
+                                <div className="font-mono bg-slate-100 px-2 py-0.5 rounded text-slate-800 inline-block font-semibold">
+                                  PIX ({pay.tipo_chave_pix || 'Chave'}): {pay.chave_pix}
+                                </div>
+                              ) : null}
+                              {pay.banco ? (
+                                <div className="text-slate-600">
+                                  {pay.banco} &bull; Ag: {pay.agencia || '—'} &bull; Cc:{' '}
+                                  {pay.conta || '—'}
+                                  {pay.dgconta ? `-${pay.dgconta}` : ''}
+                                </div>
+                              ) : null}
+                              {!pay.chave_pix && !pay.banco && (
+                                <span className="text-slate-400 italic">Ver requerimento</span>
+                              )}
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-4 text-slate-700">
+                            <div>
+                              <span className="font-medium block">
+                                Aprovado por: {pay.aprovado_por || 'Diretoria'}
+                              </span>
+                              <span className="text-[10px] text-slate-400">
+                                {pay.aprovado_em
+                                  ? new Date(pay.aprovado_em).toLocaleDateString('pt-BR')
+                                  : new Date(pay.created).toLocaleDateString('pt-BR')}
+                              </span>
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-4">
+                            <Badge
+                              className={
+                                isAguardando
+                                  ? 'bg-amber-100 text-amber-900 border-amber-300 font-semibold'
+                                  : 'bg-emerald-100 text-emerald-800 border-emerald-300 font-semibold'
+                              }
+                            >
+                              {isAguardando ? 'Aguardando Pagamento' : 'Pago'}
+                            </Badge>
+                          </td>
+
+                          <td className="py-3 px-4 text-slate-700">
+                            {!isAguardando ? (
+                              <div className="space-y-0.5">
+                                <span className="font-semibold text-emerald-800 block">
+                                  Pago por: {pay.pago_por || 'Tesouraria'}
+                                </span>
+                                <span className="text-[10px] text-slate-500 block">
+                                  Em:{' '}
+                                  {pay.pago_em
+                                    ? new Date(pay.pago_em).toLocaleDateString('pt-BR')
+                                    : '—'}
+                                </span>
+                                {pay.comprovante && (
+                                  <a
+                                    href={getBenefitPaymentFileUrl(pay, pay.comprovante, true)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 text-[10px] text-teal-700 hover:underline mt-0.5"
+                                  >
+                                    <FileText className="h-3 w-3" /> Ver Comprovante
+                                  </a>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-slate-400 italic text-[11px]">
+                                Pendente do Tesoureiro
+                              </span>
+                            )}
+                          </td>
+
+                          <td className="py-3 px-4 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {isAguardando ? (
+                                <Button
+                                  size="sm"
+                                  onClick={() => {
+                                    setPayingPayment(pay)
+                                    setPaymentDate(new Date().toISOString().split('T')[0])
+                                    setPaymentObs('')
+                                    setPaymentReceiptFile(null)
+                                  }}
+                                  disabled={!isTesoureiroOrAdmin}
+                                  title={
+                                    !isTesoureiroOrAdmin
+                                      ? 'Ação exclusiva do Diretor Tesoureiro e Administradores'
+                                      : 'Confirmar pagamento efetuado'
+                                  }
+                                  className="h-8 text-xs gap-1.5 bg-amber-600 hover:bg-amber-700 text-white shadow-xs font-semibold"
+                                >
+                                  <DollarSign className="h-3.5 w-3.5" />
+                                  <span>Pagamento Efetuado</span>
+                                </Button>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setViewPayment(pay)}
+                                  className="h-8 text-xs gap-1 border-slate-300"
+                                >
+                                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
+                                  <span>Auditoria</span>
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* MODAL: EFETIVAR PAGAMENTO (AÇÃO DO TESOUREIRO) */}
+      {/* ============================================================== */}
+      {payingPayment && (
+        <Dialog open={Boolean(payingPayment)} onOpenChange={() => setPayingPayment(null)}>
+          <DialogContent className="max-w-lg p-6">
+            <DialogHeader className="border-b border-slate-200 pb-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-600 text-white shrink-0">
+                  <DollarSign className="h-5 w-5" />
+                </div>
+                <div>
+                  <DialogTitle className="text-base font-bold text-slate-900">
+                    Registrar Pagamento de Benefício
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-slate-500">
+                    Operação privativa da Tesouraria &bull; Auditoria financeira vinculada
+                  </DialogDescription>
+                </div>
+              </div>
+            </DialogHeader>
+
+            <form onSubmit={handleConfirmPayment} className="space-y-4 py-3 text-xs">
+              {/* Resumo do Beneficiário */}
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1.5">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <span className="text-slate-500 block text-[11px]">Associado:</span>
+                    <strong className="text-slate-900 text-sm block">
+                      {payingPayment.member_nome}
+                    </strong>
+                    <span className="text-slate-500 font-mono text-[11px]">
+                      CPF: {formatCpf(payingPayment.member_cpf)}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-slate-500 block text-[11px]">Valor:</span>
+                    <strong className="text-amber-700 text-base font-bold">
+                      {payingPayment.valor
+                        ? payingPayment.valor.toLocaleString('pt-BR', {
+                            style: 'currency',
+                            currency: 'BRL',
+                          })
+                        : 'A definir'}
+                    </strong>
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-slate-200/80">
+                  <span className="text-slate-500 block text-[11px] font-semibold">
+                    Dados para Crédito / Transferência:
+                  </span>
+                  {payingPayment.chave_pix && (
+                    <div className="font-mono bg-white px-2 py-1 rounded border border-slate-200 text-slate-900 mt-1">
+                      <strong>CHAVE PIX ({payingPayment.tipo_chave_pix || 'PIX'}):</strong>{' '}
+                      {payingPayment.chave_pix}
+                    </div>
+                  )}
+                  {payingPayment.banco && (
+                    <div className="text-slate-700 mt-1">
+                      Banco: {payingPayment.banco} | Ag: {payingPayment.agencia || '—'} | Cc:{' '}
+                      {payingPayment.conta || '—'}
+                      {payingPayment.dgconta ? `-${payingPayment.dgconta}` : ''}
+                    </div>
+                  )}
+                </div>
+
+                <div className="pt-1.5 text-[11px] text-slate-500">
+                  Aprovado por:{' '}
+                  <span className="font-semibold">{payingPayment.aprovado_por || 'Diretoria'}</span>
+                </div>
+              </div>
+
+              {/* Data do Pagamento */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Data Efetiva do Pagamento *
+                </label>
+                <Input
+                  type="date"
+                  required
+                  value={paymentDate}
+                  onChange={(e) => setPaymentDate(e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              {/* Responsável pelo Pagamento (Auditado) */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Tesoureiro / Responsável pelo Pagamento
+                </label>
+                <Input
+                  disabled
+                  value={user?.nome_completo || user?.name || user?.email || 'Tesouraria'}
+                  className="h-9 text-xs bg-slate-100 text-slate-600"
+                />
+                <span className="text-[10px] text-slate-400 mt-0.5 block">
+                  Identificação do usuário autenticado gravada na trilha de auditoria.
+                </span>
+              </div>
+
+              {/* Upload de Comprovante Opcional */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Comprovante Bancário / Recibo Pix (Opcional)
+                </label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="file"
+                    accept="image/*,application/pdf"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] || null
+                      setPaymentReceiptFile(file)
+                    }}
+                    className="h-9 text-xs"
+                  />
+                  {paymentReceiptFile && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => setPaymentReceiptFile(null)}
+                      title="Remover arquivo"
+                      className="h-8 w-8 text-red-600"
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
+                <span className="text-[10px] text-slate-400 mt-0.5 block">
+                  PDF ou foto do comprovante de transferência / Pix (máx. 10MB).
+                </span>
+              </div>
+
+              {/* Observação */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Observações da Tesouraria (Opcional)
+                </label>
+                <Textarea
+                  rows={2}
+                  placeholder="Ex: Pagamento efetuado via Pix Banco do Brasil lote nº 4892..."
+                  value={paymentObs}
+                  onChange={(e) => setPaymentObs(e.target.value)}
+                  className="text-xs"
+                />
+              </div>
+
+              <DialogFooter className="border-t border-slate-200 pt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPayingPayment(null)}
+                  disabled={paySubmitting}
+                >
+                  Cancelar
+                </Button>
+
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={paySubmitting}
+                  className="bg-amber-600 hover:bg-amber-700 text-white font-semibold gap-1.5"
+                >
+                  {paySubmitting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Check className="h-3.5 w-3.5" />
+                  )}
+                  <span>Confirmar Pagamento Realizado</span>
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {/* ============================================================== */}
+      {/* MODAL: AUDITORIA DO PAGAMENTO EFETUADO */}
+      {/* ============================================================== */}
+      {viewPayment && (
+        <Dialog open={Boolean(viewPayment)} onOpenChange={() => setViewPayment(null)}>
+          <DialogContent className="max-w-md p-6">
+            <DialogHeader className="border-b border-slate-200 pb-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-600 text-white shrink-0">
+                  <ShieldCheck className="h-5 w-5" />
+                </div>
+                <div>
+                  <DialogTitle className="text-base font-bold text-slate-900">
+                    Auditoria de Pagamento Efetuado
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-slate-500">
+                    Protocolo: <span className="font-mono">{viewPayment.id}</span>
+                  </DialogDescription>
+                </div>
+              </div>
+            </DialogHeader>
+
+            <div className="space-y-3 py-3 text-xs">
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 space-y-1">
+                <span className="text-emerald-800 font-bold block text-sm">Benefício Quitado</span>
+                <p className="text-slate-800">
+                  Beneficiário: <strong>{viewPayment.member_nome}</strong> (CPF:{' '}
+                  {formatCpf(viewPayment.member_cpf)})
+                </p>
+                <p className="text-slate-800">
+                  Valor Pago:{' '}
+                  <strong>
+                    {viewPayment.valor
+                      ? viewPayment.valor.toLocaleString('pt-BR', {
+                          style: 'currency',
+                          currency: 'BRL',
+                        })
+                      : '—'}
+                  </strong>
+                </p>
+              </div>
+
+              {/* Trilha Aprovado por X -> Pago por Y */}
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
+                <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
+                  Trilha de Auditoria (Aprovado por X &rarr; Pago por Y)
+                </p>
+                <div className="space-y-1.5 border-l-2 border-teal-600 pl-3">
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">
+                      1. Homologação do Benefício:
+                    </span>
+                    <strong className="text-slate-800">
+                      {viewPayment.aprovado_por || 'Diretoria'}
+                    </strong>
+                    <span className="text-[10px] text-slate-400 block">
+                      Data:{' '}
+                      {viewPayment.aprovado_em
+                        ? new Date(viewPayment.aprovado_em).toLocaleString('pt-BR')
+                        : '—'}
+                    </span>
+                  </div>
+
+                  <div className="pt-1.5">
+                    <span className="text-slate-500 block text-[10px]">
+                      2. Efetivação do Pagamento:
+                    </span>
+                    <strong className="text-emerald-800">
+                      {viewPayment.pago_por || 'Tesouraria'}
+                    </strong>
+                    <span className="text-[10px] text-slate-400 block">
+                      Data:{' '}
+                      {viewPayment.pago_em
+                        ? new Date(viewPayment.pago_em).toLocaleString('pt-BR')
+                        : '—'}
+                    </span>
+                  </div>
+                </div>
+
+                {viewPayment.observacao_pagamento && (
+                  <div className="pt-2 border-t border-slate-200">
+                    <span className="text-slate-500 block text-[10px]">Observações:</span>
+                    <p className="text-slate-700 italic">{viewPayment.observacao_pagamento}</p>
+                  </div>
+                )}
+
+                {viewPayment.comprovante && (
+                  <div className="pt-2 border-t border-slate-200">
+                    <a
+                      href={getBenefitPaymentFileUrl(viewPayment, viewPayment.comprovante, true)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-teal-50 text-teal-800 font-semibold border border-teal-200 hover:bg-teal-100 transition-colors"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      <span>Baixar Comprovante Anexado</span>
+                      <ExternalLink className="h-3 w-3 ml-1" />
+                    </a>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <DialogFooter className="border-t border-slate-200 pt-3">
+              <Button size="sm" onClick={() => setViewPayment(null)}>
+                Fechar
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {/* ============================================================== */}
+      {/* MODAL DETALHES E DECISÃO DO REQUERIMENTO */}
+      {/* ============================================================== */}
       {selectedRequest && (
         <Dialog open={detailModalOpen} onOpenChange={setDetailModalOpen}>
           <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto p-6">
@@ -893,7 +1668,7 @@ export default function BenefitsPage() {
                 </div>
               </div>
 
-              {/* Bloco 5: Documentos Anexados com Link de Abertura */}
+              {/* Bloco 5: Documentos Anexados */}
               <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
                 <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
                   <Archive className="h-4 w-4 text-teal-700" />
@@ -1064,7 +1839,7 @@ export default function BenefitsPage() {
                     ) : (
                       <Check className="h-3.5 w-3.5" />
                     )}
-                    Aprovar e Arquivar Documentos
+                    Aprovar e Enviar p/ Pagamento
                   </Button>
                 </div>
               )}
