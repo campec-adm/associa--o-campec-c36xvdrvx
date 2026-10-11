@@ -29,14 +29,26 @@ export function getDocumentFileUrl(
  * Busca o arquivo de um documento como Blob usando fetch autenticado com as credenciais do PocketBase.
  * Isso permite contornar restrições de cross-origin/X-Frame-Options no iframe de pré-visualização.
  */
+export interface FetchDocumentBlobOptions {
+  signal?: AbortSignal
+  onProgress?: (loaded: number, total: number | null) => void
+}
+
+/**
+ * Busca o arquivo de um documento como Blob usando fetch autenticado com as credenciais do PocketBase,
+ * com suporte a rastreamento de progresso de download e timeout/abort signal.
+ */
 export async function fetchDocumentBlob(
   doc: AssociationDocument | { id: string; arquivo: string },
-  signal?: AbortSignal,
+  optionsOrSignal?: AbortSignal | FetchDocumentBlobOptions,
 ): Promise<Blob> {
   const url = getDocumentFileUrl(doc, false)
   if (!url) {
     throw new Error('URL do documento inválida')
   }
+
+  const options: FetchDocumentBlobOptions =
+    optionsOrSignal instanceof AbortSignal ? { signal: optionsOrSignal } : optionsOrSignal || {}
 
   const headers: Record<string, string> = {}
   if (pb.authStore.token) {
@@ -45,14 +57,36 @@ export async function fetchDocumentBlob(
 
   const response = await fetch(url, {
     headers,
-    signal,
+    signal: options.signal,
   })
 
   if (!response.ok) {
     throw new Error(`Falha ao carregar o arquivo (${response.status}: ${response.statusText})`)
   }
 
-  return await response.blob()
+  // Se não foi solicitado progresso ou se não há ReadableStream, usa .blob() diretamente
+  if (!options.onProgress || !response.body) {
+    return await response.blob()
+  }
+
+  const contentLengthHeader = response.headers.get('content-length')
+  const total = contentLengthHeader ? parseInt(contentLengthHeader, 10) : null
+  const reader = response.body.getReader()
+  const chunks: BlobPart[] = []
+  let loaded = 0
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (value) {
+      chunks.push(value as unknown as BlobPart)
+      loaded += value.length
+      options.onProgress(loaded, total)
+    }
+  }
+
+  const contentType = response.headers.get('content-type') || 'application/pdf'
+  return new Blob(chunks, { type: contentType })
 }
 
 /**

@@ -442,11 +442,15 @@ export default function DocumentsPage() {
                     <tr
                       key={doc.id}
                       onClick={() => {
-                        setPreviewDoc(doc)
-                        setPreviewModalOpen(true)
+                        // Caminho principal: abrir diretamente no visualizador nativo/nova aba sem carregar em memória
+                        if (viewUrl) {
+                          window.open(viewUrl, '_blank', 'noopener,noreferrer')
+                        }
                       }}
-                      className="cursor-pointer hover:bg-teal-50/50 transition-colors duration-150 group"
+                      title="Clique para abrir o documento em nova aba"
+                      className="hover:bg-slate-50/80 cursor-pointer transition-colors"
                     >
+                      {' '}
                       <td className="px-4 py-3">
                         <span
                           className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-semibold border ${badgeClass}`}
@@ -459,7 +463,6 @@ export default function DocumentsPage() {
                           {doc.tipo}
                         </span>
                       </td>
-
                       <td className="px-4 py-3">
                         {member ? (
                           <button
@@ -477,35 +480,32 @@ export default function DocumentsPage() {
                           <span className="text-slate-400 italic">Não vinculado</span>
                         )}
                       </td>
-
                       <td className="px-3 py-3 font-mono text-slate-600">
                         {doc.cpf_titular ? formatCpf(doc.cpf_titular) : '-'}
                       </td>
-
                       <td
-                        className="px-3 py-3 font-mono text-slate-600 max-w-[140px] truncate"
+                        className="px-3 py-3 font-mono text-slate-800 max-w-[200px] truncate"
                         title={doc.arquivo}
                       >
-                        {doc.arquivo}
+                        <span className="hover:text-teal-700 hover:underline inline-flex items-center gap-1">
+                          {doc.arquivo}
+                          <ExternalLink className="h-3 w-3 text-slate-400" />
+                        </span>
                       </td>
-
                       <td
                         className="px-4 py-3 text-slate-600 max-w-[180px] truncate"
                         title={doc.descricao}
                       >
                         {doc.descricao || '-'}
                       </td>
-
                       <td className="px-3 py-3 text-slate-600 whitespace-nowrap">
                         {doc.data_documento
                           ? new Date(doc.data_documento).toLocaleDateString('pt-BR')
                           : '-'}
                       </td>
-
                       <td className="px-3 py-3 text-slate-600 whitespace-nowrap">
                         {doc.registrado_por || 'Sistema'}
                       </td>
-
                       <td className="px-3 py-3 text-slate-500 whitespace-nowrap">
                         {new Date(doc.created).toLocaleDateString('pt-BR', {
                           day: '2-digit',
@@ -513,17 +513,28 @@ export default function DocumentsPage() {
                           year: 'numeric',
                         })}
                       </td>
-
                       <td
                         className="px-3 py-3 text-right whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="flex items-center justify-end gap-1">
+                          {/* Visualizar direto em nova aba (principal) */}
+                          <a
+                            href={viewUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Abrir arquivo diretamente em nova aba (mais rápido)"
+                            className="inline-flex h-7 px-2 items-center gap-1 rounded text-xs font-medium text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">Abrir</span>
+                          </a>
+
                           {/* Visualizar Modal */}
                           <Button
                             variant="ghost"
                             size="icon"
-                            title="Visualizar Documento"
+                            title="Visualizar Documento em modal"
                             onClick={() => {
                               setPreviewDoc(doc)
                               setPreviewModalOpen(true)
@@ -532,17 +543,6 @@ export default function DocumentsPage() {
                           >
                             <Eye className="h-3.5 w-3.5" />
                           </Button>
-
-                          {/* Visualizar em nova aba */}
-                          <a
-                            href={viewUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="Abrir arquivo em nova aba"
-                            className="inline-flex h-7 w-7 items-center justify-center rounded text-teal-700 hover:bg-teal-50"
-                          >
-                            <ExternalLink className="h-3.5 w-3.5" />
-                          </a>
 
                           {/* Baixar */}
                           <a

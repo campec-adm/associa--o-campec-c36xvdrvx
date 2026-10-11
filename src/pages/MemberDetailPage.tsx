@@ -695,9 +695,12 @@ export default function MemberDetailPage() {
                         <tr
                           key={doc.id}
                           onClick={() => {
-                            setSelectedDocument(doc)
-                            setPreviewDocModalOpen(true)
+                            // Caminho principal: abrir diretamente no visualizador nativo/nova aba sem carregar em memória
+                            if (viewUrl) {
+                              window.open(viewUrl, '_blank', 'noopener,noreferrer')
+                            }
                           }}
+                          title="Clique para abrir o documento em nova aba"
                           className="cursor-pointer hover:bg-teal-50/50 transition-colors duration-150"
                         >
                           <td className="p-2.5">
@@ -716,7 +719,10 @@ export default function MemberDetailPage() {
                             className="p-2.5 font-mono text-slate-600 max-w-[180px] truncate"
                             title={doc.arquivo}
                           >
-                            {doc.arquivo}
+                            <span className="hover:text-teal-700 hover:underline inline-flex items-center gap-1">
+                              {doc.arquivo}
+                              <ExternalLink className="h-3 w-3 text-slate-400" />
+                            </span>
                           </td>
                           <td className="p-2.5 text-slate-700 max-w-[200px] truncate">
                             {doc.descricao || '-'}
@@ -743,11 +749,23 @@ export default function MemberDetailPage() {
                             onClick={(e) => e.stopPropagation()}
                           >
                             <div className="flex items-center justify-end gap-1">
+                              {/* Visualizar direto em nova aba (principal) */}
+                              <a
+                                href={viewUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Abrir documento diretamente em nova aba (mais rápido)"
+                                className="inline-flex h-7 px-2 items-center gap-1 rounded-md text-xs font-medium text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                                <span className="hidden sm:inline">Abrir</span>
+                              </a>
+
                               {/* Visualizar no modal */}
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                title="Visualizar documento"
+                                title="Visualizar documento em modal"
                                 onClick={() => {
                                   setSelectedDocument(doc)
                                   setPreviewDocModalOpen(true)
@@ -756,17 +774,6 @@ export default function MemberDetailPage() {
                               >
                                 <Eye className="h-3.5 w-3.5" />
                               </Button>
-
-                              {/* Visualizar no navegador */}
-                              <a
-                                href={viewUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                title="Visualizar documento em nova aba"
-                                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-teal-700 hover:bg-teal-50"
-                              >
-                                <ExternalLink className="h-3.5 w-3.5" />
-                              </a>
 
                               {/* Baixar arquivo */}
                               <a
