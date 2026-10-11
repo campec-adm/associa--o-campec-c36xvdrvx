@@ -51,6 +51,7 @@ import { getMemberBenefits } from '@/services/benefits'
 import { getMemberAppointments } from '@/services/services'
 import { getDependentsByMemberCpf, deleteDependent, formatCpf } from '@/services/dependents'
 import { getMemberDocuments, deleteDocument, getDocumentFileUrl } from '@/services/documents'
+import { openBackendFileUrl } from '@/lib/publicUrls'
 import {
   getSituacaoLabel,
   getSituacaoBadgeClass,
@@ -695,9 +696,10 @@ export default function MemberDetailPage() {
                         <tr
                           key={doc.id}
                           onClick={() => {
-                            // Caminho principal: abrir diretamente no visualizador nativo/nova aba sem carregar em memória
+                            // Caminho principal: abrir diretamente no visualizador nativo/nova aba sem carregar em memória.
+                            // openBackendFileUrl garante URL absoluta do backend — nunca cai no roteador da SPA (erro 404).
                             if (viewUrl) {
-                              window.open(viewUrl, '_blank', 'noopener,noreferrer')
+                              void openBackendFileUrl(viewUrl)
                             }
                           }}
                           title="Clique para abrir o documento em nova aba"

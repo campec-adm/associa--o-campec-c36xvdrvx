@@ -24,6 +24,8 @@ export function getDocumentFileUrl(
   const rawUrl = pb.files.getURL(doc as Record<string, unknown>, doc.arquivo, {
     download: download ? true : undefined,
   })
+  // Deve retornar SEMPRE uma URL absoluta da origem real do backend (abrível em nova aba).
+  // Se algo sair relativo, o roteador da SPA interpretaria como rota interna (erro 404).
   return toPublicBackendUrl(rawUrl)
 }
 

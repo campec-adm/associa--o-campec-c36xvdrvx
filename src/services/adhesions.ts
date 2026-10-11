@@ -125,6 +125,8 @@ export async function submitAdhesionRequest(input: SubmitAdhesionInput): Promise
  */
 export function getAdhesionFileUrl(record: AdhesionRequest, filename?: string): string {
   if (!filename) return ''
+  // Deve retornar SEMPRE uma URL absoluta da origem real do backend (abrível em nova aba).
+  // Se algo sair relativo, o roteador da SPA interpretaria como rota interna (erro 404).
   return toPublicBackendUrl(pb.files.getURL(record, filename))
 }
 
