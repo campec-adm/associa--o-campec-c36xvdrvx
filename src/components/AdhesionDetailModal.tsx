@@ -40,6 +40,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext'
 import { toast } from '@/hooks/use-toast'
 import { printDedicatedHtml } from '@/lib/printHelper'
+import { openBackendFileUrl } from '@/lib/publicUrls'
 
 interface AdhesionDetailModalProps {
   request: AdhesionRequest | null
@@ -60,6 +61,8 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
   const [rejectMode, setRejectMode] = useState(false)
   const [motivoRejeicao, setMotivoRejeicao] = useState('')
   const [isPrinting, setIsPrinting] = useState(false)
+  // Ocupado enquanto anexo é baixado (blob) para abrir em nova aba
+  const [attachmentBusy, setAttachmentBusy] = useState<string | null>(null)
 
   if (!request) return null
 
@@ -70,6 +73,27 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
   const assinaturaUrl = getAdhesionFileUrl(request, request.assinatura_arquivo)
   const docUrl = getAdhesionFileUrl(request, request.documento_foto)
   const selfieUrl = getAdhesionFileUrl(request, request.selfie_documento)
+
+  // Caminho PRINCIPAL para abrir anexo do backend em nova aba: baixa via fetch
+  // autenticado dentro do app e abre via URL de blob local (URL.createObjectURL).
+  // NUNCA navegar direto para a URL do backend: o domínio interno é bloqueado pelo
+  // navegador na navegação de topo (a aba reservada mostra o progresso do download).
+  const handleOpenAttachment = async (openId: string, url: string | null | undefined) => {
+    if (!url || attachmentBusy) return
+    setAttachmentBusy(openId)
+    try {
+      const ok = await openBackendFileUrl(url, { filename: openId })
+      if (!ok) {
+        toast({
+          title: 'Não foi possível abrir o anexo',
+          description: 'Falha ao baixar o arquivo no servidor. Tente novamente.',
+          variant: 'destructive',
+        })
+      }
+    } finally {
+      setAttachmentBusy(null)
+    }
+  }
 
   const handlePrint = async () => {
     setIsPrinting(true)
@@ -557,14 +581,15 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
                         className="h-28 w-full object-cover rounded border border-slate-200"
                       />
                     )}
-                    <a
-                      href={docUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleOpenAttachment(request.documento_foto || 'documento', docUrl)
+                      }
                       className="inline-flex items-center gap-1 text-[11px] text-teal-700 hover:underline font-medium"
                     >
                       <Download className="h-3 w-3" /> Abrir / Baixar
-                    </a>
+                    </button>
                   </div>
                 ) : (
                   <p className="text-xs text-slate-400 py-6">Não anexado</p>
@@ -583,14 +608,15 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
                       alt="Selfie Segurando Documento"
                       className="h-28 w-full object-cover rounded border border-slate-200"
                     />
-                    <a
-                      href={selfieUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleOpenAttachment(request.selfie_documento || 'selfie', selfieUrl)
+                      }
                       className="inline-flex items-center gap-1 text-[11px] text-teal-700 hover:underline font-medium"
                     >
                       <Download className="h-3 w-3" /> Abrir / Baixar
-                    </a>
+                    </button>
                   </div>
                 ) : (
                   <p className="text-xs text-slate-400 py-6">Não anexado</p>
@@ -611,14 +637,18 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
                         className="max-h-full max-w-full object-contain"
                       />
                     </div>
-                    <a
-                      href={assinaturaUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleOpenAttachment(
+                          request.assinatura_arquivo || 'assinatura',
+                          assinaturaUrl,
+                        )
+                      }
                       className="inline-flex items-center gap-1 text-[11px] text-teal-700 hover:underline font-medium"
                     >
                       <Download className="h-3 w-3" /> Ver Assinatura
-                    </a>
+                    </button>
                   </div>
                 ) : (
                   <p className="text-xs text-slate-400 py-6">Não anexado</p>

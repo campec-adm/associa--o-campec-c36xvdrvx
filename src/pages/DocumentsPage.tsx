@@ -41,6 +41,8 @@ import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { useRealtime } from '@/hooks/use-realtime'
 import { getDocuments, deleteDocument, getDocumentFileUrl } from '@/services/documents'
+import { openBackendFileUrl, fetchBackendFileBlob } from '@/lib/publicUrls'
+import { Loader2 } from 'lucide-react'
 import { formatCpf } from '@/services/dependents'
 import { AssociationDocument, DocumentTipo } from '@/types/association'
 import { DocumentUploadModal } from '@/components/DocumentUploadModal'
@@ -71,6 +73,61 @@ export default function DocumentsPage() {
   const [previewDoc, setPreviewDoc] = useState<AssociationDocument | null>(null)
   const [previewModalOpen, setPreviewModalOpen] = useState(false)
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null)
+  // Ocupado enquanto documento é baixado (blob) para abrir em nova aba / baixar
+  const [openDocBusyId, setOpenDocBusyId] = useState<string | null>(null)
+
+  // Caminho PRINCIPAL para abrir documento do backend em nova aba: baixa via fetch
+  // autenticado dentro do app e abre via URL de blob local (URL.createObjectURL).
+  // NUNCA navegar direto para a URL do backend: o domínio interno é bloqueado pelo
+  // navegador na navegação de topo (a aba reservada mostra o progresso do download).
+  const handleOpenDocTab = (doc: AssociationDocument) => {
+    const viewUrl = getDocumentFileUrl(doc, false)
+    if (!viewUrl || openDocBusyId) return
+    setOpenDocBusyId(doc.id)
+    void openBackendFileUrl(viewUrl, { filename: doc.arquivo })
+      .catch(() => false)
+      .then((ok) => {
+        if (!ok) {
+          toast({
+            title: 'Não foi possível abrir o documento',
+            description:
+              'Falha ao baixar o arquivo no servidor. Tente novamente ou use a prévia (olho) na própria página.',
+            variant: 'destructive',
+          })
+        }
+      })
+      .finally(() => setOpenDocBusyId(null))
+  }
+
+  // Download via blob autenticado (o link direto para o backend não é abrível no navegador).
+  const handleDownloadDoc = async (doc: AssociationDocument) => {
+    const viewUrl = getDocumentFileUrl(doc, false)
+    if (!viewUrl) return
+    const toastId = 'download-doc'
+    try {
+      toast({
+        id: toastId,
+        title: 'Baixando documento…',
+        description: `${doc.arquivo} — aguarde, arquivos grandes podem levar alguns segundos.`,
+      })
+      const blob = await fetchBackendFileBlob(viewUrl)
+      const blobUrl = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = blobUrl
+      a.download = doc.arquivo || 'documento'
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000)
+      toast({ id: toastId, title: 'Download concluído', description: doc.arquivo })
+    } catch (err) {
+      toast({
+        title: 'Erro ao baixar documento',
+        description: err instanceof Error ? err.message : 'Falha ao baixar o arquivo do servidor.',
+        variant: 'destructive',
+      })
+    }
+  }
 
   const fetchDocs = useCallback(async () => {
     try {
@@ -249,8 +306,6 @@ export default function DocumentsPage() {
           ) : (
             documents.map((doc) => {
               const isPdf = doc.arquivo.toLowerCase().endsWith('.pdf')
-              const viewUrl = getDocumentFileUrl(doc, false)
-              const downloadUrl = getDocumentFileUrl(doc, true)
               const memberName = doc.expand?.member?.nome || 'Associado não vinculado'
               const memberId = doc.expand?.member?.id
 
@@ -329,21 +384,25 @@ export default function DocumentsPage() {
                     >
                       <Eye className="h-3 w-3" /> Visualizar
                     </Button>
-                    <a
-                      href={viewUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => handleOpenDocTab(doc)}
                       className="inline-flex items-center gap-1 text-xs text-teal-700 hover:underline px-2 py-1"
                     >
-                      <ExternalLink className="h-3.5 w-3.5" /> Aba
-                    </a>
-                    <a
-                      href={downloadUrl}
-                      download
+                      {openDocBusyId === doc.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      )}{' '}
+                      {openDocBusyId === doc.id ? 'Abrindo…' : 'Aba'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadDoc(doc)}
                       className="inline-flex items-center gap-1 text-xs text-slate-600 hover:underline px-2 py-1"
                     >
                       <Download className="h-3.5 w-3.5" /> Baixar
-                    </a>
+                    </button>
                     <Button
                       size="sm"
                       variant="ghost"
@@ -425,8 +484,6 @@ export default function DocumentsPage() {
               ) : (
                 documents.map((doc) => {
                   const isPdf = doc.arquivo.toLowerCase().endsWith('.pdf')
-                  const viewUrl = getDocumentFileUrl(doc, false)
-                  const downloadUrl = getDocumentFileUrl(doc, true)
                   const member = doc.expand?.member
 
                   const badgeClass =
@@ -441,13 +498,8 @@ export default function DocumentsPage() {
                   return (
                     <tr
                       key={doc.id}
-                      onClick={() => {
-                        // Caminho principal: abrir diretamente no visualizador nativo/nova aba sem carregar em memória
-                        if (viewUrl) {
-                          window.open(viewUrl, '_blank', 'noopener,noreferrer')
-                        }
-                      }}
-                      title="Clique para abrir o documento em nova aba"
+                      onClick={() => handleOpenDocTab(doc)}
+                      title="Clique para abrir o documento em nova aba (download seguro via blob)"
                       className="hover:bg-slate-50/80 cursor-pointer transition-colors"
                     >
                       {' '}
@@ -518,17 +570,22 @@ export default function DocumentsPage() {
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="flex items-center justify-end gap-1">
-                          {/* Visualizar direto em nova aba (principal) */}
-                          <a
-                            href={viewUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="Abrir arquivo diretamente em nova aba (mais rápido)"
+                          {/* Abrir em nova aba via blob (caminho principal) */}
+                          <button
+                            type="button"
+                            onClick={() => handleOpenDocTab(doc)}
+                            title="Abrir arquivo em nova aba (download seguro via blob)"
                             className="inline-flex h-7 px-2 items-center gap-1 rounded text-xs font-medium text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200"
                           >
-                            <ExternalLink className="h-3.5 w-3.5" />
-                            <span className="hidden sm:inline">Abrir</span>
-                          </a>
+                            {openDocBusyId === doc.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            )}
+                            <span className="hidden sm:inline">
+                              {openDocBusyId === doc.id ? 'Abrindo…' : 'Abrir'}
+                            </span>
+                          </button>
 
                           {/* Visualizar Modal */}
                           <Button
@@ -544,15 +601,15 @@ export default function DocumentsPage() {
                             <Eye className="h-3.5 w-3.5" />
                           </Button>
 
-                          {/* Baixar */}
-                          <a
-                            href={downloadUrl}
-                            download
+                          {/* Baixar via blob autenticado */}
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadDoc(doc)}
                             title="Baixar arquivo"
                             className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-600 hover:bg-slate-100"
                           >
                             <Download className="h-3.5 w-3.5" />
-                          </a>
+                          </button>
 
                           {/* Editar */}
                           <Button

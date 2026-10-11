@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { AssociationDocument } from '@/types/association'
 import { getDocumentFileUrl, fetchDocumentBlob } from '@/services/documents'
+import { openBackendFileUrl, fetchBackendFileBlob } from '@/lib/publicUrls'
 import { formatCpf } from '@/services/dependents'
 
 interface DocumentPreviewModalProps {
@@ -63,8 +64,38 @@ export function DocumentPreviewModal({
   const isPdf = !!doc?.arquivo && doc.arquivo.toLowerCase().endsWith('.pdf')
   const isImage = !!doc?.arquivo && /\.(jpe?g|png|webp|gif|bmp)$/i.test(doc.arquivo)
   const viewUrl = doc ? getDocumentFileUrl(doc, false) : ''
-  const downloadUrl = doc ? getDocumentFileUrl(doc, true) : ''
   const member = doc?.expand?.member
+  const [tabBusy, setTabBusy] = useState(false)
+
+  // Caminho PRINCIPAL para abrir documento do backend em nova aba: baixa via fetch
+  // autenticado dentro do app e abre via URL de blob local (URL.createObjectURL).
+  // NUNCA navegar direto para a URL do backend: o domínio interno é bloqueado pelo
+  // navegador na navegação de topo (a aba reservada mostra o progresso do download).
+  const handleOpenTab = () => {
+    if (!doc || !viewUrl || tabBusy) return
+    setTabBusy(true)
+    void openBackendFileUrl(viewUrl, { filename: doc.arquivo })
+      .catch(() => false)
+      .finally(() => setTabBusy(false))
+  }
+
+  // Download via blob autenticado (o link direto para o backend não é abrível no navegador).
+  const handleDownload = async () => {
+    if (!doc || !viewUrl) return
+    try {
+      const blob = await fetchBackendFileBlob(viewUrl)
+      const blobUrl = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = blobUrl
+      a.download = doc.arquivo || 'documento'
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000)
+    } catch (err) {
+      console.error('Erro ao baixar documento:', err)
+    }
+  }
 
   useEffect(() => {
     if (!open || !doc || !isPdf) {
@@ -226,14 +257,18 @@ export function DocumentPreviewModal({
             <span className="truncate">Prefere ver em tela cheia sem carregar em memória?</span>
           </div>
           <Button
-            asChild
+            type="button"
             size="sm"
             variant="default"
+            onClick={handleOpenTab}
             className="h-7 px-3 text-xs bg-[#0F3A4D] hover:bg-[#0C2F3D] text-white shrink-0 gap-1.5 shadow-xs"
           >
-            <a href={viewUrl} target="_blank" rel="noopener noreferrer">
-              <ExternalLink className="h-3.5 w-3.5" /> Abrir Direto em Nova Aba
-            </a>
+            {tabBusy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <ExternalLink className="h-3.5 w-3.5" />
+            )}
+            Abrir Direto em Nova Aba
           </Button>
         </div>
 
@@ -276,14 +311,18 @@ export function DocumentPreviewModal({
 
                 <div className="pt-2">
                   <Button
-                    asChild
+                    type="button"
                     variant="outline"
                     size="sm"
+                    onClick={handleOpenTab}
                     className="text-xs gap-1.5 border-teal-300 text-teal-800 hover:bg-teal-50"
                   >
-                    <a href={viewUrl} target="_blank" rel="noopener noreferrer">
-                      <ExternalLink className="h-3.5 w-3.5" /> Não quer esperar? Abrir em Nova Aba
-                    </a>
+                    {tabBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    )}{' '}
+                    Não quer esperar? Abrir em Nova Aba
                   </Button>
                 </div>
               </div>
@@ -298,14 +337,18 @@ export function DocumentPreviewModal({
                 <p className="text-slate-500">{pdfError}</p>
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
                   <Button
-                    asChild
+                    type="button"
                     variant="default"
                     size="sm"
+                    onClick={handleOpenTab}
                     className="text-xs gap-1.5 bg-[#0F3A4D] hover:bg-[#0C2F3D] text-white"
                   >
-                    <a href={viewUrl} target="_blank" rel="noopener noreferrer">
-                      <ExternalLink className="h-3.5 w-3.5" /> Abrir em Nova Aba (Recomendado)
-                    </a>
+                    {tabBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    )}{' '}
+                    Abrir em Nova Aba (Recomendado)
                   </Button>
                   <Button
                     type="button"
@@ -316,10 +359,14 @@ export function DocumentPreviewModal({
                   >
                     <RefreshCw className="h-3.5 w-3.5" /> Tentar novamente no modal
                   </Button>
-                  <Button asChild variant="outline" size="sm" className="text-xs gap-1.5">
-                    <a href={downloadUrl} download>
-                      <Download className="h-3.5 w-3.5" /> Baixar Arquivo
-                    </a>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void handleDownload()}
+                    className="text-xs gap-1.5"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Baixar Arquivo
                   </Button>
                 </div>
               </div>
@@ -360,25 +407,28 @@ export function DocumentPreviewModal({
         <DialogFooter className="border-t border-slate-100 pt-3 flex flex-col sm:flex-row items-center justify-between gap-2">
           <div className="flex items-center gap-2 w-full sm:w-auto">
             <Button
-              asChild
+              type="button"
               variant="outline"
               size="sm"
+              onClick={handleOpenTab}
               className="text-xs gap-1.5 text-teal-800 border-teal-200 hover:bg-teal-50"
             >
-              <a href={viewUrl} target="_blank" rel="noopener noreferrer">
-                <ExternalLink className="h-3.5 w-3.5" /> Abrir em Nova Aba
-              </a>
+              {tabBusy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <ExternalLink className="h-3.5 w-3.5" />
+              )}{' '}
+              Abrir em Nova Aba
             </Button>
 
             <Button
-              asChild
+              type="button"
               variant="outline"
               size="sm"
+              onClick={() => void handleDownload()}
               className="text-xs gap-1.5 text-slate-700 border-slate-200 hover:bg-slate-100"
             >
-              <a href={downloadUrl} download>
-                <Download className="h-3.5 w-3.5" /> Baixar Arquivo
-              </a>
+              <Download className="h-3.5 w-3.5" /> Baixar Arquivo
             </Button>
 
             {onEdit && (

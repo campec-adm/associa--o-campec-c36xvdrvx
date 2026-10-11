@@ -41,6 +41,8 @@ import {
 } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/hooks/use-toast'
+import { openBackendFileUrl } from '@/lib/publicUrls'
+import { Loader2 as BlobLoader } from 'lucide-react'
 import { formatCpf } from '@/lib/cpf'
 import { getCategoriaLabel } from '@/lib/constants/categories'
 import { printDedicatedHtml } from '@/lib/printHelper'
@@ -178,6 +180,35 @@ export default function BenefitsPage() {
 
   // Modal de Visualização de Detalhes do Pagamento
   const [viewPayment, setViewPayment] = useState<BenefitPayment | null>(null)
+
+  // Ocupado enquanto documento/comprovante é baixado (blob) para abrir em nova aba
+  const [attachmentBusyId, setAttachmentBusyId] = useState<string | null>(null)
+
+  // Caminho PRINCIPAL para abrir anexo do backend em nova aba: baixa via fetch
+  // autenticado dentro do app e abre via URL de blob local (URL.createObjectURL).
+  // NUNCA navegar direto para a URL do backend: o domínio interno é bloqueado pelo
+  // navegador na navegação de topo (a aba reservada mostra o progresso do download).
+  const handleOpenAttachment = async (
+    openId: string,
+    buildUrl: () => string,
+    filename: string | undefined,
+  ) => {
+    const url = buildUrl()
+    if (!url || attachmentBusyId) return
+    setAttachmentBusyId(openId)
+    try {
+      const ok = await openBackendFileUrl(url, { filename: filename || 'documento' })
+      if (!ok) {
+        toast({
+          title: 'Não foi possível abrir o documento',
+          description: `Falha ao baixar "${filename || 'documento'}" no servidor. Tente novamente.`,
+          variant: 'destructive',
+        })
+      }
+    } finally {
+      setAttachmentBusyId(null)
+    }
+  }
 
   const fetchPaymentsList = useCallback(async () => {
     try {
@@ -1076,14 +1107,24 @@ export default function BenefitsPage() {
                                     : '—'}
                                 </span>
                                 {pay.comprovante && (
-                                  <a
-                                    href={getBenefitPaymentFileUrl(pay, pay.comprovante, true)}
-                                    target="_blank"
-                                    rel="noreferrer"
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleOpenAttachment(
+                                        pay.id,
+                                        () => getBenefitPaymentFileUrl(pay, pay.comprovante, false),
+                                        pay.comprovante,
+                                      )
+                                    }
                                     className="inline-flex items-center gap-1 text-[10px] text-teal-700 hover:underline mt-0.5"
                                   >
-                                    <FileText className="h-3 w-3" /> Ver Comprovante
-                                  </a>
+                                    {attachmentBusyId === pay.id ? (
+                                      <BlobLoader className="h-3 w-3 animate-spin" />
+                                    ) : (
+                                      <FileText className="h-3 w-3" />
+                                    )}{' '}
+                                    {attachmentBusyId === pay.id ? 'Abrindo…' : 'Ver Comprovante'}
+                                  </button>
                                 )}
                               </div>
                             ) : (
@@ -1406,16 +1447,26 @@ export default function BenefitsPage() {
 
                 {viewPayment.comprovante && (
                   <div className="pt-2 border-t border-slate-200">
-                    <a
-                      href={getBenefitPaymentFileUrl(viewPayment, viewPayment.comprovante, true)}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleOpenAttachment(
+                          viewPayment.id,
+                          () =>
+                            getBenefitPaymentFileUrl(viewPayment, viewPayment.comprovante, false),
+                          viewPayment.comprovante,
+                        )
+                      }
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-teal-50 text-teal-800 font-semibold border border-teal-200 hover:bg-teal-100 transition-colors"
                     >
-                      <FileText className="h-3.5 w-3.5" />
-                      <span>Baixar Comprovante Anexado</span>
+                      {attachmentBusyId === viewPayment.id ? (
+                        <BlobLoader className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <FileText className="h-3.5 w-3.5" />
+                      )}
+                      <span>Abrir Comprovante Anexado</span>
                       <ExternalLink className="h-3 w-3 ml-1" />
-                    </a>
+                    </button>
                   </div>
                 )}
               </div>
@@ -1677,83 +1728,133 @@ export default function BenefitsPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {selectedRequest.doc_solicitante && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_solicitante,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleOpenAttachment(
+                          `${selectedRequest.id}-doc_solicitante`,
+                          () =>
+                            getBenefitRequestFileUrl(
+                              selectedRequest,
+                              selectedRequest.doc_solicitante,
+                              false,
+                            ),
+                          selectedRequest.doc_solicitante,
+                        )
+                      }
                       className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
                     >
                       <span className="truncate">Doc. Solicitante (RG/CPF)</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
+                      {attachmentBusyId === `${selectedRequest.id}-doc_solicitante` ? (
+                        <BlobLoader className="h-3.5 w-3.5 text-teal-700 shrink-0 animate-spin" />
+                      ) : (
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      )}
+                    </button>
                   )}
 
                   {selectedRequest.doc_obito && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_obito,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleOpenAttachment(
+                          `${selectedRequest.id}-doc_obito`,
+                          () =>
+                            getBenefitRequestFileUrl(
+                              selectedRequest,
+                              selectedRequest.doc_obito,
+                              false,
+                            ),
+                          selectedRequest.doc_obito,
+                        )
+                      }
                       className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
                     >
                       <span className="truncate">Certidão de Óbito</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
+                      {attachmentBusyId === `${selectedRequest.id}-doc_obito` ? (
+                        <BlobLoader className="h-3.5 w-3.5 text-teal-700 shrink-0 animate-spin" />
+                      ) : (
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      )}
+                    </button>
                   )}
 
                   {selectedRequest.doc_casamento_uniao && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_casamento_uniao,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleOpenAttachment(
+                          `${selectedRequest.id}-doc_casamento_uniao`,
+                          () =>
+                            getBenefitRequestFileUrl(
+                              selectedRequest,
+                              selectedRequest.doc_casamento_uniao,
+                              false,
+                            ),
+                          selectedRequest.doc_casamento_uniao,
+                        )
+                      }
                       className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
                     >
                       <span className="truncate">Casamento / União Estável</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
+                      {attachmentBusyId === `${selectedRequest.id}-doc_casamento_uniao` ? (
+                        <BlobLoader className="h-3.5 w-3.5 text-teal-700 shrink-0 animate-spin" />
+                      ) : (
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      )}
+                    </button>
                   )}
 
                   {selectedRequest.doc_nascimento && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_nascimento,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleOpenAttachment(
+                          `${selectedRequest.id}-doc_nascimento`,
+                          () =>
+                            getBenefitRequestFileUrl(
+                              selectedRequest,
+                              selectedRequest.doc_nascimento,
+                              false,
+                            ),
+                          selectedRequest.doc_nascimento,
+                        )
+                      }
                       className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
                     >
                       <span className="truncate">Certidão de Nascimento</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
+                      {attachmentBusyId === `${selectedRequest.id}-doc_nascimento` ? (
+                        <BlobLoader className="h-3.5 w-3.5 text-teal-700 shrink-0 animate-spin" />
+                      ) : (
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      )}
+                    </button>
                   )}
 
                   {selectedRequest.doc_boletim_ocorrencia && (
-                    <a
-                      href={getBenefitRequestFileUrl(
-                        selectedRequest,
-                        selectedRequest.doc_boletim_ocorrencia,
-                        true,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleOpenAttachment(
+                          `${selectedRequest.id}-doc_boletim_ocorrencia`,
+                          () =>
+                            getBenefitRequestFileUrl(
+                              selectedRequest,
+                              selectedRequest.doc_boletim_ocorrencia,
+                              false,
+                            ),
+                          selectedRequest.doc_boletim_ocorrencia,
+                        )
+                      }
                       className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 hover:border-teal-500 hover:bg-teal-50/40 text-slate-800"
                     >
                       <span className="truncate">Boletim de Ocorrência</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
-                    </a>
+                      {attachmentBusyId === `${selectedRequest.id}-doc_boletim_ocorrencia` ? (
+                        <BlobLoader className="h-3.5 w-3.5 text-teal-700 shrink-0 animate-spin" />
+                      ) : (
+                        <ExternalLink className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                      )}
+                    </button>
                   )}
                 </div>
               </div>
