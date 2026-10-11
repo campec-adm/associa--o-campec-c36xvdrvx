@@ -103,10 +103,8 @@ export default function DocumentsPage() {
   const handleDownloadDoc = async (doc: AssociationDocument) => {
     const viewUrl = getDocumentFileUrl(doc, false)
     if (!viewUrl) return
-    const toastId = 'download-doc'
     try {
       toast({
-        id: toastId,
         title: 'Baixando documento…',
         description: `${doc.arquivo} — aguarde, arquivos grandes podem levar alguns segundos.`,
       })
@@ -119,7 +117,7 @@ export default function DocumentsPage() {
       a.click()
       a.remove()
       setTimeout(() => URL.revokeObjectURL(blobUrl), 60000)
-      toast({ id: toastId, title: 'Download concluído', description: doc.arquivo })
+      toast({ title: 'Download concluído', description: doc.arquivo })
     } catch (err) {
       toast({
         title: 'Erro ao baixar documento',

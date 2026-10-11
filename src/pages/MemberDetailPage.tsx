@@ -374,10 +374,8 @@ export default function MemberDetailPage() {
   // Download via blob autenticado (o link direto para o backend não é abrível no navegador).
   const handleDownloadDoc = async (doc: AssociationDocument, viewUrl: string) => {
     if (!viewUrl) return
-    const toastId = 'download-doc'
     try {
       toast({
-        id: toastId,
         title: 'Baixando documento…',
         description: `${doc.arquivo} — aguarde, arquivos grandes podem levar alguns segundos.`,
       })
@@ -390,7 +388,7 @@ export default function MemberDetailPage() {
       a.click()
       a.remove()
       setTimeout(() => URL.revokeObjectURL(blobUrl), 60000)
-      toast({ id: toastId, title: 'Download concluído', description: doc.arquivo })
+      toast({ title: 'Download concluído', description: doc.arquivo })
     } catch (err) {
       toast({
         title: 'Erro ao baixar documento',
