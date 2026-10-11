@@ -1,6 +1,7 @@
 import pb from '@/lib/pocketbase/client'
 import { AssociationDocument, DocumentTipo, Member } from '@/types/association'
 import { normalizeCpf } from '@/services/dependents'
+import { toPublicBackendUrl } from '@/lib/publicUrls'
 
 export interface GetDocumentsParams {
   page?: number
@@ -20,9 +21,10 @@ export function getDocumentFileUrl(
   download = false,
 ): string {
   if (!doc.arquivo) return ''
-  return pb.files.getURL(doc as Record<string, unknown>, doc.arquivo, {
+  const rawUrl = pb.files.getURL(doc as Record<string, unknown>, doc.arquivo, {
     download: download ? true : undefined,
   })
+  return toPublicBackendUrl(rawUrl)
 }
 
 /**

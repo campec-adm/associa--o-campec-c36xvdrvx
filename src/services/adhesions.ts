@@ -3,6 +3,7 @@ import { AdhesionRequest, Member, AdhesionDependentItem } from '@/types/associat
 import { normalizeCpf, normalizeControle } from '@/lib/cpf'
 import { createDependent } from '@/services/dependents'
 import { createMember, updateMember } from '@/services/members'
+import { toPublicBackendUrl } from '@/lib/publicUrls'
 
 export interface CheckCpfResponse {
   status: 'new_applicant' | 'existing_member' | 'excluded_member' | 'pending_analysis'
@@ -124,7 +125,7 @@ export async function submitAdhesionRequest(input: SubmitAdhesionInput): Promise
  */
 export function getAdhesionFileUrl(record: AdhesionRequest, filename?: string): string {
   if (!filename) return ''
-  return pb.files.getURL(record, filename)
+  return toPublicBackendUrl(pb.files.getURL(record, filename))
 }
 
 export interface GetAdhesionsParams {

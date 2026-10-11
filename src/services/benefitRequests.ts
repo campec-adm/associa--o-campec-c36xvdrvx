@@ -7,6 +7,7 @@ import {
 } from '@/types/association'
 import { normalizeCpf } from '@/lib/cpf'
 import { applyWatermarkToImageFile } from '@/lib/watermark'
+import { toPublicBackendUrl } from '@/lib/publicUrls'
 
 export interface DeadlinesValidationResult {
   carenciaOk: boolean
@@ -471,9 +472,10 @@ export function getBenefitRequestFileUrl(
   download = false,
 ): string {
   if (!filename) return ''
-  return pb.files.getURL(req as unknown as Record<string, unknown>, filename, {
+  const rawUrl = pb.files.getURL(req as unknown as Record<string, unknown>, filename, {
     download: download ? true : undefined,
   })
+  return toPublicBackendUrl(rawUrl)
 }
 
 /**

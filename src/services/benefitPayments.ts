@@ -1,6 +1,7 @@
 import pb from '@/lib/pocketbase/client'
 import { BenefitPayment, BenefitPaymentStatus } from '@/types/association'
 import { normalizeCpf } from '@/lib/cpf'
+import { toPublicBackendUrl } from '@/lib/publicUrls'
 
 export interface GetBenefitPaymentsParams {
   page?: number
@@ -87,9 +88,10 @@ export function getBenefitPaymentFileUrl(
 ): string {
   const file = filename || payment.comprovante
   if (!file) return ''
-  return pb.files.getURL(payment as unknown as Record<string, unknown>, file, {
+  const rawUrl = pb.files.getURL(payment as unknown as Record<string, unknown>, file, {
     download: download ? true : undefined,
   })
+  return toPublicBackendUrl(rawUrl)
 }
 
 /**
