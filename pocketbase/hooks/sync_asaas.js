@@ -62,6 +62,58 @@ routerAdd(
       startDateStr,
     )
 
+    // Função auxiliar inline para extrair JSON de qualquer formato de resposta $http.send
+    const parseHttpResponse = (res, contextLabel) => {
+      if (!res) {
+        console.warn('[Asaas Sync] Resposta nula de $http.send em ' + contextLabel)
+        return { parsed: null, statusCode: 'n/d', rawText: '' }
+      }
+
+      // Log diagnóstico das chaves recebidas do objeto de resposta (Object.keys)
+      let resKeys = []
+      try {
+        resKeys = Object.keys(res)
+      } catch (_) {}
+
+      // Extrair status code de statusCode ou status ou fallback
+      let statusCode = 'n/d'
+      if (res.statusCode !== undefined && res.statusCode !== null) {
+        statusCode = res.statusCode
+      } else if (res.status !== undefined && res.status !== null) {
+        statusCode = res.status
+      }
+
+      let parsed = null
+      let rawText = ''
+
+      // 1) Se já tem res.json (objeto ou array já desserializado pelo PocketBase)
+      if (res.json !== undefined && res.json !== null) {
+        parsed = res.json
+      }
+      // 2) Se o próprio res já tem data[] diretamente (ex: res.data)
+      else if (res.data !== undefined && res.data !== null) {
+        parsed = res
+      }
+      // 3) Se tem res.raw (string JSON ou bytes)
+      if (!parsed && res.raw !== undefined && res.raw !== null) {
+        try {
+          rawText = String(res.raw)
+          parsed = JSON.parse(rawText)
+        } catch (err) {
+          // pode ser bytes ou string parcial
+        }
+      }
+      // 4) Se tem res.body (string JSON ou bytes)
+      if (!parsed && res.body !== undefined && res.body !== null) {
+        try {
+          rawText = String(res.body)
+          parsed = JSON.parse(rawText)
+        } catch (_) {}
+      }
+
+      return { parsed, statusCode, rawText, resKeys }
+    }
+
     // Cache local de clientes em memória para evitar chamadas repetidas a GET /v3/customers/{id}
     const customerCache = {}
 
@@ -78,18 +130,21 @@ routerAdd(
           headers: asaasHeaders,
           timeout: 10,
         })
-        if (custRes && custRes.json) {
-          customerCache[customerId] = custRes.json
-          return custRes.json
+        const parsedRes = parseHttpResponse(custRes, 'fetchAsaasCustomer(' + customerId + ')')
+        if (
+          parsedRes.parsed &&
+          (parsedRes.parsed.id || parsedRes.parsed.cpfCnpj || parsedRes.parsed.name)
+        ) {
+          customerCache[customerId] = parsedRes.parsed
+          return parsedRes.parsed
         } else {
-          const custCode =
-            custRes && custRes.statusCode !== undefined
-              ? custRes.statusCode
-              : custRes && custRes.status !== undefined
-                ? custRes.status
-                : 'n/d'
           console.warn(
-            '[Asaas Sync] Consulta cliente ' + customerId + ' sem JSON válido. Status: ' + custCode,
+            '[Asaas Sync] Consulta cliente ' +
+              customerId +
+              ' sem dados válidos. Status: ' +
+              parsedRes.statusCode +
+              ' Chaves: ' +
+              JSON.stringify(parsedRes.resKeys),
           )
         }
       } catch (custErr) {
@@ -103,6 +158,7 @@ routerAdd(
     const statusesToFetch = ['RECEIVED', 'CONFIRMED']
     const allPayments = []
     const seenPaymentIds = {}
+    let loggedDiagnosticKeys = false
 
     for (let s = 0; s < statusesToFetch.length; s++) {
       const currentStatus = statusesToFetch[s]
@@ -133,34 +189,59 @@ routerAdd(
             timeout: 15,
           })
 
-          const statusCode =
-            res && res.statusCode !== undefined
-              ? res.statusCode
-              : res && res.status !== undefined
-                ? res.status
-                : 'n/d'
+          const parsedObj = parseHttpResponse(
+            res,
+            'listPayments(status=' + currentStatus + ', offset=' + offset + ')',
+          )
 
-          // Considerar sucesso quando res.json existe e res.json.data é array (não depender de res.status === 200)
-          if (!res || !res.json || !Array.isArray(res.json.data)) {
+          // Diagnóstico: logar as chaves do objeto retornado pelo $http.send uma vez
+          if (!loggedDiagnosticKeys) {
+            console.log(
+              '[Asaas Sync] Diagnóstico $http.send keys:',
+              JSON.stringify(parsedObj.resKeys),
+              'statusCode:',
+              parsedObj.statusCode,
+              'parsedType:',
+              typeof parsedObj.parsed,
+              'hasDataArray:',
+              Boolean(parsedObj.parsed && Array.isArray(parsedObj.parsed.data)),
+            )
+            loggedDiagnosticKeys = true
+          }
+
+          const parsedData = parsedObj.parsed
+          // Localizar o array de cobranças (data[]) dentro do resultado parseado
+          let dataList = null
+          if (parsedData) {
+            if (Array.isArray(parsedData.data)) {
+              dataList = parsedData.data
+            } else if (Array.isArray(parsedData)) {
+              dataList = parsedData
+            }
+          }
+
+          if (!dataList) {
             console.error(
-              '[Asaas Sync] Resposta inesperada da API Asaas:',
-              statusCode,
-              res && res.raw ? String(res.raw).substring(0, 200) : '',
+              '[Asaas Sync] Resposta inesperada da API Asaas (sem array data):',
+              'status=' + parsedObj.statusCode,
+              'keys=' + JSON.stringify(parsedObj.resKeys),
+              parsedObj.rawText ? parsedObj.rawText.substring(0, 200) : '',
             )
             hasMore = false
             break
           }
 
-          const data = res.json.data
-          for (let i = 0; i < data.length; i++) {
-            const item = data[i]
+          for (let i = 0; i < dataList.length; i++) {
+            const item = dataList[i]
             if (item && item.id && !seenPaymentIds[item.id]) {
               seenPaymentIds[item.id] = true
               allPayments.push(item)
             }
           }
 
-          if (res.json.hasMore === true && data.length === limit) {
+          const responseHasMore =
+            parsedData && (parsedData.hasMore === true || parsedData.hasMore === 'true')
+          if (responseHasMore && dataList.length === limit) {
             offset += limit
           } else {
             hasMore = false

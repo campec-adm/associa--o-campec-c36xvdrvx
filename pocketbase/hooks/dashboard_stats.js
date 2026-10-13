@@ -125,18 +125,19 @@ routerAdd(
           telefone: '',
         }),
       )
+      // Evitar .bind({ m: ... }) no JSVM do PocketBase que pode falhar com GoError: Invalid variable type: must be a NullStringMap
+      // currentMonthStr é sempre 2 dígitos validados (01..12)
+      const safeMonthLiteral = `'${currentMonthStr.replace(/[^0-9]/g, '')}'`
       $app
         .db()
         .newQuery(`
           SELECT id, nome, dtanasc, telefone
           FROM members
           WHERE dtanasc IS NOT NULL AND dtanasc != ''
-            AND (strftime('%m', dtanasc) = {:m} OR substr(dtanasc, 6, 2) = {:m})
+            AND (strftime('%m', dtanasc) = ${safeMonthLiteral} OR substr(dtanasc, 6, 2) = ${safeMonthLiteral})
           ORDER BY substr(dtanasc, 9, 2) ASC, nome ASC
         `)
-        .bind({ m: currentMonthStr })
         .all(anivRows)
-
       const aniversariantes = anivRows.map((r) => ({
         id: String(r.id),
         nome: String(r.nome || ''),
