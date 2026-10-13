@@ -16,12 +16,12 @@ routerAdd(
 
     try {
       // 1. Total de associados na coleção members
-      const totalMembersRow = {}
+      const totalMembersRow = new DynamicModel({ total: 0 })
       $app.db().newQuery('SELECT COUNT(*) AS total FROM members').one(totalMembersRow)
       const totalAssociados = Number(totalMembersRow.total) || 0
 
       // 2. Isentos: vinculo IN ('funcionario', 'diretoria')
-      const isentosRow = {}
+      const isentosRow = new DynamicModel({ total: 0 })
       $app
         .db()
         .newQuery(
@@ -32,7 +32,7 @@ routerAdd(
 
       // 3. Meios de pagamento (base: associados ativos que NÃO são isentos e data_exclusao vazia/nula)
       // Agrupamento por formadesconto
-      const meiosRows = []
+      const meiosRows = arrayOf(new DynamicModel({ formadesconto: 0, count: 0 }))
       $app
         .db()
         .newQuery(`
@@ -93,7 +93,7 @@ routerAdd(
       }
 
       // 4. Distribuição por categoria (agrupado no banco)
-      const catRows = []
+      const catRows = arrayOf(new DynamicModel({ categoria: '', count: 0 }))
       $app
         .db()
         .newQuery(`
@@ -117,7 +117,14 @@ routerAdd(
       const currentMonthNum = new Date().getMonth() + 1 // 1..12
       const currentMonthStr = String(currentMonthNum).padStart(2, '0')
 
-      const anivRows = []
+      const anivRows = arrayOf(
+        new DynamicModel({
+          id: '',
+          nome: '',
+          dtanasc: '',
+          telefone: '',
+        }),
+      )
       $app
         .db()
         .newQuery(`
@@ -138,14 +145,25 @@ routerAdd(
       }))
 
       // 6. Pagamentos: contagem emDia (status='pago') e top 5 atrasados com join para obter nome do associado
-      const emDiaRow = {}
+      const emDiaRow = new DynamicModel({ total: 0 })
       $app
         .db()
         .newQuery("SELECT COUNT(*) AS total FROM payments WHERE status = 'pago'")
         .one(emDiaRow)
       const emDiaCount = Number(emDiaRow.total) || 0
 
-      const atrasadosRows = []
+      const atrasadosRows = arrayOf(
+        new DynamicModel({
+          id: '',
+          valor: 0,
+          desconto: 0,
+          status: '',
+          forma_cobranca: '',
+          mes_referencia: '',
+          member_id: '',
+          member_nome: '',
+        }),
+      )
       $app
         .db()
         .newQuery(`
@@ -176,7 +194,7 @@ routerAdd(
       }))
 
       // 7. Métricas de Exclusões da coleção `excluidos`
-      const totalExcluidosRow = {}
+      const totalExcluidosRow = new DynamicModel({ total: 0 })
       try {
         $app.db().newQuery('SELECT COUNT(*) AS total FROM excluidos').one(totalExcluidosRow)
       } catch (_) {}
@@ -218,7 +236,7 @@ routerAdd(
       let exclusoesAnoAtual = 0
 
       try {
-        const excluidosDates = []
+        const excluidosDates = arrayOf(new DynamicModel({ data_exclusao: '' }))
         $app
           .db()
           .newQuery(

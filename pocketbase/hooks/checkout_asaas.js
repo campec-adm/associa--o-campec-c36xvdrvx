@@ -337,19 +337,27 @@ routerAdd('POST', '/backend/v1/checkout/asaas', (e) => {
         timeout: 15,
       })
 
-      if (createCustRes.status === 200 && createCustRes.json && createCustRes.json.id) {
+      const custStatusCode =
+        createCustRes && createCustRes.statusCode !== undefined
+          ? createCustRes.statusCode
+          : createCustRes && createCustRes.status !== undefined
+            ? createCustRes.status
+            : 'n/d'
+
+      if (createCustRes && createCustRes.json && createCustRes.json.id) {
         asaasCustomerId = createCustRes.json.id
         console.log('[Checkout Asaas] Novo cliente criado no Asaas:', asaasCustomerId)
       } else {
         const errDetail =
-          (createCustRes.json &&
+          (createCustRes &&
+            createCustRes.json &&
             createCustRes.json.errors &&
             createCustRes.json.errors[0]?.description) ||
           'Falha ao cadastrar cliente no Asaas.'
         console.error(
           '[Checkout Asaas] Resposta de erro ao criar cliente:',
-          createCustRes.status,
-          createCustRes.raw,
+          custStatusCode,
+          createCustRes && createCustRes.raw ? createCustRes.raw : '',
         )
         return e.json(400, {
           success: false,
@@ -387,7 +395,14 @@ routerAdd('POST', '/backend/v1/checkout/asaas', (e) => {
       timeout: 15,
     })
 
-    if (payRes.status === 200 && payRes.json && payRes.json.id) {
+    const payStatusCode =
+      payRes && payRes.statusCode !== undefined
+        ? payRes.statusCode
+        : payRes && payRes.status !== undefined
+          ? payRes.status
+          : 'n/d'
+
+    if (payRes && payRes.json && payRes.json.id) {
       createdPaymentData = payRes.json
       console.log(
         '[Checkout Asaas] Cobrança criada no Asaas:',
@@ -396,12 +411,16 @@ routerAdd('POST', '/backend/v1/checkout/asaas', (e) => {
         billingType,
       )
     } else {
-      console.error('[Checkout Asaas] Erro ao criar cobrança:', payRes.status, payRes.raw)
+      console.error(
+        '[Checkout Asaas] Erro ao criar cobrança:',
+        payStatusCode,
+        payRes && payRes.raw ? payRes.raw : '',
+      )
       let userMsg = 'Não foi possível gerar a cobrança.'
-      if (payRes.status === 429) {
+      if (payStatusCode === 429) {
         userMsg =
           'Muitas tentativas em pouco tempo. Por favor, aguarde alguns minutos e tente novamente.'
-      } else if (payRes.json && payRes.json.errors && payRes.json.errors.length > 0) {
+      } else if (payRes && payRes.json && payRes.json.errors && payRes.json.errors.length > 0) {
         userMsg = payRes.json.errors
           .map(function (it) {
             return it.description
@@ -437,15 +456,22 @@ routerAdd('POST', '/backend/v1/checkout/asaas', (e) => {
         timeout: 12,
       })
 
-      if (pixRes.status === 200 && pixRes.json) {
+      const pixStatusCode =
+        pixRes && pixRes.statusCode !== undefined
+          ? pixRes.statusCode
+          : pixRes && pixRes.status !== undefined
+            ? pixRes.status
+            : 'n/d'
+
+      if (pixRes && pixRes.json) {
         pixCopiaECola = pixRes.json.payload || ''
         pixQrCodeBase64 = pixRes.json.encodedImage || ''
         pixExpirationDate = pixRes.json.expirationDate || ''
       } else {
         console.warn(
           '[Checkout Asaas] Retorno inesperado ao obter pixQrCode:',
-          pixRes.status,
-          pixRes.raw,
+          pixStatusCode,
+          pixRes && pixRes.raw ? pixRes.raw : '',
         )
       }
     } catch (pixErr) {
@@ -471,9 +497,22 @@ routerAdd('POST', '/backend/v1/checkout/asaas', (e) => {
         timeout: 12,
       })
 
-      if (idFieldRes.status === 200 && idFieldRes.json) {
+      const idStatusCode =
+        idFieldRes && idFieldRes.statusCode !== undefined
+          ? idFieldRes.statusCode
+          : idFieldRes && idFieldRes.status !== undefined
+            ? idFieldRes.status
+            : 'n/d'
+
+      if (idFieldRes && idFieldRes.json) {
         linhaDigitavel = idFieldRes.json.identificationField || ''
         codigoBarras = idFieldRes.json.barCode || ''
+      } else {
+        console.warn(
+          '[Checkout Asaas] Retorno inesperado ao obter identificationField:',
+          idStatusCode,
+          idFieldRes && idFieldRes.raw ? idFieldRes.raw : '',
+        )
       }
     } catch (idErr) {
       console.warn('[Checkout Asaas] Erro ao buscar linha digitável do boleto:', idErr)

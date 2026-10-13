@@ -346,7 +346,14 @@ routerAdd('POST', '/backend/v1/checkout/stripe', (e) => {
       timeout: 20,
     })
 
-    if (res.status >= 200 && res.status < 300 && res.json && res.json.id) {
+    const stripeStatusCode =
+      res && res.statusCode !== undefined
+        ? res.statusCode
+        : res && res.status !== undefined
+          ? res.status
+          : 'n/d'
+
+    if (res && res.json && res.json.id) {
       sessionData = res.json
       console.log(
         '[Checkout Stripe] Checkout Session criada com sucesso:',
@@ -357,11 +364,11 @@ routerAdd('POST', '/backend/v1/checkout/stripe', (e) => {
     } else {
       console.error(
         '[Checkout Stripe] Erro ao criar Checkout Session no Stripe:',
-        res.status,
-        res.raw,
+        stripeStatusCode,
+        res && res.raw ? res.raw : '',
       )
       const errorMsg =
-        (res.json && res.json.error && res.json.error.message) ||
+        (res && res.json && res.json.error && res.json.error.message) ||
         'Não foi possível iniciar a sessão de pagamento com o Stripe.'
       return e.json(400, {
         success: false,
@@ -455,7 +462,7 @@ routerAdd('GET', '/backend/v1/checkout/stripe/session', (e) => {
         },
         timeout: 10,
       })
-      if (res.status === 200 && res.json) {
+      if (res && res.json) {
         stripeStatus = res.json.status || '' // 'open', 'complete', 'expired'
         stripePaymentStatus = res.json.payment_status || '' // 'paid', 'unpaid', 'no_payment_required'
 

@@ -81,6 +81,16 @@ routerAdd(
         if (custRes && custRes.json) {
           customerCache[customerId] = custRes.json
           return custRes.json
+        } else {
+          const custCode =
+            custRes && custRes.statusCode !== undefined
+              ? custRes.statusCode
+              : custRes && custRes.status !== undefined
+                ? custRes.status
+                : 'n/d'
+          console.warn(
+            '[Asaas Sync] Consulta cliente ' + customerId + ' sem JSON válido. Status: ' + custCode,
+          )
         }
       } catch (custErr) {
         console.warn('[Asaas Sync] Erro ao consultar cliente Asaas ' + customerId + ':', custErr)
@@ -123,11 +133,19 @@ routerAdd(
             timeout: 15,
           })
 
-          if (res.status !== 200 || !res.json || !Array.isArray(res.json.data)) {
+          const statusCode =
+            res && res.statusCode !== undefined
+              ? res.statusCode
+              : res && res.status !== undefined
+                ? res.status
+                : 'n/d'
+
+          // Considerar sucesso quando res.json existe e res.json.data é array (não depender de res.status === 200)
+          if (!res || !res.json || !Array.isArray(res.json.data)) {
             console.error(
               '[Asaas Sync] Resposta inesperada da API Asaas:',
-              res.status,
-              res.raw ? res.raw.substring(0, 200) : '',
+              statusCode,
+              res && res.raw ? String(res.raw).substring(0, 200) : '',
             )
             hasMore = false
             break

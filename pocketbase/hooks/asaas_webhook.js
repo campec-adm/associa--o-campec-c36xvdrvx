@@ -269,9 +269,14 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
               'Nome=' + customerName,
             )
           } else {
+            const custCode =
+              customerRes && customerRes.statusCode !== undefined
+                ? customerRes.statusCode
+                : customerRes && customerRes.status !== undefined
+                  ? customerRes.status
+                  : 'sem resposta'
             console.warn(
-              '[Asaas Webhook] Consulta de cliente no Asaas retornou status não-200:',
-              customerRes ? customerRes.status : 'sem resposta',
+              '[Asaas Webhook] Consulta de cliente no Asaas sem JSON válido. Status: ' + custCode,
             )
           }
         } catch (custErr) {
