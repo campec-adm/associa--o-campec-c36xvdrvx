@@ -405,8 +405,17 @@ routerAdd(
           } catch (_) {}
         }
 
-        // Se encontramos o associado, aplicar a mesma regra de Casamento Inteligente do Webhook
+        // Se encontramos o associado, aplicar a regra de Casamento Inteligente com valor individual do associado
         if (candidateMember) {
+          const rawMemberVal = candidateMember.getFloat('valormensal')
+          const memberValorMensal =
+            rawMemberVal !== null &&
+            rawMemberVal !== undefined &&
+            !isNaN(rawMemberVal) &&
+            rawMemberVal > 0
+              ? rawMemberVal
+              : 105.0
+
           const dateForRef =
             paymentData.dueDate ||
             paymentData.originalDueDate ||
@@ -460,7 +469,7 @@ routerAdd(
                 candidateMember.id +
                 "' && (status = 'pendente' || status = 'atrasado')",
               'mes_referencia',
-              20,
+              50,
               0,
             )
           } catch (err) {
@@ -468,52 +477,84 @@ routerAdd(
           }
 
           let chosenCandidate = null
+          let multiMatchedPayments = null
 
-          if (exactMonthPayment) {
-            const payVal = exactMonthPayment.getFloat('valor')
-            const payDesc = exactMonthPayment.getFloat('desconto') || 0
-            const expectedVal = Math.max(0, payVal - payDesc)
-            const isExactOpen =
-              exactMonthPayment.getString('status') === 'pendente' ||
-              exactMonthPayment.getString('status') === 'atrasado'
+          // Tolerância monetária para variações de centavos / pequenos juros
+          const TOLERANCE_UNIT = 5.0
 
+          const isPaymentMatchSingle = (paid, expected) => {
+            if (paid === null || paid === undefined || expected <= 0) return false
+            return Math.abs(paid - expected) <= TOLERANCE_UNIT
+          }
+
+          // Verificar se a do mês exato está aberta
+          const isExactOpen =
+            exactMonthPayment &&
+            (exactMonthPayment.getString('status') === 'pendente' ||
+              exactMonthPayment.getString('status') === 'atrasado')
+
+          // Valor esperado padrão do associado para uma mensalidade
+          const baseExpectedVal = memberValorMensal
+
+          if (paidValue !== null && paidValue > 0) {
+            // REGRA 1: Casamento direto com 1 mensalidade (mês exato preferencialmente ou outra pendente)
             if (isExactOpen) {
+              const payVal = exactMonthPayment.getFloat('valor') || baseExpectedVal
+              const payDesc = exactMonthPayment.getFloat('desconto') || 0
+              const exactExpected = Math.max(0, payVal - payDesc)
+
               if (
-                paidValue !== null &&
-                expectedVal > 0 &&
-                Math.abs(paidValue - expectedVal) > 5.0
+                isPaymentMatchSingle(paidValue, exactExpected) ||
+                isPaymentMatchSingle(paidValue, baseExpectedVal)
               ) {
-                let valueMatchedPayment = null
-                for (let i = 0; i < openPayments.length; i++) {
-                  const v = Math.max(
-                    0,
-                    openPayments[i].getFloat('valor') - (openPayments[i].getFloat('desconto') || 0),
-                  )
-                  if (Math.abs(paidValue - v) <= 0.05) {
-                    valueMatchedPayment = openPayments[i]
-                    break
-                  }
-                }
-                if (valueMatchedPayment) {
-                  chosenCandidate = valueMatchedPayment
-                } else {
-                  ambiguityReason =
-                    'Valor pago (R$ ' +
-                    paidValue.toFixed(2) +
-                    ') diverge do esperado da mensalidade do mês ' +
-                    refYearMonth +
-                    ' (R$ ' +
-                    expectedVal.toFixed(2) +
-                    ') e não confere com nenhuma outra pendente.'
-                }
-              } else {
                 chosenCandidate = exactMonthPayment
               }
-            } else {
-              // Mês exato já está pago: se houver meses em atraso, baixa da MAIS ANTIGA
-              if (openPayments && openPayments.length > 0) {
+            }
+
+            // Se ainda não casou com o mês exato, verificar se casa com alguma pendente individual (ou a mais antiga)
+            if (!chosenCandidate && openPayments.length > 0) {
+              // 1.a) Tentar match exato de valor com alguma aberta
+              for (let i = 0; i < openPayments.length; i++) {
+                const pVal = openPayments[i].getFloat('valor') || baseExpectedVal
+                const pDesc = openPayments[i].getFloat('desconto') || 0
+                const exp = Math.max(0, pVal - pDesc)
+                if (Math.abs(paidValue - exp) <= 0.05) {
+                  chosenCandidate = openPayments[i]
+                  break
+                }
+              }
+
+              // 1.b) Se o valor pago é compatível com o valormensal do associado (+/- tolerância) e ainda não casou,
+              // baixar da mais antiga em aberto
+              if (!chosenCandidate && isPaymentMatchSingle(paidValue, baseExpectedVal)) {
                 chosenCandidate = openPayments[0]
-              } else {
+              }
+
+              // REGRA 2: Casamento com múltiplos (n × valormensal do associado)
+              // Pagamento de 2 ou mais mensalidades acumuladas
+              if (
+                !chosenCandidate &&
+                baseExpectedVal > 0 &&
+                paidValue > baseExpectedVal + TOLERANCE_UNIT
+              ) {
+                const ratio = paidValue / baseExpectedVal
+                const roundedN = Math.round(ratio)
+                if (
+                  roundedN >= 2 &&
+                  Math.abs(paidValue - roundedN * baseExpectedVal) <= roundedN * TOLERANCE_UNIT
+                ) {
+                  const availableN = Math.min(roundedN, openPayments.length)
+                  if (availableN >= 2) {
+                    multiMatchedPayments = openPayments.slice(0, availableN)
+                    chosenCandidate = multiMatchedPayments[0]
+                  }
+                }
+              }
+            }
+
+            // Se o mês exato já estava pago e não encontramos outra pendente aberta:
+            if (!chosenCandidate && exactMonthPayment && !isExactOpen) {
+              if (openPayments.length === 0) {
                 // Idempotência
                 if (
                   exactMonthPayment.getString('asaas_payment_id') === asaasPaymentId ||
@@ -526,43 +567,43 @@ routerAdd(
                     refYearMonth +
                     ' já está paga e o associado não possui outras pendências.'
                 }
+              } else {
+                // Há pendentes, mas o valor pago não casa com o valor do associado
+                ambiguityReason =
+                  'Pagou R$ ' +
+                  paidValue.toFixed(2) +
+                  ', mas a mensalidade do associado é R$ ' +
+                  memberValorMensal.toFixed(2) +
+                  ' (divergência contra ' +
+                  openPayments.length +
+                  ' pendência(s) em aberto).'
+              }
+            }
+
+            // Se ainda não houve candidato e não temos motivo registrado:
+            if (!chosenCandidate && !ambiguityReason) {
+              if (openPayments.length === 0) {
+                ambiguityReason =
+                  'Associado identificado (' +
+                  candidateMember.getString('nome') +
+                  '), porém não possui nenhuma mensalidade cadastrada para o mês ou pendente.'
+              } else {
+                ambiguityReason =
+                  'Pagou R$ ' +
+                  paidValue.toFixed(2) +
+                  ', mas a mensalidade do associado é R$ ' +
+                  memberValorMensal.toFixed(2) +
+                  ' (valor não confere com a mensalidade nem com múltiplos das pendências em aberto).'
               }
             }
           } else {
-            // Se não achou mês exato mas houver pendentes, baixar da mais antiga
-            if (openPayments && openPayments.length > 0) {
-              const oldest = openPayments[0]
-              const expectedVal = Math.max(
-                0,
-                oldest.getFloat('valor') - (oldest.getFloat('desconto') || 0),
-              )
-              if (
-                paidValue !== null &&
-                expectedVal > 0 &&
-                Math.abs(paidValue - expectedVal) > 5.0
-              ) {
-                let valueMatchedPayment = null
-                for (let i = 0; i < openPayments.length; i++) {
-                  const v = Math.max(
-                    0,
-                    openPayments[i].getFloat('valor') - (openPayments[i].getFloat('desconto') || 0),
-                  )
-                  if (Math.abs(paidValue - v) <= 0.05) {
-                    valueMatchedPayment = openPayments[i]
-                    break
-                  }
-                }
-                if (valueMatchedPayment) {
-                  chosenCandidate = valueMatchedPayment
-                } else {
-                  ambiguityReason =
-                    'Valor pago (R$ ' +
-                    paidValue.toFixed(2) +
-                    ') diverge do valor das pendências abertas do associado.'
-                }
-              } else {
-                chosenCandidate = oldest
-              }
+            // paidValue ausente ou zero: fallback para mês exato ou mais antiga
+            if (isExactOpen) {
+              chosenCandidate = exactMonthPayment
+            } else if (openPayments.length > 0) {
+              chosenCandidate = openPayments[0]
+            } else if (exactMonthPayment) {
+              chosenCandidate = exactMonthPayment
             } else {
               ambiguityReason =
                 'Associado identificado (' +
@@ -573,6 +614,10 @@ routerAdd(
 
           if (chosenCandidate && !ambiguityReason) {
             matchedPayment = chosenCandidate
+            // Armazenar lista múltipla se houver para baixa conjunta no passo E
+            if (multiMatchedPayments && multiMatchedPayments.length > 1) {
+              matchedPayment._multiPayments = multiMatchedPayments
+            }
           }
         } else {
           ambiguityReason =
@@ -690,7 +735,7 @@ routerAdd(
         continue
       }
 
-      // Aplicar baixa da mensalidade casada
+      // Aplicar baixa da mensalidade casada (ou baixas múltiplas caso seja pacote de n mensalidades)
       let formaCobranca = matchedPayment.getString('forma_cobranca') || 'boleto'
       if (billingType === 'BOLETO') {
         formaCobranca = 'boleto'
@@ -709,28 +754,8 @@ routerAdd(
               ? 'Cartão de Crédito'
               : billingType || 'Asaas'
 
-      if (paidValue !== null && paidValue > 0) {
-        matchedPayment.set('valor', paidValue)
-      }
-
-      const obsTexto =
-        'Baixa automática via Asaas Sync (' +
-        billingLabel +
-        ') - Cobrança: ' +
-        asaasPaymentId +
-        ' por ' +
-        operatorName
-
-      matchedPayment.set('status', 'pago')
-      matchedPayment.set('data_pagamento', finalPaymentDate)
-      matchedPayment.set('forma_cobranca', formaCobranca)
-      matchedPayment.set('origem', 'asaas')
-      matchedPayment.set('observacao', obsTexto)
-      if (asaasPaymentId) matchedPayment.set('asaas_payment_id', asaasPaymentId)
-      if (asaasCustomerId) matchedPayment.set('asaas_customer_id', asaasCustomerId)
-
-      $app.save(matchedPayment)
-      baixasAplicadas++
+      const multiList = matchedPayment._multiPayments || [matchedPayment]
+      const totalMulti = multiList.length
 
       // Obter nome do associado para o resumo
       let memberNomeLog = ''
@@ -738,6 +763,45 @@ routerAdd(
         const memRec = $app.findRecordById('members', matchedPayment.getString('member'))
         if (memRec) memberNomeLog = memRec.getString('nome')
       } catch (_) {}
+
+      for (let mIdx = 0; mIdx < multiList.length; mIdx++) {
+        const pRecord = multiList[mIdx]
+        const obsTexto =
+          'Baixa automática via Asaas Sync (' +
+          billingLabel +
+          ') - Cobrança: ' +
+          asaasPaymentId +
+          (totalMulti > 1 ? ' [' + (mIdx + 1) + '/' + totalMulti + ' parcelas]' : '') +
+          ' por ' +
+          operatorName
+
+        pRecord.set('status', 'pago')
+        pRecord.set('data_pagamento', finalPaymentDate)
+        pRecord.set('forma_cobranca', formaCobranca)
+        pRecord.set('origem', 'asaas')
+        pRecord.set('observacao', obsTexto)
+
+        // Se for baixa única e tiver valor pago, atualizar valor se necessário
+        if (totalMulti === 1 && paidValue !== null && paidValue > 0) {
+          pRecord.set('valor', paidValue)
+        }
+
+        if (asaasPaymentId) pRecord.set('asaas_payment_id', asaasPaymentId)
+        if (asaasCustomerId) pRecord.set('asaas_customer_id', asaasCustomerId)
+
+        $app.save(pRecord)
+        baixasAplicadas++
+
+        details.push({
+          asaasPaymentId: asaasPaymentId,
+          paymentId: pRecord.id,
+          status: 'baixado',
+          memberId: pRecord.getString('member'),
+          memberNome: memberNomeLog,
+          mesReferencia: pRecord.getString('mes_referencia'),
+          valor: pRecord.getFloat('valor'),
+        })
+      }
 
       // Atualizar fila de não conciliados se existia
       try {
@@ -749,21 +813,17 @@ routerAdd(
         if (queueRec) {
           queueRec.set('status', 'conciliado')
           queueRec.set('payment_conciliado', matchedPayment.id)
-          queueRec.set('conciliado_por', 'Sincronizador Asaas (' + operatorName + ')')
+          queueRec.set(
+            'conciliado_por',
+            'Sincronizador Asaas (' +
+              operatorName +
+              (totalMulti > 1 ? ' - ' + totalMulti + ' mensalidades' : '') +
+              ')',
+          )
           queueRec.set('data_conciliacao', new Date().toISOString())
           $app.save(queueRec)
         }
       } catch (_) {}
-
-      details.push({
-        asaasPaymentId: asaasPaymentId,
-        paymentId: matchedPayment.id,
-        status: 'baixado',
-        memberId: matchedPayment.getString('member'),
-        memberNome: memberNomeLog,
-        mesReferencia: matchedPayment.getString('mes_referencia'),
-        valor: paidValue || matchedPayment.getFloat('valor'),
-      })
     }
 
     console.log(

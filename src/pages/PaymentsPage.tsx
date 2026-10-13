@@ -438,11 +438,12 @@ export default function PaymentsPage() {
           <CheckCircle2 className="h-5 w-5 text-[#2E9E6B] shrink-0 mt-0.5" />
           <div>
             <strong className="font-bold text-teal-900">
-              Valor Padrão Padronizado (R$ 105,00):
+              Valor Mensal Individual por Associado:
             </strong>
             <span className="ml-1 text-teal-800">
-              O valor mensal de todos os associados e mensalidades em aberto foi padronizado em{' '}
-              <strong>R$ 105,00</strong> para reconhecimento automático das liquidações Asaas.
+              A conciliação do Asaas reconhece o valor específico cadastrado para cada associado
+              (ex.: padrão R$ 105,00 ou planos com seguro de R$ 156,13, R$ 291,31, etc.) e múltiplos
+              de parcelas em aberto.
             </span>
           </div>
         </div>
@@ -529,7 +530,7 @@ export default function PaymentsPage() {
                         {item.customer_cpf || '-'}
                       </td>
                       <td className="px-3 py-2 font-bold font-mono text-[#0F3A4D]">
-                        R$ {(item.valor || 105).toFixed(2)}
+                        R$ {(item.valor || 0).toFixed(2)}
                       </td>
                       <td className="px-3 py-2 capitalize text-slate-600">
                         {item.billing_type || 'Boleto'}
@@ -1119,7 +1120,7 @@ export default function PaymentsPage() {
                 <div className="flex justify-between">
                   <span className="text-slate-500">Valor Pago:</span>
                   <span className="font-bold font-mono text-[#0F3A4D]">
-                    R$ {(selectedUnmatched.valor || 105).toFixed(2)}
+                    R$ {(selectedUnmatched.valor || 0).toFixed(2)}
                   </span>
                 </div>
               </div>

@@ -305,10 +305,8 @@ routerAdd(
         },
       }
 
-      return e.json(200, {
-        success: true,
-        ...payload,
-      })
+      payload.success = true
+      return e.json(200, payload)
     } catch (err) {
       console.error('[Dashboard Stats] Erro ao calcular estatísticas:', err)
       return e.json(500, {

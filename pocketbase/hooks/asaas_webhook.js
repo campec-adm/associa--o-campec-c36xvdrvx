@@ -324,12 +324,23 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
         } catch (_) {}
       }
 
-      // Se identificamos o associado, executar a regra de casamento inteligente
+      // Se identificamos o associado, executar a regra de casamento inteligente com valor individual do associado
       if (candidateMember) {
+        const rawMemberVal = candidateMember.getFloat('valormensal')
+        const memberValorMensal =
+          rawMemberVal !== null &&
+          rawMemberVal !== undefined &&
+          !isNaN(rawMemberVal) &&
+          rawMemberVal > 0
+            ? rawMemberVal
+            : 105.0
+
         console.log(
           '[Asaas Webhook] Associado identificado no sistema:',
           candidateMember.id,
           candidateMember.getString('nome'),
+          'Valor mensalidade associado: R$',
+          memberValorMensal,
           'Vínculo:',
           candidateMember.getString('vinculo') || 'associado',
         )
@@ -388,78 +399,107 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
             'payments',
             "member = '" + candidateMember.id + "' && (status = 'pendente' || status = 'atrasado')",
             'mes_referencia',
-            20,
+            50,
             0,
           )
         } catch (err) {
           console.error('[Asaas Webhook] Erro ao buscar mensalidades abertas do associado:', err)
         }
 
-        // Validação de ambiguidade / conferência de valor (item 2c do requisito):
-        // Se temos valor pago informado, verificar compatibilidade
-        // Tolerância de R$ 0,05 para pequenas variações de arredondamento
         let chosenCandidate = null
+        let multiMatchedPayments = null
+        const TOLERANCE_UNIT = 5.0
 
-        if (exactMonthPayment) {
-          const payVal = exactMonthPayment.getFloat('valor')
-          const payDesc = exactMonthPayment.getFloat('desconto') || 0
-          const expectedVal = Math.max(0, payVal - payDesc)
+        const isPaymentMatchSingle = (paid, expected) => {
+          if (paid === null || paid === undefined || expected <= 0) return false
+          return Math.abs(paid - expected) <= TOLERANCE_UNIT
+        }
 
-          // Se a do mês exato estiver aberta
-          const isExactOpen =
-            exactMonthPayment.getString('status') === 'pendente' ||
-            exactMonthPayment.getString('status') === 'atrasado'
+        const isExactOpen =
+          exactMonthPayment &&
+          (exactMonthPayment.getString('status') === 'pendente' ||
+            exactMonthPayment.getString('status') === 'atrasado')
 
+        const baseExpectedVal = memberValorMensal
+
+        if (paidValue !== null && paidValue > 0) {
+          // REGRA 1: Casamento direto com 1 mensalidade
           if (isExactOpen) {
-            if (paidValue !== null && expectedVal > 0 && Math.abs(paidValue - expectedVal) > 5.0) {
-              // Divergência relevante de valor: ex: boleto pago R$ 105, mas mensalidade tem outro valor destoante
-              // Se houver outra pendente cujo valor bata exatamente com o pago, escolhe ela
-              let valueMatchedPayment = null
-              for (let i = 0; i < openPayments.length; i++) {
-                const v = Math.max(
-                  0,
-                  openPayments[i].getFloat('valor') - (openPayments[i].getFloat('desconto') || 0),
-                )
-                if (Math.abs(paidValue - v) <= 0.05) {
-                  valueMatchedPayment = openPayments[i]
-                  break
-                }
-              }
+            const payVal = exactMonthPayment.getFloat('valor') || baseExpectedVal
+            const payDesc = exactMonthPayment.getFloat('desconto') || 0
+            const exactExpected = Math.max(0, payVal - payDesc)
 
-              if (valueMatchedPayment) {
-                chosenCandidate = valueMatchedPayment
-                console.log(
-                  '[Asaas Webhook] Mensalidade escolhida por correspondência exata de valor:',
-                  chosenCandidate.id,
-                )
-              } else {
-                // Caso ambíguo: valor não confere com nenhuma pendente
-                ambiguityReason =
-                  'Valor pago (R$ ' +
-                  paidValue.toFixed(2) +
-                  ') diverge do esperado da mensalidade do mês ' +
-                  refYearMonth +
-                  ' (R$ ' +
-                  expectedVal.toFixed(2) +
-                  ') e não confere com nenhuma outra pendente.'
-              }
-            } else {
+            if (
+              isPaymentMatchSingle(paidValue, exactExpected) ||
+              isPaymentMatchSingle(paidValue, baseExpectedVal)
+            ) {
               chosenCandidate = exactMonthPayment
               console.log(
                 '[Asaas Webhook] Casamento pelo mês exato de referência (' + refYearMonth + '):',
                 chosenCandidate.id,
               )
             }
-          } else {
-            // A mensalidade do mês exato já está paga. Se houver meses em atraso, baixa da MAIS ANTIGA (item 2b)
-            if (openPayments && openPayments.length > 0) {
+          }
+
+          // Se ainda não casou com o mês exato, verificar se casa com alguma pendente individual (ou a mais antiga)
+          if (!chosenCandidate && openPayments.length > 0) {
+            // 1.a) Tentar match exato de valor com alguma aberta
+            for (let i = 0; i < openPayments.length; i++) {
+              const pVal = openPayments[i].getFloat('valor') || baseExpectedVal
+              const pDesc = openPayments[i].getFloat('desconto') || 0
+              const exp = Math.max(0, pVal - pDesc)
+              if (Math.abs(paidValue - exp) <= 0.05) {
+                chosenCandidate = openPayments[i]
+                console.log(
+                  '[Asaas Webhook] Mensalidade escolhida por correspondência exata de valor:',
+                  chosenCandidate.id,
+                )
+                break
+              }
+            }
+
+            // 1.b) Se o valor pago é compatível com o valormensal do associado (+/- tolerância) e ainda não casou,
+            // baixar da mais antiga em aberto
+            if (!chosenCandidate && isPaymentMatchSingle(paidValue, baseExpectedVal)) {
               chosenCandidate = openPayments[0]
               console.log(
-                '[Asaas Webhook] Mês exato já estava pago. Casando com pendente mais antiga:',
+                '[Asaas Webhook] Casamento com a mensalidade pendente mais antiga do associado pelo valormensal:',
                 chosenCandidate.id,
               )
-            } else {
-              // Se não há pendentes e a do mês exato já é paga com esse mesmo Asaas ID, reutiliza para idempotência
+            }
+
+            // REGRA 2: Casamento com múltiplos (n × valormensal do associado)
+            if (
+              !chosenCandidate &&
+              baseExpectedVal > 0 &&
+              paidValue > baseExpectedVal + TOLERANCE_UNIT
+            ) {
+              const ratio = paidValue / baseExpectedVal
+              const roundedN = Math.round(ratio)
+              if (
+                roundedN >= 2 &&
+                Math.abs(paidValue - roundedN * baseExpectedVal) <= roundedN * TOLERANCE_UNIT
+              ) {
+                const availableN = Math.min(roundedN, openPayments.length)
+                if (availableN >= 2) {
+                  multiMatchedPayments = openPayments.slice(0, availableN)
+                  chosenCandidate = multiMatchedPayments[0]
+                  console.log(
+                    '[Asaas Webhook] Casamento múltiplo detectado: ' +
+                      availableN +
+                      ' parcelas para associado (total pago R$ ' +
+                      paidValue.toFixed(2) +
+                      ')',
+                  )
+                }
+              }
+            }
+          }
+
+          // Se o mês exato já estava pago e não encontramos outra pendente aberta:
+          if (!chosenCandidate && exactMonthPayment && !isExactOpen) {
+            if (openPayments.length === 0) {
+              // Idempotência
               if (
                 exactMonthPayment.getString('asaas_payment_id') === asaasPaymentId ||
                 !exactMonthPayment.getString('asaas_payment_id')
@@ -471,46 +511,42 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
                   refYearMonth +
                   ' já está paga e o associado não possui outras pendências.'
               }
+            } else {
+              ambiguityReason =
+                'Pagou R$ ' +
+                paidValue.toFixed(2) +
+                ', mas a mensalidade do associado é R$ ' +
+                memberValorMensal.toFixed(2) +
+                ' (divergência contra ' +
+                openPayments.length +
+                ' pendência(s) em aberto).'
+            }
+          }
+
+          // Se ainda não houve candidato e não temos motivo registrado:
+          if (!chosenCandidate && !ambiguityReason) {
+            if (openPayments.length === 0) {
+              ambiguityReason =
+                'Associado identificado (' +
+                candidateMember.getString('nome') +
+                '), porém não possui nenhuma mensalidade cadastrada para o mês ou pendente.'
+            } else {
+              ambiguityReason =
+                'Pagou R$ ' +
+                paidValue.toFixed(2) +
+                ', mas a mensalidade do associado é R$ ' +
+                memberValorMensal.toFixed(2) +
+                ' (valor não confere com a mensalidade nem com múltiplos das pendências em aberto).'
             }
           }
         } else {
-          // (b) se não achou mês exato mas houver meses em atraso, baixar da pendente MAIS ANTIGA
-          if (openPayments && openPayments.length > 0) {
-            // Verificar valor
-            const oldest = openPayments[0]
-            const expectedVal = Math.max(
-              0,
-              oldest.getFloat('valor') - (oldest.getFloat('desconto') || 0),
-            )
-
-            if (paidValue !== null && expectedVal > 0 && Math.abs(paidValue - expectedVal) > 5.0) {
-              // Procurar se alguma outra aberta tem o valor exato
-              let valueMatchedPayment = null
-              for (let i = 0; i < openPayments.length; i++) {
-                const v = Math.max(
-                  0,
-                  openPayments[i].getFloat('valor') - (openPayments[i].getFloat('desconto') || 0),
-                )
-                if (Math.abs(paidValue - v) <= 0.05) {
-                  valueMatchedPayment = openPayments[i]
-                  break
-                }
-              }
-              if (valueMatchedPayment) {
-                chosenCandidate = valueMatchedPayment
-              } else {
-                ambiguityReason =
-                  'Valor pago (R$ ' +
-                  paidValue.toFixed(2) +
-                  ') diverge do valor das pendências abertas do associado.'
-              }
-            } else {
-              chosenCandidate = oldest
-              console.log(
-                '[Asaas Webhook] Casamento com a mensalidade pendente mais antiga do associado:',
-                chosenCandidate.id,
-              )
-            }
+          // paidValue ausente ou zero: fallback para mês exato ou mais antiga
+          if (isExactOpen) {
+            chosenCandidate = exactMonthPayment
+          } else if (openPayments.length > 0) {
+            chosenCandidate = openPayments[0]
+          } else if (exactMonthPayment) {
+            chosenCandidate = exactMonthPayment
           } else {
             ambiguityReason =
               'Associado identificado (' +
@@ -521,6 +557,9 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
 
         if (chosenCandidate && !ambiguityReason) {
           matchedPayment = chosenCandidate
+          if (multiMatchedPayments && multiMatchedPayments.length > 1) {
+            matchedPayment._multiPayments = multiMatchedPayments
+          }
         }
       } else {
         ambiguityReason =
@@ -689,39 +728,45 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
                 ? 'Cartão de Débito'
                 : billingType || 'Asaas'
 
-      // Se o Asaas enviou valor real pago e for positivo, gravar valor real
-      if (paidValue !== null && paidValue > 0) {
-        matchedPayment.set('valor', paidValue)
+      const multiList = matchedPayment._multiPayments || [matchedPayment]
+      const totalMulti = multiList.length
+
+      for (let mIdx = 0; mIdx < multiList.length; mIdx++) {
+        const pRecord = multiList[mIdx]
+        const obsTexto =
+          'Baixa automática via Asaas (' +
+          billingLabel +
+          ') - Cobrança: ' +
+          asaasPaymentId +
+          ' - Evento: ' +
+          event +
+          (totalMulti > 1 ? ' [' + (mIdx + 1) + '/' + totalMulti + ' parcelas]' : '')
+
+        pRecord.set('status', 'pago')
+        pRecord.set('data_pagamento', finalPaymentDate)
+        pRecord.set('forma_cobranca', formaCobranca)
+        pRecord.set('origem', 'asaas')
+        pRecord.set('observacao', obsTexto)
+
+        if (totalMulti === 1 && paidValue !== null && paidValue > 0) {
+          pRecord.set('valor', paidValue)
+        }
+
+        if (asaasPaymentId) {
+          pRecord.set('asaas_payment_id', asaasPaymentId)
+        }
+        if (asaasCustomerId) {
+          pRecord.set('asaas_customer_id', asaasCustomerId)
+        }
+
+        $app.save(pRecord)
+        console.log(
+          '[Asaas Webhook] Baixa automática realizada com sucesso para mensalidade:',
+          pRecord.id,
+          'Associado:',
+          pRecord.getString('member'),
+        )
       }
-
-      const obsTexto =
-        'Baixa automática via Asaas (' +
-        billingLabel +
-        ') - Cobrança: ' +
-        asaasPaymentId +
-        ' - Evento: ' +
-        event
-
-      matchedPayment.set('status', 'pago')
-      matchedPayment.set('data_pagamento', finalPaymentDate)
-      matchedPayment.set('forma_cobranca', formaCobranca)
-      matchedPayment.set('origem', 'asaas')
-      matchedPayment.set('observacao', obsTexto)
-
-      if (asaasPaymentId) {
-        matchedPayment.set('asaas_payment_id', asaasPaymentId)
-      }
-      if (asaasCustomerId) {
-        matchedPayment.set('asaas_customer_id', asaasCustomerId)
-      }
-
-      $app.save(matchedPayment)
-      console.log(
-        '[Asaas Webhook] Baixa automática realizada com sucesso para mensalidade:',
-        matchedPayment.id,
-        'Associado:',
-        matchedPayment.getString('member'),
-      )
 
       // Atualizar fila de não conciliados se existia
       try {
@@ -733,7 +778,12 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
         if (queueRec) {
           queueRec.set('status', 'conciliado')
           queueRec.set('payment_conciliado', matchedPayment.id)
-          queueRec.set('conciliado_por', 'Webhook Asaas (Baixa Automática)')
+          queueRec.set(
+            'conciliado_por',
+            'Webhook Asaas (Baixa Automática' +
+              (totalMulti > 1 ? ' - ' + totalMulti + ' mensalidades' : '') +
+              ')',
+          )
           queueRec.set('data_conciliacao', new Date().toISOString())
           $app.save(queueRec)
         }
