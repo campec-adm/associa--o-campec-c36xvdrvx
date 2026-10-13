@@ -85,11 +85,13 @@ export async function conciliarAsaasUnmatched(params: {
   member_id?: string
   payment_id?: string
   mes_referencia?: string
+  apenas_marcar_conciliado?: boolean
+  justificativa?: string
 }) {
   return await pb.send<{
     success: boolean
     message: string
-    payment_id: string
+    payment_id?: string | null
     unmatched_id: string
   }>('/backend/v1/asaas/unmatched/conciliar', {
     method: 'POST',
@@ -97,9 +99,17 @@ export async function conciliarAsaasUnmatched(params: {
   })
 }
 
-export async function ignoreUnmatchedAsaasPayment(id: string) {
-  return await pb.collection('unmatched_asaas_payments').update(id, {
-    status: 'ignorado',
+export async function ignoreUnmatchedAsaasPayment(id: string, motivo?: string) {
+  return await pb.send<{
+    success: boolean
+    message: string
+    unmatched_id: string
+  }>('/backend/v1/asaas/unmatched/ignorar', {
+    method: 'POST',
+    body: {
+      unmatched_id: id,
+      motivo: motivo || '',
+    },
   })
 }
 

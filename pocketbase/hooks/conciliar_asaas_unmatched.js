@@ -12,6 +12,8 @@ routerAdd(
     const targetPaymentId = String(body.payment_id || '').trim()
     const targetMemberId = String(body.member_id || '').trim()
     const targetMesReferencia = String(body.mes_referencia || '').trim()
+    const apenasMarcarConciliado = Boolean(body.apenas_marcar_conciliado)
+    const justificativa = String(body.justificativa || '').trim()
 
     if (!unmatchedId) {
       return e.json(400, { success: false, error: 'O campo unmatched_id é obrigatório.' })
@@ -28,6 +30,39 @@ routerAdd(
       return e.json(400, {
         success: false,
         error: 'Este pagamento já foi conciliado anteriormente.',
+      })
+    }
+
+    const userName = authRecord ? authRecord.getString('name') || authRecord.email : 'Operador'
+
+    // Caso A: O usuário optou por apenas marcar como conciliado sem gerar nova baixa
+    // (ex.: motivo indicava que a mensalidade do mês já estava paga e não há duplicidade a baixar)
+    if (apenasMarcarConciliado) {
+      unmatchedRec.set('status', 'conciliado')
+      unmatchedRec.set('conciliado_por', userName)
+      unmatchedRec.set('data_conciliacao', new Date().toISOString())
+      if (justificativa) {
+        const motivoAtual = unmatchedRec.getString('motivo') || ''
+        unmatchedRec.set(
+          'motivo',
+          motivoAtual
+            ? motivoAtual + ' | [Baixa já existente / Conciliado manual]: ' + justificativa
+            : '[Baixa já existente / Conciliado manual]: ' + justificativa,
+        )
+      }
+      if (targetPaymentId) {
+        unmatchedRec.set('payment_conciliado', targetPaymentId)
+      }
+      if (targetMemberId) {
+        unmatchedRec.set('member_candidato', targetMemberId)
+      }
+      $app.save(unmatchedRec)
+
+      return e.json(200, {
+        success: true,
+        message: 'Registro marcado como conciliado sem duplicar a baixa!',
+        unmatched_id: unmatchedRec.id,
+        payment_id: targetPaymentId || null,
       })
     }
 
@@ -137,14 +172,14 @@ routerAdd(
     }
 
     // Efetuar a baixa da mensalidade
-    const userName = authRecord ? authRecord.getString('name') || authRecord.email : 'Operador'
     const obsTexto =
       'Baixa conciliada manualmente via painel Asaas (' +
       billingType +
       ') - Cobrança: ' +
       asaasPaymentId +
       ' por ' +
-      userName
+      userName +
+      (justificativa ? ' - Obs: ' + justificativa : '')
 
     paymentToUpdate.set('status', 'pago')
     paymentToUpdate.set('data_pagamento', rawPayDate)
@@ -174,8 +209,54 @@ routerAdd(
 
     return e.json(200, {
       success: true,
-      message: 'Mensalidade baixada e conciliada com sucesso com 1 clique!',
+      message: 'Mensalidade baixada e conciliada com sucesso!',
       payment_id: paymentToUpdate.id,
+      unmatched_id: unmatchedRec.id,
+    })
+  },
+  $apis.requireAuth(),
+)
+
+// Endpoint autenticado para marcar como ignorado / descartado com motivo
+// POST /backend/v1/asaas/unmatched/ignorar
+routerAdd(
+  'POST',
+  '/backend/v1/asaas/unmatched/ignorar',
+  (e) => {
+    const reqInfo = e.requestInfo()
+    const body = reqInfo.body || {}
+    const authRecord = e.auth
+
+    const unmatchedId = String(body.unmatched_id || '').trim()
+    const motivoIgnorado = String(body.motivo || '').trim()
+
+    if (!unmatchedId) {
+      return e.json(400, { success: false, error: 'O campo unmatched_id é obrigatório.' })
+    }
+
+    let unmatchedRec = null
+    try {
+      unmatchedRec = $app.findRecordById('unmatched_asaas_payments', unmatchedId)
+    } catch (_) {
+      return e.json(404, { success: false, error: 'Registro da fila não encontrado.' })
+    }
+
+    const userName = authRecord ? authRecord.getString('name') || authRecord.email : 'Operador'
+    unmatchedRec.set('status', 'ignorado')
+    unmatchedRec.set('conciliado_por', userName + ' (descartado)')
+    unmatchedRec.set('data_conciliacao', new Date().toISOString())
+
+    const motivoAtual = unmatchedRec.getString('motivo') || ''
+    const complemento = motivoIgnorado
+      ? ' | [Descartado por ' + userName + ']: ' + motivoIgnorado
+      : ' | [Descartado por ' + userName + ']'
+    unmatchedRec.set('motivo', (motivoAtual + complemento).trim())
+
+    $app.save(unmatchedRec)
+
+    return e.json(200, {
+      success: true,
+      message: 'Cobrança descartada da fila com sucesso!',
       unmatched_id: unmatchedRec.id,
     })
   },
