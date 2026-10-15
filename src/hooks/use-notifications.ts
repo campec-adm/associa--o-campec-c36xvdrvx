@@ -8,6 +8,7 @@ const INITIAL_COUNTS: PendingCounts = {
   adhesions: 0,
   benefits: 0,
   payments: 0,
+  triagens: 0,
   items: [],
 }
 

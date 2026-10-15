@@ -3,6 +3,7 @@ import {
   BenefitRequest,
   BenefitRequestTipo,
   BenefitRequestStatus,
+  BenefitTriagemStatus,
   AssociationDocument,
 } from '@/types/association'
 import { normalizeCpf } from '@/lib/cpf'
@@ -602,6 +603,30 @@ export async function rejectBenefitRequest(
     decidido_por: decididoPor || 'Operador',
     data_decisao: new Date().toISOString(),
   })
+}
+
+export interface RegisterTriagemInput {
+  requestId: string
+  resultado: 'aprovada' | 'reprovada'
+  realizadaPor: string
+  pendencias?: string
+  checklist: Record<string, boolean | string>
+}
+
+/**
+ * Registra a triagem do requerimento feita pelo perfil Atendente:
+ * "Triagem aprovada — pronto para aprovação" ou "Triagem reprovada" com lista de pendências.
+ */
+export async function registerBenefitTriagem(input: RegisterTriagemInput): Promise<BenefitRequest> {
+  const data: Record<string, unknown> = {
+    triagem_status: input.resultado,
+    triagem_realizada_por: input.realizadaPor,
+    triagem_data: new Date().toISOString(),
+    triagem_pendencias: input.resultado === 'reprovada' ? input.pendencias || '' : '',
+    triagem_checklist_json: input.checklist,
+  }
+
+  return await pb.collection('benefit_requests').update<BenefitRequest>(input.requestId, data)
 }
 
 /**

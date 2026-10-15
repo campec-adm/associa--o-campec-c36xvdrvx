@@ -20,6 +20,7 @@ import {
   FileText,
   ShieldCheck,
   AlertCircle,
+  ClipboardList,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -65,9 +66,11 @@ import {
   BenefitRequest,
   BenefitRequestTipo,
   BenefitRequestStatus,
+  BenefitTriagemStatus,
   BenefitPayment,
   BenefitPaymentStatus,
 } from '@/types/association'
+import { BenefitTriagemModal } from '@/components/BenefitTriagemModal'
 
 export default function BenefitsPage() {
   const { toast } = useToast()
@@ -116,14 +119,22 @@ export default function BenefitsPage() {
   const [requestFilterStatus, setRequestFilterStatus] = useState<BenefitRequestStatus | 'todos'>(
     'todos',
   )
+  const [requestFilterTriagem, setRequestFilterTriagem] = useState<
+    'todos' | 'pendente' | 'aprovada' | 'reprovada'
+  >('todos')
   const [requestFilterTipo, setRequestFilterTipo] = useState<
     'todos' | 'funeral_conjuge' | 'natalidade' | 'solidariedade'
   >('todos')
   const [requestSearch, setRequestSearch] = useState('')
 
+  // Permissão de Atendente para triagem
+  const isAtendente = perfil === 'atendente' || perfil === 'admin'
+
   // Modal de Detalhe e Decisão do Requerimento
   const [selectedRequest, setSelectedRequest] = useState<BenefitRequest | null>(null)
   const [detailModalOpen, setDetailModalOpen] = useState(false)
+  const [triagemModalOpen, setTriagemModalOpen] = useState(false)
+  const [triagemTargetRequest, setTriagemTargetRequest] = useState<BenefitRequest | null>(null)
   const [rejecting, setRejecting] = useState(false)
   const [motivoRejeicao, setMotivoRejeicao] = useState('')
   const [actionLoading, setActionLoading] = useState(false)
@@ -155,11 +166,25 @@ export default function BenefitsPage() {
     fetchRequestsList()
   }, [fetchRequestsList])
 
-  // Contadores de Requerimentos
+  // Contadores de Requerimentos e Triagem
   const totalCount = requests.length
   const pendentesCount = requests.filter((r) => r.status === 'pendente').length
   const aprovadasCount = requests.filter((r) => r.status === 'aprovada').length
   const rejeitadasCount = requests.filter((r) => r.status === 'rejeitada').length
+  const triagemAprovadaCount = requests.filter((r) => r.triagem_status === 'aprovada').length
+  const triagemReprovadaCount = requests.filter((r) => r.triagem_status === 'reprovada').length
+  const triagemPendenteCount = requests.filter(
+    (r) => r.status === 'pendente' && (!r.triagem_status || r.triagem_status === 'pendente'),
+  ).length
+
+  // Filtragem local adicional por status de triagem se selecionado
+  const displayedRequests = useMemo(() => {
+    if (requestFilterTriagem === 'todos') return requests
+    if (requestFilterTriagem === 'pendente') {
+      return requests.filter((r) => !r.triagem_status || r.triagem_status === 'pendente')
+    }
+    return requests.filter((r) => r.triagem_status === requestFilterTriagem)
+  }, [requests, requestFilterTriagem])
 
   // ==========================================
   // ESTADOS DA ABA 2: FILA DE PAGAMENTOS
@@ -525,7 +550,36 @@ export default function BenefitsPage() {
 
           <div class="print-card">
             <div class="print-card-header">
-              <h3 class="print-card-title">4. Auditoria de Prazos Estatutários</h3>
+              <h3 class="print-card-title">4. Etapa de Triagem (Atendente)</h3>
+            </div>
+            <div class="data-grid">
+              <div>
+                <span class="data-label">Status da Triagem:</span>
+                <span class="data-value">${req.triagem_status === 'aprovada' ? '✓ Aprovada — Pronto p/ Aprovação' : req.triagem_status === 'reprovada' ? '✗ Reprovada com Pendências' : 'Pendente de Triagem'}</span>
+              </div>
+              <div>
+                <span class="data-label">Atendente Responsável:</span>
+                <span class="data-value">${req.triagem_realizada_por || '—'}</span>
+              </div>
+              <div>
+                <span class="data-label">Data da Triagem:</span>
+                <span class="data-value">${req.triagem_data ? new Date(req.triagem_data).toLocaleString('pt-BR') : '—'}</span>
+              </div>
+              ${
+                req.triagem_pendencias
+                  ? `
+              <div class="col-span-3">
+                <span class="data-label">Pendências Registradas:</span>
+                <span class="data-value" style="color: #b91c1c;">${req.triagem_pendencias.replace(/\n/g, '<br/>')}</span>
+              </div>`
+                  : ''
+              }
+            </div>
+          </div>
+
+          <div class="print-card">
+            <div class="print-card-header">
+              <h3 class="print-card-title">5. Auditoria de Prazos Estatutários</h3>
             </div>
             <div class="data-grid">
               <div>
@@ -723,6 +777,23 @@ export default function BenefitsPage() {
               </Select>
 
               <Select
+                value={requestFilterTriagem}
+                onValueChange={(val: 'todos' | 'pendente' | 'aprovada' | 'reprovada') =>
+                  setRequestFilterTriagem(val)
+                }
+              >
+                <SelectTrigger className="w-40 h-9 text-xs">
+                  <SelectValue placeholder="Triagem" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todos">Todas Triagens</SelectItem>
+                  <SelectItem value="pendente">Sem Triagem</SelectItem>
+                  <SelectItem value="aprovada">Triagem OK</SelectItem>
+                  <SelectItem value="reprovada">Triagem Reprovada</SelectItem>
+                </SelectContent>
+              </Select>
+
+              <Select
                 value={requestFilterTipo}
                 onValueChange={(
                   val: 'todos' | 'funeral_conjuge' | 'natalidade' | 'solidariedade',
@@ -741,7 +812,7 @@ export default function BenefitsPage() {
             </div>
 
             <span className="text-xs text-slate-500 font-medium">
-              Exibindo {requests.length} registro(s)
+              Exibindo {displayedRequests.length} de {requests.length} registro(s)
             </span>
           </div>
 
@@ -770,14 +841,14 @@ export default function BenefitsPage() {
                       <th className="py-3 px-4">Benefício</th>
                       <th className="py-3 px-4">Associado Solicitante</th>
                       <th className="py-3 px-4">Data do Fato</th>
-                      <th className="py-3 px-4">Prazos Estatutários</th>
+                      <th className="py-3 px-4">Etapa de Triagem</th>
                       <th className="py-3 px-4">Status</th>
                       <th className="py-3 px-4">Enviado em</th>
                       <th className="py-3 px-4 text-right">Ações</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {requests.map((req) => {
+                    {displayedRequests.map((req) => {
                       const meta = BENEFIT_TYPE_LABELS[req.tipo]
                       return (
                         <tr key={req.id} className="hover:bg-slate-50/60 transition-colors">
@@ -818,18 +889,28 @@ export default function BenefitsPage() {
                               : '—'}
                           </td>
                           <td className="py-3 px-4">
-                            <div className="space-y-0.5 text-[10px]">
-                              <span
-                                className={`inline-block font-semibold ${req.carencia_valida ? 'text-emerald-700' : 'text-red-600'}`}
-                              >
-                                Carência 180d: {req.carencia_valida ? 'OK' : 'Violada'}
-                              </span>
-                              <br />
-                              <span
-                                className={`inline-block font-semibold ${req.prescricao_valida ? 'text-emerald-700' : 'text-red-600'}`}
-                              >
-                                Prescrição: {req.prescricao_valida ? 'OK' : 'Violada'}
-                              </span>
+                            <div className="space-y-1">
+                              {req.triagem_status === 'aprovada' ? (
+                                <Badge className="bg-emerald-100 text-emerald-900 border-emerald-300 font-semibold text-[10px] px-1.5 py-0">
+                                  ✓ Triagem Aprovada
+                                </Badge>
+                              ) : req.triagem_status === 'reprovada' ? (
+                                <Badge className="bg-red-100 text-red-900 border-red-300 font-semibold text-[10px] px-1.5 py-0">
+                                  ✗ Triagem Reprovada
+                                </Badge>
+                              ) : (
+                                <Badge
+                                  variant="outline"
+                                  className="bg-amber-50 text-amber-800 border-amber-300 text-[10px] px-1.5 py-0"
+                                >
+                                  Pendente Triagem
+                                </Badge>
+                              )}
+                              {req.triagem_realizada_por && (
+                                <span className="text-[10px] text-slate-500 block truncate max-w-[130px]">
+                                  Por: {req.triagem_realizada_por}
+                                </span>
+                              )}
                             </div>
                           </td>
                           <td className="py-3 px-4">
@@ -857,6 +938,22 @@ export default function BenefitsPage() {
                           </td>
                           <td className="py-3 px-4 text-right">
                             <div className="flex items-center justify-end gap-1.5">
+                              {/* Botão de TRIAGEM visível para o perfil ATENDENTE (e Admin) */}
+                              {isAtendente && req.status === 'pendente' && (
+                                <Button
+                                  size="sm"
+                                  onClick={() => {
+                                    setTriagemTargetRequest(req)
+                                    setTriagemModalOpen(true)
+                                  }}
+                                  title="Abrir checklist de triagem de dados e documentos (Perfil Atendente)"
+                                  className="h-7 text-xs gap-1 bg-teal-700 hover:bg-teal-800 text-white shadow-2xs font-semibold px-2.5"
+                                >
+                                  <ClipboardList className="h-3.5 w-3.5" />
+                                  <span>Triagem</span>
+                                </Button>
+                              )}
+
                               <Button
                                 size="sm"
                                 variant="outline"
@@ -1683,10 +1780,93 @@ export default function BenefitsPage() {
                 )}
               </div>
 
-              {/* Bloco 4: Auditoria de Prazos */}
+              {/* Bloco 4: Etapa de Triagem (Atendente) */}
+              <div
+                className={`rounded-lg border p-3 space-y-2 ${
+                  selectedRequest.triagem_status === 'aprovada'
+                    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-950'
+                    : selectedRequest.triagem_status === 'reprovada'
+                      ? 'border-red-200 bg-red-50/70 text-red-950'
+                      : 'border-amber-200 bg-amber-50/70 text-amber-950'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <ClipboardList className="h-4 w-4 text-teal-700" />
+                    <span className="font-bold text-xs uppercase tracking-wider">
+                      Etapa de Triagem (Perfil Atendente)
+                    </span>
+                  </div>
+                  <Badge
+                    className={
+                      selectedRequest.triagem_status === 'aprovada'
+                        ? 'bg-emerald-600 text-white'
+                        : selectedRequest.triagem_status === 'reprovada'
+                          ? 'bg-red-600 text-white'
+                          : 'bg-amber-600 text-white'
+                    }
+                  >
+                    {selectedRequest.triagem_status === 'aprovada'
+                      ? 'Triagem Aprovada — Pronto p/ Aprovação'
+                      : selectedRequest.triagem_status === 'reprovada'
+                        ? 'Triagem com Pendências'
+                        : 'Pendente de Triagem'}
+                  </Badge>
+                </div>
+
+                <div className="text-[11px] space-y-1">
+                  {selectedRequest.triagem_realizada_por && (
+                    <p>
+                      <strong>Atendente responsável:</strong>{' '}
+                      {selectedRequest.triagem_realizada_por}{' '}
+                      {selectedRequest.triagem_data && (
+                        <span>
+                          em {new Date(selectedRequest.triagem_data).toLocaleString('pt-BR')}
+                        </span>
+                      )}
+                    </p>
+                  )}
+
+                  {selectedRequest.triagem_pendencias && (
+                    <div className="mt-2 p-2 rounded bg-white/90 border border-red-200 text-red-900">
+                      <strong>Pendências registradas:</strong>
+                      <p className="whitespace-pre-line mt-0.5">
+                        {selectedRequest.triagem_pendencias}
+                      </p>
+                    </div>
+                  )}
+
+                  {!selectedRequest.triagem_status && (
+                    <p className="text-amber-800">
+                      Aguardando conferência do checklist de dados e documentos pelo perfil
+                      Atendente.
+                    </p>
+                  )}
+                </div>
+
+                {isAtendente && selectedRequest.status === 'pendente' && (
+                  <div className="pt-1 flex justify-end">
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setTriagemTargetRequest(selectedRequest)
+                        setTriagemModalOpen(true)
+                      }}
+                      className="h-7 text-xs bg-teal-700 hover:bg-teal-800 text-white gap-1"
+                    >
+                      <ClipboardList className="h-3.5 w-3.5" />
+                      <span>
+                        {selectedRequest.triagem_status ? 'Refazer Triagem' : 'Realizar Triagem'}
+                      </span>
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              {/* Bloco 5: Auditoria de Prazos */}
               <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2">
                 <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
-                  4. Auditoria de Prazos Estatutários
+                  5. Auditoria de Prazos Estatutários
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div
@@ -1719,11 +1899,11 @@ export default function BenefitsPage() {
                 </div>
               </div>
 
-              {/* Bloco 5: Documentos Anexados */}
+              {/* Bloco 6: Documentos Anexados */}
               <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
                 <p className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
                   <Archive className="h-4 w-4 text-teal-700" />
-                  5. Documentos Anexados (com Marca d&apos;Água e Prontos para Arquivo)
+                  6. Documentos Anexados (com Marca d&apos;Água e Prontos para Arquivo)
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1948,6 +2128,20 @@ export default function BenefitsPage() {
           </DialogContent>
         </Dialog>
       )}
+
+      {/* Modal de Triagem da Atendente */}
+      <BenefitTriagemModal
+        open={triagemModalOpen}
+        onOpenChange={setTriagemModalOpen}
+        request={triagemTargetRequest}
+        atendenteNome={user?.nome_completo || user?.name || user?.email || 'Atendente'}
+        onTriagemSaved={(updated) => {
+          fetchRequestsList()
+          if (selectedRequest && selectedRequest.id === updated.id) {
+            setSelectedRequest(updated)
+          }
+        }}
+      />
     </div>
   )
 }

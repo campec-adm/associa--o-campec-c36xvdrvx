@@ -39,11 +39,12 @@ export function NotificationBell({
 
   // O sino é ativo para os perfis autorizados (admin, diretoria/analista, atendente)
   const isAuthorized = ['admin', 'analista', 'atendente'].includes(userRole)
-  const { total, adhesions, benefits, payments, items, loading, refetch } = useNotifications({
-    enabled: isAuthorized,
-    userCpf,
-    userPerfil: userRole,
-  })
+  const { total, adhesions, benefits, payments, triagens, items, loading, refetch } =
+    useNotifications({
+      enabled: isAuthorized,
+      userCpf,
+      userPerfil: userRole,
+    })
 
   // Se o perfil não for autorizado a visualizar pendências, oculta o sino
   if (!isAuthorized) {
@@ -71,8 +72,8 @@ export function NotificationBell({
           )}
           title={
             hasNotifications
-              ? `${total} pendência${total > 1 ? 's' : ''} aguardando ação (fichas, benefícios e pagamentos)`
-              : 'Nenhuma pendência no momento'
+              ? `${total} notificação/pendência${total > 1 ? 's' : ''} (fichas, triagens, benefícios e pagamentos)`
+              : 'Nenhuma notificação no momento'
           }
           aria-label="Notificações de pendências"
         >
@@ -226,12 +227,27 @@ export function NotificationBell({
             items.map((item) => {
               const isPayment = item.type === 'payment'
               const isAdhesion = item.type === 'adhesion'
-              const Icon = isPayment ? DollarSign : isAdhesion ? ClipboardCheck : Gift
+              const isTriagem = item.type === 'triagem'
+              const isTriagemReprovada = isTriagem && item.triagemStatus === 'reprovada'
+              const Icon = isPayment
+                ? DollarSign
+                : isAdhesion
+                  ? ClipboardCheck
+                  : isTriagem
+                    ? isTriagemReprovada
+                      ? Clock
+                      : CheckCircle2
+                    : Gift
+
               const iconColor = isPayment
                 ? 'text-amber-700 bg-amber-50 border-amber-300'
-                : isAdhesion
-                  ? 'text-teal-600 bg-teal-50 border-teal-200'
-                  : 'text-purple-600 bg-purple-50 border-purple-200'
+                : isTriagem
+                  ? isTriagemReprovada
+                    ? 'text-red-700 bg-red-50 border-red-300'
+                    : 'text-emerald-700 bg-emerald-50 border-emerald-300'
+                  : isAdhesion
+                    ? 'text-teal-600 bg-teal-50 border-teal-200'
+                    : 'text-purple-600 bg-purple-50 border-purple-200'
 
               return (
                 <DropdownMenuItem

@@ -452,6 +452,7 @@ export type BenefitRequestTipo =
   | 'solidariedade'
   | 'funeral_titular'
 export type BenefitRequestStatus = 'pendente' | 'aprovada' | 'rejeitada' | 'registrado_falecimento'
+export type BenefitTriagemStatus = 'pendente' | 'aprovada' | 'reprovada'
 
 export interface IcatuSinistroDados {
   cobertura?: string
@@ -644,6 +645,13 @@ export interface BenefitRequest {
   email_enviado_em?: string
   email_destinatario?: string
   email_log?: string
+
+  // Triagem realizada pelo perfil Atendente
+  triagem_status?: BenefitTriagemStatus
+  triagem_realizada_por?: string
+  triagem_data?: string
+  triagem_pendencias?: string
+  triagem_checklist_json?: Record<string, boolean | string>
 
   // Auditoria
   solicitado_por?: string

@@ -2,7 +2,7 @@ import pb from '@/lib/pocketbase/client'
 import { AdhesionRequest, BenefitRequest, BenefitPayment } from '@/types/association'
 import { normalizeCpf } from '@/lib/cpf'
 
-export type PendingItemType = 'adhesion' | 'benefit' | 'payment'
+export type PendingItemType = 'adhesion' | 'benefit' | 'payment' | 'triagem'
 
 export interface PendingItem {
   id: string
@@ -15,6 +15,7 @@ export interface PendingItem {
   badgeLabel: string
   badgeVariant?: 'default' | 'secondary' | 'outline' | 'destructive'
   data?: AdhesionRequest | BenefitRequest | BenefitPayment
+  triagemStatus?: 'aprovada' | 'reprovada'
 }
 
 export interface PendingCounts {
@@ -22,6 +23,7 @@ export interface PendingCounts {
   adhesions: number
   benefits: number
   payments: number
+  triagens: number
   items: PendingItem[]
 }
 
@@ -57,10 +59,14 @@ export async function isUserDiretoriaOrAdmin(
 }
 
 /**
- * Consulta todas as pendências reais do sistema:
- * 1. Fichas de adesão / recadastramento com status 'pendente' (visíveis para atendente/analista/admin)
- * 2. Requerimentos de benefícios com status 'pendente' (visíveis para analista/admin)
+ * Consulta todas as pendências e notificações ativas do sistema:
+ * 1. Fichas de adesão / recadastramento com status 'pendente'
+ * 2. Requerimentos de benefícios com status 'pendente' (visíveis para analista/admin/diretoria)
  * 3. Pagamentos de benefícios com status 'aguardando' (visíveis para toda a diretoria e admin)
+ * 4. Triagens de Benefícios (aprovada ou reprovada):
+ *    - Notifica a Atendente responsável e todos os Diretores (e Admin).
+ *    - "Triagem aprovada — pronto para aprovação": notifica Atendente e Diretores para aprovação.
+ *    - "Triagem reprovada": notifica Atendente e Diretores com a lista das pendências.
  */
 export async function getPendingNotifications(options?: {
   userCpf?: string
@@ -71,6 +77,15 @@ export async function getPendingNotifications(options?: {
   let adhesionsCount = 0
   let benefitsCount = 0
   let paymentsCount = 0
+  let triagensCount = 0
+
+  const userPerfil = options?.userPerfil || ''
+  const isDiretor =
+    options?.isDiretoria ||
+    userPerfil === 'admin' ||
+    userPerfil === 'analista' ||
+    (options?.userCpf && (await isUserDiretoriaOrAdmin(options.userCpf, userPerfil)))
+  const isAtendente = userPerfil === 'atendente' || userPerfil === 'admin'
 
   // 1. Buscar fichas de adesão / recadastramento pendentes
   try {
@@ -122,20 +137,93 @@ export async function getPendingNotifications(options?: {
           })
         : ''
 
+      const triagemDesc =
+        req.triagem_status === 'aprovada'
+          ? 'Triagem Aprovada pela Atendente — Pronto para homologação da Diretoria'
+          : req.triagem_status === 'reprovada'
+            ? 'Triagem Reprovada — Aguardando saneamento de pendências'
+            : 'Aguardando triagem pelo perfil Atendente'
+
       items.push({
         id: `benefit_${req.id}`,
         type: 'benefit',
         title: `${tipoNome} — ${req.member_nome}`,
-        description: `Requerimento estatutário aguardando homologação`,
+        description: triagemDesc,
         detail: formattedDate ? `Solicitado em ${formattedDate}` : '',
         date: req.created,
         link: '/beneficios',
-        badgeLabel: 'Benefício',
+        badgeLabel:
+          req.triagem_status === 'aprovada'
+            ? 'Triagem OK'
+            : req.triagem_status === 'reprovada'
+              ? 'Pendência'
+              : 'Benefício',
         data: req,
       })
     }
   } catch (err) {
     console.error('Erro ao consultar benefícios pendentes para notificações:', err)
+  }
+
+  // 3. Notificações de TRIAGEM no SINO para Atendente e Diretores:
+  // Notifica quando uma triagem é registrada:
+  // - triagem aprovada: avisa Atendente (confirmação) e Diretores (pronto para aprovarem)
+  // - triagem reprovada: avisa Atendente e Diretores com a lista de pendências
+  // Visível para perfil atendente e diretores/admin
+  if (isAtendente || isDiretor) {
+    try {
+      const triagemRes = await pb.collection('benefit_requests').getList<BenefitRequest>(1, 15, {
+        filter:
+          "(triagem_status = 'aprovada' || triagem_status = 'reprovada') && tipo != 'funeral_titular'",
+        sort: '-triagem_data,-updated',
+      })
+
+      for (const req of triagemRes.items) {
+        if (!req.triagem_status) continue
+
+        const tipoNome = BENEFIT_LABELS[req.tipo] || 'Requerimento de Benefício'
+        const isAprovada = req.triagem_status === 'aprovada'
+        const dateStr = req.triagem_data || req.updated || req.created
+        const formattedDate = dateStr
+          ? new Date(dateStr).toLocaleDateString('pt-BR', {
+              day: '2-digit',
+              month: '2-digit',
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          : ''
+
+        let description = ''
+        if (isAprovada) {
+          description = `Triagem aprovada por ${req.triagem_realizada_por || 'Atendente'}. Requerimento pronto para aprovação da Diretoria.`
+        } else {
+          const pendenciasTexto = req.triagem_pendencias
+            ? req.triagem_pendencias.replace(/\n+/g, ' — ')
+            : 'Documentos ou dados inconsistentes'
+          description = `Triagem reprovada por ${req.triagem_realizada_por || 'Atendente'}. Motivo: ${pendenciasTexto}`
+        }
+
+        triagensCount++
+        const triagemResultStatus: 'aprovada' | 'reprovada' = isAprovada ? 'aprovada' : 'reprovada'
+        items.push({
+          id: `triagem_${req.id}_${triagemResultStatus}`,
+          type: 'triagem',
+          title: isAprovada
+            ? `Triagem Aprovada: ${tipoNome} — ${req.member_nome}`
+            : `Triagem Reprovada: ${tipoNome} — ${req.member_nome}`,
+          description,
+          detail: formattedDate ? `Triagem em ${formattedDate}` : '',
+          date: dateStr,
+          link: '/beneficios',
+          badgeLabel: isAprovada ? 'Pronto p/ Diretor' : 'Com Pendências',
+          badgeVariant: isAprovada ? 'default' : 'destructive',
+          triagemStatus: triagemResultStatus,
+          data: req,
+        })
+      }
+    } catch (err) {
+      console.error('Erro ao consultar triagens para notificações:', err)
+    }
   }
 
   // 3. Buscar pagamentos de benefícios aguardando pagamento
@@ -182,16 +270,17 @@ export async function getPendingNotifications(options?: {
     }
   }
 
-  // Ordenar itens por data de criação decrescente (mais recente primeiro)
+  // Ordenar itens por data decrescente (mais recente primeiro)
   items.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
 
-  const total = adhesionsCount + benefitsCount + paymentsCount
+  const total = adhesionsCount + benefitsCount + paymentsCount + triagensCount
 
   return {
     total,
     adhesions: adhesionsCount,
     benefits: benefitsCount,
     payments: paymentsCount,
+    triagens: triagensCount,
     items,
   }
 }

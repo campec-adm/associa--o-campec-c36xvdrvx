@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-15T14:13:23.545Z",
+  "generatedAt": "2026-10-15T14:47:54.592Z",
   "collections": [
     {
       "name": "users",
@@ -2316,6 +2316,37 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "triagem_status",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["pendente", "aprovada", "reprovada"]
+        },
+        {
+          "name": "triagem_realizada_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "triagem_data",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "triagem_pendencias",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "triagem_checklist_json",
+          "type": "json",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -2323,7 +2354,8 @@
         "CREATE INDEX idx_benefit_req_tipo ON benefit_requests (tipo)",
         "CREATE INDEX idx_benefit_req_status ON benefit_requests (status)",
         "CREATE INDEX idx_benefit_req_data_fato ON benefit_requests (data_fato)",
-        "CREATE INDEX idx_benefit_req_created ON benefit_requests (created)"
+        "CREATE INDEX idx_benefit_req_created ON benefit_requests (created)",
+        "CREATE INDEX `idx_benefit_req_triagem_status` ON `benefit_requests` (triagem_status)"
       ]
     },
     {
