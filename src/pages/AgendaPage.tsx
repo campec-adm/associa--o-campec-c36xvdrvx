@@ -645,17 +645,23 @@ export default function AgendaPage() {
       })
 
       // Disparo em segundo plano do e-mail com anexo .ics (RFC 5545)
-      const targetEmail = selectedClient.email || created.email_cliente
-      if (targetEmail) {
-        sendAppointmentConfirmationEmail(created.id).then((emailRes) => {
+      // O e-mail é enviado ao PROFISSIONAL do serviço, com cópia ao agendado quando houver e-mail
+      sendAppointmentConfirmationEmail(created.id)
+        .then((emailRes) => {
           if (emailRes.success) {
             toast({
-              title: 'Convite enviado!',
-              description: `E-mail de confirmação com .ics enviado para ${targetEmail}.`,
+              title: 'Confirmação enviada por e-mail!',
+              description:
+                emailRes.message ||
+                `Convite .ics enviado ao profissional ${selectedService.prestador}.`,
             })
+          } else if (emailRes.message) {
+            console.info('[Agenda Info]', emailRes.message)
           }
         })
-      }
+        .catch((err) => {
+          console.warn('[Agenda Email Background Warning]', err)
+        })
 
       setDirectBookingSlot(null)
       fetchData()

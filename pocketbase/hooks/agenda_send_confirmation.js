@@ -185,25 +185,54 @@ routerAdd(
       'END:VCALENDAR',
     ].join('\r\n')
 
-    if (!emailAgendado) {
+    // Destinatário principal é o PROFISSIONAL do serviço.
+    // Cópia (CC) ao agendado caso tenha e-mail informado (não sócios podem não ter e-mail).
+    // Se o profissional não tiver e-mail cadastrado mas o agendado tiver, fallback enviando ao agendado.
+    const hasEmailProfissional = Boolean(emailProfissional && emailProfissional.indexOf('@') > 0)
+    const hasEmailAgendado = Boolean(emailAgendado && emailAgendado.indexOf('@') > 0)
+
+    let primaryRecipient = ''
+    let copyRecipient = ''
+
+    if (hasEmailProfissional) {
+      primaryRecipient = emailProfissional.trim()
+      if (hasEmailAgendado && emailAgendado.trim() !== primaryRecipient) {
+        copyRecipient = emailAgendado.trim()
+      }
+    } else if (hasEmailAgendado) {
+      primaryRecipient = emailAgendado.trim()
+    }
+
+    if (!primaryRecipient) {
+      const msgSemEmail =
+        'Agendamento registrado, mas nenhum e-mail disponível (profissional e agendado sem e-mail cadastrado).'
+      console.warn('[Agenda Send]', msgSemEmail)
+      try {
+        appointment.set('email_enviado', false)
+        appointment.set('email_log', msgSemEmail)
+        $app.save(appointment)
+      } catch (_) {}
+
       return e.json(200, {
         success: false,
-        warning: 'Agendamento sem e-mail informado para envio.',
+        warning: msgSemEmail,
         icsContent: icsContent,
+        filename: 'convite-agendamento.ics',
       })
     }
 
+    // Montar corpo HTML da notificação com os dados completos do agendamento
     const htmlBody =
       '<div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1f2937; max-width: 600px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">' +
       '  <div style="background-color: #0F3A4D; color: #ffffff; padding: 20px; text-align: center;">' +
       '    <h2 style="margin: 0; font-size: 20px;">CAMPEC - Confirmação de Agendamento</h2>' +
-      '    <p style="margin: 5px 0 0; font-size: 13px; color: #a7f3d0;">Associação dos Policiais Militares</p>' +
+      '    <p style="margin: 5px 0 0; font-size: 13px; color: #a7f3d0;">Associação Beneficente dos Policiais Militares</p>' +
       '  </div>' +
       '  <div style="padding: 24px;">' +
       '    <p>Olá, <strong>' +
-      nomeAgendado +
+      (hasEmailProfissional ? profissionalNome : nomeAgendado) +
       '</strong>!</p>' +
-      '    <p>Seu horário de atendimento foi agendado com sucesso na CAMPEC. Seguem os detalhes:</p>' +
+      '    <p>Novo horário de atendimento registrado na CAMPEC. Seguem os detalhes:</p>' +
       '    <div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px; padding: 16px; margin: 20px 0;">' +
       '      <p style="margin: 0 0 8px;"><strong>Serviço:</strong> ' +
       servicoTipo.toUpperCase() +
@@ -211,6 +240,15 @@ routerAdd(
       '      <p style="margin: 0 0 8px;"><strong>Profissional:</strong> ' +
       profissionalNome +
       '</p>' +
+      '      <p style="margin: 0 0 8px;"><strong>Agendado / Interessado:</strong> ' +
+      nomeAgendado +
+      (telefoneAgendado ? ' (Tel: ' + telefoneAgendado + ')' : '') +
+      '</p>' +
+      (emailAgendado
+        ? '      <p style="margin: 0 0 8px;"><strong>E-mail do Agendado:</strong> ' +
+          emailAgendado +
+          '</p>'
+        : '') +
       '      <p style="margin: 0 0 8px;"><strong>Data:</strong> ' +
       dataFormatada +
       '</p>' +
@@ -222,10 +260,10 @@ routerAdd(
       '</p>' +
       '    </div>' +
       '    <p style="font-size: 13px; color: #4b5563;">' +
-      '      Um convite de calendário está anexado nesta mensagem. Você pode adicioná-lo diretamente ao seu <strong>Google Agenda</strong> ou <strong>Outlook</strong> abrindo o arquivo de convite.' +
+      '      Um convite de calendário está anexado nesta mensagem (.ics formato canônico RFC 5545). Você pode adicioná-lo diretamente à sua agenda (Google Agenda, Outlook ou Apple Calendar) abrindo o arquivo anexo.' +
       '    </p>' +
       '    <div style="margin-top: 24px; padding-top: 16px; border-top: 1px solid #e5e7eb; font-size: 12px; color: #6b7280; text-align: center;">' +
-      '      Dúvidas ou remarcações: entre em contato pelo e-mail saccampec@gmail.com ou com a secretaria da associação.' +
+      '      Dúvidas ou remarcações: entre em contato pelo e-mail oficial saccampec@gmail.com ou com a secretaria da CAMPEC.' +
       '    </div>' +
       '  </div>' +
       '</div>'
@@ -243,8 +281,9 @@ routerAdd(
       const attachmentFileName = 'convite-agendamento.ics'
 
       console.log(
-        '[Agenda Send] Iniciando preparo do e-mail para:',
-        emailAgendado,
+        '[Agenda Send] Destinatário principal (profissional):',
+        primaryRecipient,
+        copyRecipient ? '(CC agendado: ' + copyRecipient + ')' : '(sem CC de agendado)',
         'icsContent length:',
         icsContent.length,
       )
@@ -254,12 +293,17 @@ routerAdd(
           address: senderAddress,
           name: senderName,
         },
-        to: [{ address: emailAgendado }],
+        to: [{ address: primaryRecipient }],
         subject:
           'Confirmação de Agendamento: ' + servicoTipo.toUpperCase() + ' - ' + profissionalNome,
         html: htmlBody,
         attachments: {},
       })
+
+      // Adicionar cópia (CC) para o agendado quando tiver e-mail informado
+      if (copyRecipient) {
+        mailMessage.cc = [{ address: copyRecipient }]
+      }
 
       // Adicionar anexo .ics de calendário
       try {
@@ -309,14 +353,10 @@ routerAdd(
         console.error('[Agenda Attach Error]', attachStatus)
       }
 
-      // Adicionar cópia (CC) para o profissional se cadastrado
-      const hasEmailProfissional = emailProfissional && emailProfissional.indexOf('@') > 0
-      if (hasEmailProfissional) {
-        mailMessage.cc = [{ address: emailProfissional }]
-      }
-
       console.log(
-        '[Agenda Send] Chamando $app.newMailClient().send() com attachments:',
+        '[Agenda Send] Chamando $app.newMailClient().send() para:',
+        primaryRecipient,
+        'attachments:',
         Object.keys(mailMessage.attachments || {}),
         'attachStatus:',
         attachStatus,
@@ -329,7 +369,7 @@ routerAdd(
       } catch (sendMailErr) {
         console.error('[Agenda Send Error com anexo]', sendMailErr.message || String(sendMailErr))
 
-        // Se falhar com anexo, tentar fallback de envio sem anexo para NÃO deixar o agendado sem e-mail
+        // Se falhar com anexo, tentar fallback de envio sem anexo para garantir entrega textual
         if (mailMessage.attachments && Object.keys(mailMessage.attachments).length > 0) {
           console.warn(
             '[Agenda Send Fallback] Tentando reenvio sem anexo para garantir entrega textual...',
@@ -360,26 +400,26 @@ routerAdd(
           ? ' com convite .ics anexado'
           : ' (aviso de anexo: ' + attachStatus + ')'
 
-      if (hasEmailProfissional) {
+      if (copyRecipient) {
         logMessage =
           'E-mail' +
           attachSuffix +
-          ' enviado para ' +
-          emailAgendado +
+          ' enviado para o profissional ' +
+          primaryRecipient +
           ' (com cópia para ' +
-          emailProfissional +
+          copyRecipient +
           ')'
       } else {
         logMessage =
           'E-mail' +
           attachSuffix +
-          ' enviado para ' +
-          emailAgendado +
-          ' (cópia ao profissional não enviada por falta de e-mail cadastrado)'
+          ' enviado para o profissional ' +
+          primaryRecipient +
+          ' (agendado sem e-mail cadastrado)'
       }
     } catch (err) {
       sendSuccess = false
-      logMessage = 'Erro no envio: ' + (err.message || String(err))
+      logMessage = 'Erro no envio de e-mail (SMTP/servidor): ' + (err.message || String(err))
       console.error('[Agenda Email Error]', logMessage)
     } finally {
       if (attachmentReader && typeof attachmentReader.close === 'function') {
