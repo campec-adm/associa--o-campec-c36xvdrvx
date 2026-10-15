@@ -1,0 +1,965 @@
+import pb from '@/lib/pocketbase/client'
+import { normalizeCpf } from '@/lib/cpf'
+import { PaymentMethod } from '@/types/association'
+
+export interface PaymentFileRow {
+  lineIndex: number // 1-based no CSV (linha física)
+  cpfRaw: string
+  cpfClean: string
+  mesReferenciaRaw: string
+  mesReferenciaIso: string // YYYY-MM-01 00:00:00.000Z
+  mesReferenciaCompact: string // YYYYMM (ex: 202609)
+  mesReferenciaAnoMes: string // YYYY-MM (ex: 2026-09)
+  valorPago: number
+  dataPagamentoRaw: string
+  dataPagamentoIso: string // YYYY-MM-DD 00:00:00.000Z
+  dataPagamentoCompact: string // YYYYMMDD
+  codigoRaw: string
+  formaCobranca: PaymentMethod
+  formaCobrancaLabel: string
+  rawRow: Record<string, string>
+}
+
+export type PaymentExceptionType =
+  | 'cpf_nao_encontrado'
+  | 'sem_mensalidade_pendente'
+  | 'valor_divergente'
+  | 'cpf_duplicado_arquivo'
+  | 'data_fora_referencia'
+  | 'formato_invalido'
+
+export interface PaymentExceptionDetail {
+  lineIndex: number
+  tipo: PaymentExceptionType
+  tipoLabel: string
+  motivo: string
+  cpf: string
+  nomeAssociado?: string
+  memberId?: string
+  mesReferencia: string
+  valorPago: number
+  valorEsperado?: number
+  diferencaValor?: number
+  toleranciaAplicavel?: boolean
+  dataPagamento?: string
+  codigo?: string
+  formaCobranca?: string
+  paymentIdPendente?: string
+  rawRow: Record<string, string>
+}
+
+export interface PaymentMatchCandidate {
+  lineIndex: number
+  cpf: string
+  nomeAssociado: string
+  memberId: string
+  mesReferencia: string
+  mesReferenciaIso: string
+  paymentId: string
+  valorEsperado: number
+  valorPago: number
+  diferenca: number
+  temDiferencaTolerada: boolean
+  formaCobranca: PaymentMethod
+  formaCobrancaLabel: string
+  dataPagamentoIso: string
+  observacaoGerada: string
+  rawRow: Record<string, string>
+}
+
+export interface PaymentFilePreviewResult {
+  fileName: string
+  totalLinhas: number
+  linhasValidasParaBaixa: PaymentMatchCandidate[]
+  excecoes: PaymentExceptionDetail[]
+  excecoesPorTipo: Record<PaymentExceptionType, number>
+  totalValorPrevistoBaixa: number
+  totalValorExcecoes: number
+  mesesReferenciaIdentificados: string[]
+}
+
+export interface PaymentBatchExecutionOptions {
+  fileName: string
+  operadorNome: string
+  operadorEmail?: string
+  baixarComDivergenciaValor: boolean // se true, baixa divergências aceitando como parcial
+  onProgress?: (progress: {
+    processed: number
+    total: number
+    percent: number
+    sucesso: number
+    falha: number
+  }) => void
+  signal?: AbortSignal
+}
+
+export interface PaymentBatchExecutionResult {
+  fileName: string
+  totalLinhas: number
+  baixasAplicadas: number
+  baixasComDivergencia: number
+  excecoesNaoBaixadas: PaymentExceptionDetail[]
+  excecoesPorTipo: Record<PaymentExceptionType, number>
+  totalValorBaixado: number
+  operador: string
+  dataHoraExecucao: string
+  sucesso: boolean
+}
+
+/**
+ * Mapeamento dos códigos oficiais enviados no arquivo
+ * 02=Pago na Sede; 06=Débito; 11=Funcionário; 88=Holerite; 99=Boleto
+ */
+export function mapPaymentCodeToMethod(code: string | number): {
+  method: PaymentMethod
+  label: string
+} {
+  const c = String(code || '')
+    .trim()
+    .padStart(2, '0')
+  switch (c) {
+    case '02':
+      return { method: 'debito', label: 'Pago na Sede' }
+    case '06':
+      return { method: 'debito', label: 'Débito' }
+    case '11':
+      return { method: 'holerite', label: 'Funcionário' }
+    case '88':
+      return { method: 'holerite', label: 'Holerite' }
+    case '99':
+      return { method: 'boleto', label: 'Boleto' }
+    default:
+      return { method: 'holerite', label: `Código ${code}` }
+  }
+}
+
+/**
+ * Converte AAAAMM (ex: "202609") ou "2026-09" em { anoMes: "2026-09", iso: "2026-09-01 00:00:00.000Z", compact: "202609" }
+ */
+export function parseMesReferencia(raw: string): {
+  anoMes: string
+  iso: string
+  compact: string
+  ano: number
+  mes: number
+} | null {
+  if (!raw) return null
+  const clean = String(raw).replace(/\D/g, '').trim()
+  if (clean.length === 6) {
+    const ano = parseInt(clean.substring(0, 4), 10)
+    const mes = parseInt(clean.substring(4, 6), 10)
+    if (ano >= 1990 && ano <= 2100 && mes >= 1 && mes <= 12) {
+      const mesStr = String(mes).padStart(2, '0')
+      return {
+        anoMes: `${ano}-${mesStr}`,
+        iso: `${ano}-${mesStr}-01 00:00:00.000Z`,
+        compact: clean,
+        ano,
+        mes,
+      }
+    }
+  }
+
+  // Tenta formato YYYY-MM
+  const match = String(raw)
+    .trim()
+    .match(/^(\d{4})[-/](\d{1,2})/)
+  if (match) {
+    const ano = parseInt(match[1], 10)
+    const mes = parseInt(match[2], 10)
+    if (ano >= 1990 && ano <= 2100 && mes >= 1 && mes <= 12) {
+      const mesStr = String(mes).padStart(2, '0')
+      return {
+        anoMes: `${ano}-${mesStr}`,
+        iso: `${ano}-${mesStr}-01 00:00:00.000Z`,
+        compact: `${ano}${mesStr}`,
+        ano,
+        mes,
+      }
+    }
+  }
+  return null
+}
+
+/**
+ * Converte AAAAMMDD (ex: "20260905") ou DD/MM/AAAA ou YYYY-MM-DD em { iso, compact, ano, mes, dia }
+ */
+export function parseDataPagamento(raw: string): {
+  iso: string
+  compact: string
+  ano: number
+  mes: number
+  dia: number
+} | null {
+  if (!raw) return null
+  const clean = String(raw).replace(/\D/g, '').trim()
+
+  // AAAAMMDD
+  if (clean.length === 8) {
+    const ano = parseInt(clean.substring(0, 4), 10)
+    const mes = parseInt(clean.substring(4, 6), 10)
+    const dia = parseInt(clean.substring(6, 8), 10)
+    if (ano >= 1990 && ano <= 2100 && mes >= 1 && mes <= 12 && dia >= 1 && dia <= 31) {
+      const mesStr = String(mes).padStart(2, '0')
+      const diaStr = String(dia).padStart(2, '0')
+      return {
+        iso: `${ano}-${mesStr}-${diaStr} 00:00:00.000Z`,
+        compact: clean,
+        ano,
+        mes,
+        dia,
+      }
+    }
+  }
+
+  // DD/MM/YYYY
+  const brMatch = String(raw)
+    .trim()
+    .match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/)
+  if (brMatch) {
+    const dia = parseInt(brMatch[1], 10)
+    const mes = parseInt(brMatch[2], 10)
+    const ano = parseInt(brMatch[3], 10)
+    const mesStr = String(mes).padStart(2, '0')
+    const diaStr = String(dia).padStart(2, '0')
+    return {
+      iso: `${ano}-${mesStr}-${diaStr} 00:00:00.000Z`,
+      compact: `${ano}${mesStr}${diaStr}`,
+      ano,
+      mes,
+      dia,
+    }
+  }
+
+  return null
+}
+
+/**
+ * Parser de valor monetário flexível
+ */
+export function parsePaymentAmount(raw: unknown): number {
+  if (raw === undefined || raw === null) return 0
+  let s = String(raw)
+    .trim()
+    .replace(/R\$\s*/gi, '')
+    .replace(/\s+/g, '')
+  if (!s) return 0
+
+  if (s.includes(',') && s.includes('.')) {
+    s = s.replace(/\./g, '').replace(',', '.')
+  } else if (s.includes(',')) {
+    s = s.replace(',', '.')
+  }
+
+  const num = parseFloat(s)
+  return isNaN(num) ? 0 : Math.round(num * 100) / 100
+}
+
+/**
+ * Tolerância a juros pequenos / arredondamentos (máx R$ 5,00)
+ */
+export const PAYMENT_INTEREST_TOLERANCE = 5.0
+
+/**
+ * Labels amigáveis para os tipos de exceção
+ */
+export const EXCEPTION_TYPE_LABELS: Record<PaymentExceptionType, string> = {
+  cpf_nao_encontrado: 'CPF não encontrado no cadastro',
+  sem_mensalidade_pendente: 'Sem mensalidade pendente no mês (já paga ou não gerada)',
+  valor_divergente: 'Valor divergente do cadastrado',
+  cpf_duplicado_arquivo: 'CPF repetido no arquivo para o mesmo mês',
+  data_fora_referencia: 'Data de pagamento fora do mês de referência',
+  formato_invalido: 'Linha com campos inválidos ou incompletos',
+}
+
+/**
+ * Função de mapeamento automático de colunas específicas para o arquivo de baixa de mensalidades
+ */
+export function autoMapPaymentFileColumns(csvHeaders: string[]): {
+  cpfCol?: string
+  mesRefCol?: string
+  valorCol?: string
+  dataPagCol?: string
+  codigoCol?: string
+} {
+  const norm = (s: string) =>
+    s
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]/g, '')
+
+  let cpfCol: string | undefined
+  let mesRefCol: string | undefined
+  let valorCol: string | undefined
+  let dataPagCol: string | undefined
+  let codigoCol: string | undefined
+
+  for (const h of csvHeaders) {
+    const n = norm(h)
+    if (!cpfCol && (n === 'cpf' || n === 'documento' || n === 'cpfassociado')) {
+      cpfCol = h
+    } else if (
+      !mesRefCol &&
+      (n === 'mesreferencia' || n === 'mesref' || n === 'referencia' || n === 'mes')
+    ) {
+      mesRefCol = h
+    } else if (
+      !valorCol &&
+      (n === 'valormensal' || n === 'valor' || n === 'valorpago' || n === 'vlr')
+    ) {
+      valorCol = h
+    } else if (
+      !dataPagCol &&
+      (n === 'datapagamento' || n === 'datapag' || n === 'dtpag' || n === 'dtpagamento')
+    ) {
+      dataPagCol = h
+    } else if (
+      !codigoCol &&
+      (n === 'codigo' || n === 'cod' || n === 'formapagamento' || n === 'codpagamento')
+    ) {
+      codigoCol = h
+    }
+  }
+
+  return { cpfCol, mesRefCol, valorCol, dataPagCol, codigoCol }
+}
+
+/**
+ * Executa a PRÉVIA do arquivo:
+ * 1. Sanitiza as linhas do CSV
+ * 2. Carrega todos os membros necessários por CPF em lote
+ * 3. Carrega as mensalidades do mês dos membros
+ * 4. Aplica as regras de negócio sem alterar o banco
+ */
+export async function previewPaymentFile(params: {
+  fileName: string
+  rows: Record<string, string>[]
+  mappings: {
+    cpfCol: string
+    mesRefCol: string
+    valorCol: string
+    dataPagCol: string
+    codigoCol: string
+  }
+}): Promise<PaymentFilePreviewResult> {
+  const { fileName, rows, mappings } = params
+
+  const parsedRows: PaymentFileRow[] = []
+  const parseErrors: PaymentExceptionDetail[] = []
+  const uniqueKeys = new Set<string>()
+  const duplicatesInFile = new Set<string>()
+
+  // 1. Parser inicial de cada linha
+  rows.forEach((r, idx) => {
+    const lineIndex = idx + 2 // Linha 2 em diante no CSV real
+    const rawCpf = r[mappings.cpfCol] || ''
+    const rawMesRef = r[mappings.mesRefCol] || ''
+    const rawValor = r[mappings.valorCol] || ''
+    const rawDataPag = r[mappings.dataPagCol] || ''
+    const rawCodigo = r[mappings.codigoCol] || ''
+
+    const cleanCpf = normalizeCpf(rawCpf)
+    if (!cleanCpf) {
+      parseErrors.push({
+        lineIndex,
+        tipo: 'formato_invalido',
+        tipoLabel: EXCEPTION_TYPE_LABELS.formato_invalido,
+        motivo: `CPF em branco ou inválido ("${rawCpf}")`,
+        cpf: rawCpf,
+        mesReferencia: rawMesRef,
+        valorPago: parsePaymentAmount(rawValor),
+        rawRow: r,
+      })
+      return
+    }
+
+    const parsedRef = parseMesReferencia(rawMesRef)
+    if (!parsedRef) {
+      parseErrors.push({
+        lineIndex,
+        tipo: 'formato_invalido',
+        tipoLabel: EXCEPTION_TYPE_LABELS.formato_invalido,
+        motivo: `Mês de referência inválido ("${rawMesRef}"). Esperado AAAAMM (ex.: 202609)`,
+        cpf: cleanCpf,
+        mesReferencia: rawMesRef,
+        valorPago: parsePaymentAmount(rawValor),
+        rawRow: r,
+      })
+      return
+    }
+
+    const parsedDataPag = parseDataPagamento(rawDataPag)
+    if (!parsedDataPag) {
+      parseErrors.push({
+        lineIndex,
+        tipo: 'formato_invalido',
+        tipoLabel: EXCEPTION_TYPE_LABELS.formato_invalido,
+        motivo: `Data de pagamento inválida ("${rawDataPag}"). Esperado AAAAMMDD (ex.: 20260905)`,
+        cpf: cleanCpf,
+        mesReferencia: parsedRef.anoMes,
+        valorPago: parsePaymentAmount(rawValor),
+        rawRow: r,
+      })
+      return
+    }
+
+    const valorPago = parsePaymentAmount(rawValor)
+    const { method, label: formaLabel } = mapPaymentCodeToMethod(rawCodigo)
+
+    // Detecção de duplicidade dentro do próprio arquivo (mesmo CPF + mesmo mesReferencia)
+    const dupKey = `${cleanCpf}__${parsedRef.compact}`
+    if (uniqueKeys.has(dupKey)) {
+      duplicatesInFile.add(dupKey)
+    } else {
+      uniqueKeys.add(dupKey)
+    }
+
+    parsedRows.push({
+      lineIndex,
+      cpfRaw: rawCpf,
+      cpfClean: cleanCpf,
+      mesReferenciaRaw: rawMesRef,
+      mesReferenciaIso: parsedRef.iso,
+      mesReferenciaCompact: parsedRef.compact,
+      mesReferenciaAnoMes: parsedRef.anoMes,
+      valorPago,
+      dataPagamentoRaw: rawDataPag,
+      dataPagamentoIso: parsedDataPag.iso,
+      dataPagamentoCompact: parsedDataPag.compact,
+      codigoRaw: rawCodigo,
+      formaCobranca: method,
+      formaCobrancaLabel: formaLabel,
+      rawRow: r,
+    })
+  })
+
+  // 2. Buscar associados existentes no PocketBase pelos CPFs limpos
+  const cpfsToLookup = Array.from(new Set(parsedRows.map((r) => r.cpfClean)))
+  const membersByCpf = new Map<
+    string,
+    {
+      id: string
+      cpf: string
+      nome: string
+      valormensal: number
+      vinculo: string
+      motivo_exclusao?: string
+    }
+  >()
+
+  // Paginação em lotes de consulta (filtro OR de 40 CPFs por vez)
+  const CHUNK_SIZE = 40
+  for (let i = 0; i < cpfsToLookup.length; i += CHUNK_SIZE) {
+    const chunk = cpfsToLookup.slice(i, i + CHUNK_SIZE)
+    const filter = chunk.map((c) => `cpf = '${c}'`).join(' || ')
+    try {
+      const records = await pb.collection('members').getFullList({
+        filter,
+        fields: 'id,cpf,nome,valormensal,vinculo,motivo_exclusao',
+        requestKey: null,
+      })
+      records.forEach((rec) => {
+        const cClean = normalizeCpf(rec.cpf)
+        membersByCpf.set(cClean, {
+          id: rec.id,
+          cpf: cClean,
+          nome: rec.nome || '',
+          valormensal: Number(rec.valormensal) || 105.0,
+          vinculo: rec.vinculo || 'associado',
+          motivo_exclusao: rec.motivo_exclusao || '',
+        })
+      })
+    } catch (err) {
+      console.error('[previewPaymentFile] Erro ao buscar membros por CPF:', err)
+    }
+  }
+
+  // 3. Buscar pagamentos correspondentes existentes para os membros encontrados
+  const memberIds = Array.from(new Set(Array.from(membersByCpf.values()).map((m) => m.id)))
+  const paymentsByMemberAndMonth = new Map<
+    string,
+    Array<{
+      id: string
+      member: string
+      mes_referencia: string
+      status: 'pago' | 'pendente' | 'atrasado'
+      valor: number
+      desconto: number
+      forma_cobranca: string
+    }>
+  >()
+
+  for (let i = 0; i < memberIds.length; i += CHUNK_SIZE) {
+    const chunk = memberIds.slice(i, i + CHUNK_SIZE)
+    const filter = chunk.map((mid) => `member = '${mid}'`).join(' || ')
+    try {
+      const records = await pb.collection('payments').getFullList({
+        filter,
+        fields: 'id,member,mes_referencia,status,valor,desconto,forma_cobranca',
+        requestKey: null,
+      })
+      records.forEach((rec) => {
+        const mid = rec.member
+        const list = paymentsByMemberAndMonth.get(mid) || []
+        list.push({
+          id: rec.id,
+          member: mid,
+          mes_referencia: rec.mes_referencia || '',
+          status: rec.status,
+          valor: Number(rec.valor) || 0,
+          desconto: Number(rec.desconto) || 0,
+          forma_cobranca: rec.forma_cobranca || '',
+        })
+        paymentsByMemberAndMonth.set(mid, list)
+      })
+    } catch (err) {
+      console.error('[previewPaymentFile] Erro ao buscar pagamentos:', err)
+    }
+  }
+
+  // 4. Classificação das linhas: Match direto vs Exceção
+  const linhasValidasParaBaixa: PaymentMatchCandidate[] = []
+  const excecoes: PaymentExceptionDetail[] = [...parseErrors]
+  const mesesReferenciaSet = new Set<string>()
+
+  // Acompanhamento de idempotência e de linhas já casadas dentro da mesma rodada
+  const matchedPaymentIds = new Set<string>()
+
+  parsedRows.forEach((row) => {
+    mesesReferenciaSet.add(row.mesReferenciaAnoMes)
+    const dupKey = `${row.cpfClean}__${row.mesReferenciaCompact}`
+
+    // Regra: CPF duplicado no próprio arquivo
+    if (duplicatesInFile.has(dupKey)) {
+      excecoes.push({
+        lineIndex: row.lineIndex,
+        tipo: 'cpf_duplicado_arquivo',
+        tipoLabel: EXCEPTION_TYPE_LABELS.cpf_duplicado_arquivo,
+        motivo: `CPF repetido no arquivo para a mesma competência (${row.mesReferenciaAnoMes}). Apenas a primeira ocorrência poderia ser considerada.`,
+        cpf: row.cpfClean,
+        mesReferencia: row.mesReferenciaAnoMes,
+        valorPago: row.valorPago,
+        codigo: row.codigoRaw,
+        dataPagamento: row.dataPagamentoRaw,
+        rawRow: row.rawRow,
+      })
+      return
+    }
+
+    // Regra 4: Data de pagamento fora do mês de referência
+    // Ex: mesReferencia 202609 (setembro), datapagamento deve ter ano e mês compatíveis
+    const dataPagAnoMes = row.dataPagamentoIso.substring(0, 7)
+    if (dataPagAnoMes !== row.mesReferenciaAnoMes) {
+      excecoes.push({
+        lineIndex: row.lineIndex,
+        tipo: 'data_fora_referencia',
+        tipoLabel: EXCEPTION_TYPE_LABELS.data_fora_referencia,
+        motivo: `Data de pagamento (${row.dataPagamentoIso.slice(0, 10)}) está fora do mês de referência (${row.mesReferenciaAnoMes}).`,
+        cpf: row.cpfClean,
+        mesReferencia: row.mesReferenciaAnoMes,
+        valorPago: row.valorPago,
+        codigo: row.codigoRaw,
+        dataPagamento: row.dataPagamentoIso.slice(0, 10),
+        rawRow: row.rawRow,
+      })
+      return
+    }
+
+    // Regra 3: Localizar associado pelo CPF
+    const member = membersByCpf.get(row.cpfClean)
+    if (!member) {
+      excecoes.push({
+        lineIndex: row.lineIndex,
+        tipo: 'cpf_nao_encontrado',
+        tipoLabel: EXCEPTION_TYPE_LABELS.cpf_nao_encontrado,
+        motivo: `CPF não encontrado na base de associados ativos.`,
+        cpf: row.cpfClean,
+        mesReferencia: row.mesReferenciaAnoMes,
+        valorPago: row.valorPago,
+        codigo: row.codigoRaw,
+        dataPagamento: row.dataPagamentoIso.slice(0, 10),
+        rawRow: row.rawRow,
+      })
+      return
+    }
+
+    // Regra 3: Localizar mensalidade PENDENTE do associado naquele mês de referência
+    const memberPayments = paymentsByMemberAndMonth.get(member.id) || []
+    const refYearMonth = row.mesReferenciaAnoMes // ex "2026-09"
+
+    // Busca mensalidade do mês exato
+    const exactMonthPayments = memberPayments.filter((p) =>
+      p.mes_referencia.startsWith(refYearMonth),
+    )
+
+    const pendingPayment = exactMonthPayments.find(
+      (p) => (p.status === 'pendente' || p.status === 'atrasado') && !matchedPaymentIds.has(p.id),
+    )
+
+    if (!pendingPayment) {
+      const alreadyPaid = exactMonthPayments.some((p) => p.status === 'pago')
+      const motivo = alreadyPaid
+        ? `Mensalidade de ${refYearMonth} já está marcada como PAGA no sistema (idempotência preservada).`
+        : `Associado não possui mensalidade pendente cadastrada para a competência ${refYearMonth}.`
+
+      excecoes.push({
+        lineIndex: row.lineIndex,
+        tipo: 'sem_mensalidade_pendente',
+        tipoLabel: EXCEPTION_TYPE_LABELS.sem_mensalidade_pendente,
+        motivo,
+        cpf: row.cpfClean,
+        nomeAssociado: member.nome,
+        memberId: member.id,
+        mesReferencia: row.mesReferenciaAnoMes,
+        valorPago: row.valorPago,
+        valorEsperado: member.valormensal,
+        codigo: row.codigoRaw,
+        dataPagamento: row.dataPagamentoIso.slice(0, 10),
+        rawRow: row.rawRow,
+      })
+      return
+    }
+
+    // Regras 5 e 6: Verificação de Valores e Tolerância a juros pequenos
+    const valorEsperado =
+      pendingPayment.valor > 0 ? pendingPayment.valor : member.valormensal || 105.0
+    const diferenca = Math.round((row.valorPago - valorEsperado) * 100) / 100
+    const absDiferenca = Math.abs(diferenca)
+
+    // Tolerância de até R$ 5,00 (diferença pequena por juros, multas ou arredondamentos)
+    const isExact = absDiferenca < 0.01
+    const isWithinTolerance = absDiferenca <= PAYMENT_INTEREST_TOLERANCE
+
+    if (isExact || isWithinTolerance) {
+      // Baixa direta elegível
+      let obsTexto = `Baixa via arquivo (${row.formaCobrancaLabel}) - Arquivo: ${fileName}`
+      if (!isExact && isWithinTolerance) {
+        const sinal = diferenca > 0 ? '+' : '-'
+        obsTexto += ` - Diferença de juros/ajuste tolerada: ${sinal}R$ ${absDiferenca.toFixed(2)}`
+      }
+
+      matchedPaymentIds.add(pendingPayment.id)
+      linhasValidasParaBaixa.push({
+        lineIndex: row.lineIndex,
+        cpf: row.cpfClean,
+        nomeAssociado: member.nome,
+        memberId: member.id,
+        mesReferencia: row.mesReferenciaAnoMes,
+        mesReferenciaIso: row.mesReferenciaIso,
+        paymentId: pendingPayment.id,
+        valorEsperado,
+        valorPago: row.valorPago,
+        diferenca,
+        temDiferencaTolerada: !isExact && isWithinTolerance,
+        formaCobranca: row.formaCobranca,
+        formaCobrancaLabel: row.formaCobrancaLabel,
+        dataPagamentoIso: row.dataPagamentoIso,
+        observacaoGerada: obsTexto,
+        rawRow: row.rawRow,
+      })
+    } else {
+      // Valor divergente fora da tolerância (ex: 0,10, 46,45 pagamento parcial na folha, etc.)
+      excecoes.push({
+        lineIndex: row.lineIndex,
+        tipo: 'valor_divergente',
+        tipoLabel: EXCEPTION_TYPE_LABELS.valor_divergente,
+        motivo: `Valor pago (R$ ${row.valorPago.toFixed(2)}) diverge da mensalidade do associado (R$ ${valorEsperado.toFixed(2)}). Diferença: R$ ${diferenca.toFixed(2)}.`,
+        cpf: row.cpfClean,
+        nomeAssociado: member.nome,
+        memberId: member.id,
+        mesReferencia: row.mesReferenciaAnoMes,
+        valorPago: row.valorPago,
+        valorEsperado,
+        diferencaValor: diferenca,
+        toleranciaAplicavel: false,
+        paymentIdPendente: pendingPayment.id,
+        codigo: row.codigoRaw,
+        formaCobranca: row.formaCobrancaLabel,
+        dataPagamento: row.dataPagamentoIso.slice(0, 10),
+        rawRow: row.rawRow,
+      })
+    }
+  })
+
+  // Contagem agrupada de exceções
+  const excecoesPorTipo: Record<PaymentExceptionType, number> = {
+    cpf_nao_encontrado: 0,
+    sem_mensalidade_pendente: 0,
+    valor_divergente: 0,
+    cpf_duplicado_arquivo: 0,
+    data_fora_referencia: 0,
+    formato_invalido: 0,
+  }
+
+  excecoes.forEach((e) => {
+    excecoesPorTipo[e.tipo] = (excecoesPorTipo[e.tipo] || 0) + 1
+  })
+
+  const totalValorPrevistoBaixa = linhasValidasParaBaixa.reduce((acc, l) => acc + l.valorPago, 0)
+  const totalValorExcecoes = excecoes.reduce((acc, e) => acc + e.valorPago, 0)
+
+  return {
+    fileName,
+    totalLinhas: rows.length,
+    linhasValidasParaBaixa,
+    excecoes,
+    excecoesPorTipo,
+    totalValorPrevistoBaixa: Math.round(totalValorPrevistoBaixa * 100) / 100,
+    totalValorExcecoes: Math.round(totalValorExcecoes * 100) / 100,
+    mesesReferenciaIdentificados: Array.from(mesesReferenciaSet),
+  }
+}
+
+/**
+ * Executa as BAIXAS no PocketBase após a confirmação do operador:
+ * - Atualiza cada mensalidade com status='pago', valor pago, data_pagamento, forma_cobranca, observação
+ * - Opcionalmente aceita baixar as divergências de valor como parciais
+ * - Registra log de auditoria
+ */
+export async function executePaymentFileBatch(
+  preview: PaymentFilePreviewResult,
+  options: PaymentBatchExecutionOptions,
+): Promise<PaymentBatchExecutionResult> {
+  const { fileName, operadorNome, baixarComDivergenciaValor, onProgress, signal } = options
+
+  const itemsToProcess: Array<{
+    paymentId: string
+    valor: number
+    dataPagamento: string
+    formaCobranca: PaymentMethod
+    observacao: string
+    lineIndex: number
+    isDivergencia: boolean
+    cpf: string
+    nome: string
+  }> = []
+
+  // 1. Linhas válidas diretas
+  preview.linhasValidasParaBaixa.forEach((item) => {
+    const obsComOperador = `${item.observacaoGerada} - Operador: ${operadorNome}`
+    itemsToProcess.push({
+      paymentId: item.paymentId,
+      valor: item.valorPago,
+      dataPagamento: item.dataPagamentoIso,
+      formaCobranca: item.formaCobranca,
+      observacao: obsComOperador,
+      lineIndex: item.lineIndex,
+      isDivergencia: false,
+      cpf: item.cpf,
+      nome: item.nomeAssociado,
+    })
+  })
+
+  // 2. Se a opção de aceitar divergência estiver marcada, inclui as exceções de valor_divergente que possuem paymentIdPendente
+  const divergenciasIncluidas = new Set<number>()
+  if (baixarComDivergenciaValor) {
+    preview.excecoes.forEach((exc) => {
+      if (exc.tipo === 'valor_divergente' && exc.paymentIdPendente && exc.valorPago > 0) {
+        const difStr =
+          (exc.diferencaValor ?? 0) > 0 ? `+${exc.diferencaValor}` : `${exc.diferencaValor}`
+        const obs = `Baixa parcial/divergente via arquivo (${exc.formaCobranca || 'Folha'}) - Arquivo: ${fileName} - Valor original R$ ${exc.valorEsperado?.toFixed(2)}, pago R$ ${exc.valorPago.toFixed(2)} (dif: R$ ${difStr}) - Aceito pelo operador: ${operadorNome}`
+
+        const forma = (
+          exc.codigo ? mapPaymentCodeToMethod(exc.codigo).method : 'holerite'
+        ) as PaymentMethod
+        itemsToProcess.push({
+          paymentId: exc.paymentIdPendente,
+          valor: exc.valorPago,
+          dataPagamento: exc.dataPagamento
+            ? `${exc.dataPagamento} 00:00:00.000Z`
+            : new Date().toISOString(),
+          formaCobranca: forma,
+          observacao: obs,
+          lineIndex: exc.lineIndex,
+          isDivergencia: true,
+          cpf: exc.cpf,
+          nome: exc.nomeAssociado || '',
+        })
+        divergenciasIncluidas.add(exc.lineIndex)
+      }
+    })
+  }
+
+  // 3. Executar atualizações em lotes para performance e respeito a rate limits
+  const total = itemsToProcess.length
+  let baixasAplicadas = 0
+  let baixasComDivergencia = 0
+  let totalValorBaixado = 0
+  const falhasAoGravar: PaymentExceptionDetail[] = []
+
+  const CHUNK_SIZE = 25
+  for (let i = 0; i < total; i += CHUNK_SIZE) {
+    if (signal?.aborted) {
+      break
+    }
+
+    const chunk = itemsToProcess.slice(i, i + CHUNK_SIZE)
+    await Promise.all(
+      chunk.map(async (item) => {
+        try {
+          await pb.collection('payments').update(
+            item.paymentId,
+            {
+              status: 'pago',
+              valor: item.valor,
+              data_pagamento: item.dataPagamento,
+              forma_cobranca: item.formaCobranca,
+              observacao: item.observacao,
+            },
+            { requestKey: null },
+          )
+
+          baixasAplicadas++
+          if (item.isDivergencia) {
+            baixasComDivergencia++
+          }
+          totalValorBaixado += item.valor
+        } catch (err) {
+          console.error(
+            `[executePaymentFileBatch] Falha ao atualizar pagamento ${item.paymentId}:`,
+            err,
+          )
+          falhasAoGravar.push({
+            lineIndex: item.lineIndex,
+            tipo: 'formato_invalido',
+            tipoLabel: 'Erro ao gravar no banco',
+            motivo: err instanceof Error ? err.message : 'Falha na comunicação ao gravar baixa',
+            cpf: item.cpf,
+            nomeAssociado: item.nome,
+            mesReferencia: '',
+            valorPago: item.valor,
+            rawRow: {},
+          })
+        }
+      }),
+    )
+
+    if (onProgress) {
+      const processed = Math.min(i + CHUNK_SIZE, total)
+      onProgress({
+        processed,
+        total,
+        percent: Math.round((processed / total) * 100),
+        sucesso: baixasAplicadas,
+        falha: falhasAoGravar.length,
+      })
+    }
+  }
+
+  // 4. Montar lista final de exceções não baixadas
+  const excecoesNaoBaixadas = [
+    ...preview.excecoes.filter((exc) => !divergenciasIncluidas.has(exc.lineIndex)),
+    ...falhasAoGravar,
+  ]
+
+  const excecoesPorTipoFinal: Record<PaymentExceptionType, number> = {
+    cpf_nao_encontrado: 0,
+    sem_mensalidade_pendente: 0,
+    valor_divergente: 0,
+    cpf_duplicado_arquivo: 0,
+    data_fora_referencia: 0,
+    formato_invalido: 0,
+  }
+
+  excecoesNaoBaixadas.forEach((e) => {
+    excecoesPorTipoFinal[e.tipo] = (excecoesPorTipoFinal[e.tipo] || 0) + 1
+  })
+
+  // 5. Registrar no log de auditoria da operação
+  try {
+    const auditRecord = {
+      member: preview.linhasValidasParaBaixa[0]?.memberId || '',
+      campo: 'baixa_arquivo_mensalidades',
+      valor_antigo: `Arquivo: ${fileName} | Total linhas: ${preview.totalLinhas}`,
+      valor_novo: `Baixas: ${baixasAplicadas} (Divergentes aceitas: ${baixasComDivergencia}) | Exceções: ${excecoesNaoBaixadas.length} | Total pago: R$ ${totalValorBaixado.toFixed(2)} | Tipos: ${JSON.stringify(excecoesPorTipoFinal)}`,
+      usuario: `${operadorNome} (${options.operadorEmail || 'operador'})`,
+      data: new Date().toISOString(),
+    }
+    // Tenta salvar no member_audit_log se houver member vinculado, senão registra no console
+    if (auditRecord.member) {
+      await pb.collection('member_audit_log').create(auditRecord, { requestKey: null })
+    }
+  } catch (auditErr) {
+    console.warn(
+      '[executePaymentFileBatch] Aviso: Não foi possível salvar log de auditoria formal:',
+      auditErr,
+    )
+  }
+
+  return {
+    fileName,
+    totalLinhas: preview.totalLinhas,
+    baixasAplicadas,
+    baixasComDivergencia,
+    excecoesNaoBaixadas,
+    excecoesPorTipo: excecoesPorTipoFinal,
+    totalValorBaixado: Math.round(totalValorBaixado * 100) / 100,
+    operador: operadorNome,
+    dataHoraExecucao: new Date().toISOString(),
+    sucesso: true,
+  }
+}
+
+/**
+ * Exporta o arquivo CSV com a lista de exceções
+ */
+export function downloadPaymentExceptionsCsv(
+  exceptions: PaymentExceptionDetail[],
+  fileName: string,
+): void {
+  if (exceptions.length === 0) return
+
+  const headers = [
+    'Linha',
+    'CPF',
+    'Nome_Associado',
+    'Mes_Referencia',
+    'Valor_Pago',
+    'Valor_Esperado',
+    'Diferenca',
+    'Data_Pagamento',
+    'Codigo_Forma',
+    'Tipo_Excecao',
+    'Motivo_Detalhado',
+  ]
+
+  const escapeCol = (val: unknown) => {
+    if (val === undefined || val === null) return '""'
+    const s = String(val).replace(/"/g, '""')
+    return `"${s}"`
+  }
+
+  const lines: string[] = ['\uFEFF' + headers.map(escapeCol).join(';')]
+
+  exceptions.forEach((e) => {
+    lines.push(
+      [
+        escapeCol(e.lineIndex),
+        escapeCol(e.cpf),
+        escapeCol(e.nomeAssociado || ''),
+        escapeCol(e.mesReferencia),
+        escapeCol(e.valorPago ? e.valorPago.toFixed(2) : '0,00'),
+        escapeCol(e.valorEsperado !== undefined ? e.valorEsperado.toFixed(2) : ''),
+        escapeCol(e.diferencaValor !== undefined ? e.diferencaValor.toFixed(2) : ''),
+        escapeCol(e.dataPagamento || ''),
+        escapeCol(e.codigo || ''),
+        escapeCol(e.tipoLabel),
+        escapeCol(e.motivo),
+      ].join(';'),
+    )
+  })
+
+  const csv = lines.join('\r\n')
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  const cleanName = fileName.replace(/\.[^/.]+$/, '')
+  const dateStr = new Date().toISOString().slice(0, 10)
+  a.href = url
+  a.download = `excecoes_baixa_${cleanName}_${dateStr}.csv`
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
