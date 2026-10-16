@@ -584,7 +584,19 @@ export function autoMapColumns(
         (hNorm === 'datapagamento' ||
           hNorm === 'datapag' ||
           hNorm === 'dtpag' ||
-          hNorm === 'dtpagamento')
+          hNorm === 'dtpagamento' ||
+          hNorm === 'datavencimento')
+      )
+        return true
+
+      // Aliases de Origem (ex.: CODIGO do arquivo de retorno/mensalidade)
+      if (
+        field.key === 'origem' &&
+        (hNorm === 'origem' ||
+          hNorm === 'codigo' ||
+          hNorm === 'cod' ||
+          hNorm === 'codpagamento' ||
+          hNorm === 'codorigem')
       )
         return true
 
@@ -876,12 +888,34 @@ export async function validateImportRows(
       if (pendingPayment) {
         matchedPaymentIdsInPreview.add(pendingPayment.id)
         relacionadasAtualizadas++
+
+        // Verifica se a linha do CSV tem data_pagamento ou CODIGO para informar na prévia que será baixada como paga
+        const dataPagCol = mappings['data_pagamento']
+        const origemCol = mappings['origem'] || mappings['codigo']
+        const hasDataPag = dataPagCol && Boolean(String(row[dataPagCol] || '').trim())
+        const rawCod = origemCol
+          ? String(row[origemCol] || '')
+              .trim()
+              .padStart(2, '0')
+          : ''
+        const hasKnownCode =
+          rawCod === '02' ||
+          rawCod === '06' ||
+          rawCod === '11' ||
+          rawCod === '88' ||
+          rawCod === '99'
+
+        const willBePaid = hasDataPag || hasKnownCode
+        const motivo = willBePaid
+          ? 'Mensalidade pendente localizada — será atualizada e quitada (pago)'
+          : 'Mensalidade pendente localizada — será atualizada/relacionada'
+
         excecoesInfo.push({
           lineIndex,
           cpfOrId: rawMemberVal,
           nomeAssociado: memberInfo.nome,
           mesReferencia: yearMonth,
-          motivo: 'Mensalidade pendente localizada — será atualizada/relacionada',
+          motivo,
           tipo: 'pendente_atualizar',
         })
         return
@@ -1047,11 +1081,40 @@ export function buildRecordPayload(
 
   // Regras de negócio para payments (Mensalidades)
   if (collectionDef.id === 'payments') {
-    // 1. Status: se ausente do CSV, grava "pendente"
-    if (!payload.status || String(payload.status).trim() === '') {
-      payload.status = 'pendente'
+    // 1. Status: se ausente do CSV, inferir:
+    // data_pagamento presente OU CODIGO de pagamento mapeado (02/06/11/88/99 em origem ou código) -> 'pago';
+    // caso contrário -> 'pendente'.
+    // Quando o CSV trouxer status explícito, manter normalização (pago/pendente/atrasado).
+    const rawStatus = payload.status ? String(payload.status).trim() : ''
+    if (!rawStatus) {
+      const hasDataPagamento = Boolean(
+        payload.data_pagamento && String(payload.data_pagamento).trim() !== '',
+      )
+
+      // Identifica se há código de pagamento mapeado na linha (02/06/11/88/99)
+      const rawOrigem = payload.origem !== undefined ? String(payload.origem).trim() : ''
+      const mappedCodigo = (
+        mappings['origem'] && row[mappings['origem']] !== undefined
+          ? String(row[mappings['origem']]).trim()
+          : mappings['codigo'] && row[mappings['codigo']] !== undefined
+            ? String(row[mappings['codigo']]).trim()
+            : rawOrigem
+      ).padStart(2, '0')
+
+      const isKnownPaymentCode =
+        mappedCodigo === '02' ||
+        mappedCodigo === '06' ||
+        mappedCodigo === '11' ||
+        mappedCodigo === '88' ||
+        mappedCodigo === '99'
+
+      if (hasDataPagamento || isKnownPaymentCode) {
+        payload.status = 'pago'
+      } else {
+        payload.status = 'pendente'
+      }
     } else {
-      const stNorm = String(payload.status).trim().toLowerCase()
+      const stNorm = rawStatus.toLowerCase()
       if (
         stNorm === 'pago' ||
         stNorm === 'paga' ||
@@ -1066,9 +1129,24 @@ export function buildRecordPayload(
       }
     }
 
-    // 2. Forma de Cobrança: se ausente do CSV, usa o padrão da rotina ("holerite")
+    // 2. Forma de Cobrança: se ausente do CSV, inferir pelo CODIGO se houver (02/06->debito, 99->boleto, 11/88->holerite)
     if (!payload.forma_cobranca || String(payload.forma_cobranca).trim() === '') {
-      payload.forma_cobranca = 'holerite'
+      const rawOrigem = payload.origem !== undefined ? String(payload.origem).trim() : ''
+      const mappedCodigo = (
+        mappings['origem'] && row[mappings['origem']] !== undefined
+          ? String(row[mappings['origem']]).trim()
+          : mappings['codigo'] && row[mappings['codigo']] !== undefined
+            ? String(row[mappings['codigo']]).trim()
+            : rawOrigem
+      ).padStart(2, '0')
+
+      if (mappedCodigo === '02' || mappedCodigo === '06') {
+        payload.forma_cobranca = 'debito'
+      } else if (mappedCodigo === '99') {
+        payload.forma_cobranca = 'boleto'
+      } else {
+        payload.forma_cobranca = 'holerite'
+      }
     } else {
       const fcNorm = String(payload.forma_cobranca).trim().toLowerCase()
       if (fcNorm.includes('boleto')) {
@@ -1329,11 +1407,19 @@ export async function executeImport(
                   const prevObs = pendingPayment.observacao ? `${pendingPayment.observacao} | ` : ''
                   const updatedObs = `${prevObs}Atualizado/relacionado via importador de bases (Linha ${lineIndex})`
 
+                  // Se a linha importada possui data_pagamento ou CODIGO de pagamento, deve gravar 'pago'
+                  const resolvedStatus =
+                    payload.status !== undefined
+                      ? payload.status
+                      : payload.data_pagamento
+                        ? 'pago'
+                        : pendingPayment.status
+
                   const updateData: Record<string, unknown> = {
                     observacao: updatedObs,
+                    status: resolvedStatus,
                   }
                   if (payload.valor !== undefined) updateData.valor = payload.valor
-                  if (payload.status !== undefined) updateData.status = payload.status
                   if (payload.forma_cobranca !== undefined)
                     updateData.forma_cobranca = payload.forma_cobranca
                   if (payload.data_pagamento) updateData.data_pagamento = payload.data_pagamento
