@@ -116,17 +116,17 @@ export const IMPORTABLE_COLLECTIONS: ImportCollectionDefinition[] = [
       { key: 'member', label: 'ID ou CPF do Associado', required: true, type: 'text' },
       {
         key: 'mes_referencia',
-        label: 'Mês de Referência (YYYY-MM-01)',
+        label: 'Mês de Referência (YYYY-MM-01 ou AAAAMM)',
         required: true,
         type: 'date',
       },
       { key: 'valor', label: 'Valor (R$)', required: true, type: 'currency' },
       { key: 'desconto', label: 'Desconto (R$)', type: 'currency' },
-      { key: 'status', label: 'Status (pago/pendente/atrasado)', required: true, type: 'select' },
+      { key: 'status', label: 'Status (pago/pendente/atrasado)', required: false, type: 'select' },
       {
         key: 'forma_cobranca',
         label: 'Forma Cobrança (holerite/boleto/debito/cartao)',
-        required: true,
+        required: false,
         type: 'select',
       },
       { key: 'data_pagamento', label: 'Data Pagamento', type: 'date' },
@@ -272,6 +272,17 @@ export function parseDateToIso(raw: unknown): string | undefined {
   const s = String(raw).trim()
   if (!s) return undefined
 
+  // AAAAMM (6 dígitos, ex: 202609 -> 2026-09-01)
+  if (/^\d{6}$/.test(s)) {
+    const y = s.substring(0, 4)
+    const m = s.substring(4, 6)
+    const numY = parseInt(y, 10)
+    const numM = parseInt(m, 10)
+    if (numY >= 1990 && numY <= 2100 && numM >= 1 && numM <= 12) {
+      return `${y}-${m}-01 00:00:00.000Z`
+    }
+  }
+
   // YYYYMMDD
   if (/^\d{8}$/.test(s)) {
     const y = s.substring(0, 4)
@@ -292,6 +303,11 @@ export function parseDateToIso(raw: unknown): string | undefined {
     const min = (brMatch[5] || '00').padStart(2, '0')
     const sec = (brMatch[6] || '00').padStart(2, '0')
     return `${year}-${month}-${day} ${hour}:${min}:${sec}.000Z`
+  }
+
+  // YYYY-MM simples (ex: 2026-09 -> 2026-09-01)
+  if (/^\d{4}-\d{2}$/.test(s)) {
+    return `${s}-01 00:00:00.000Z`
   }
 
   // YYYY-MM-DD simples
@@ -536,7 +552,39 @@ export function autoMapColumns(
       // Aliases de Mês de Referência
       if (
         field.key === 'mes_referencia' &&
-        (hNorm === 'mes' || hNorm === 'referencia' || hNorm === 'mesref')
+        (hNorm === 'mes' ||
+          hNorm === 'referencia' ||
+          hNorm === 'mesref' ||
+          hNorm === 'mesreferencia' ||
+          hNorm === 'competencia')
+      )
+        return true
+
+      // Aliases de Forma de Cobrança
+      if (
+        field.key === 'forma_cobranca' &&
+        (hNorm === 'formacobranca' ||
+          hNorm === 'formapagamento' ||
+          hNorm === 'meiopagamento' ||
+          hNorm === 'forma' ||
+          hNorm === 'formadesconto')
+      )
+        return true
+
+      // Aliases de Status
+      if (
+        field.key === 'status' &&
+        (hNorm === 'status' || hNorm === 'situacao' || hNorm === 'statuspagamento')
+      )
+        return true
+
+      // Aliases de Data Pagamento
+      if (
+        field.key === 'data_pagamento' &&
+        (hNorm === 'datapagamento' ||
+          hNorm === 'datapag' ||
+          hNorm === 'dtpag' ||
+          hNorm === 'dtpagamento')
       )
         return true
 
@@ -571,13 +619,29 @@ export interface ValidationSummary {
   errorRowsCount: number
   warningRowsCount: number
   errors: RowValidationError[]
+  /**
+   * Estatísticas exclusivas para a coleção payments (Mensalidades)
+   */
+  paymentsPreview?: {
+    novasCriadas: number
+    relacionadasAtualizadas: number
+    jaPagasNaoDuplicadas: number
+    excecoesInfo: {
+      lineIndex: number
+      cpfOrId: string
+      nomeAssociado?: string
+      mesReferencia: string
+      motivo: string
+      tipo: 'ja_paga' | 'pendente_atualizar' | 'nova'
+    }[]
+  }
 }
 
-export function validateImportRows(
+export async function validateImportRows(
   collectionDef: ImportCollectionDefinition,
   rows: Record<string, string>[],
   mappings: Record<string, string>,
-): ValidationSummary {
+): Promise<ValidationSummary> {
   const errors: RowValidationError[] = []
   const errorRowIndices = new Set<number>()
   const warningRowIndices = new Set<number>()
@@ -670,12 +734,178 @@ export function validateImportRows(
     }
   })
 
+  // Se for a coleção payments (Mensalidades), realiza pré-análise de deduplicação
+  let paymentsPreview: ValidationSummary['paymentsPreview'] = undefined
+
+  if (collectionDef.id === 'payments') {
+    let novasCriadas = 0
+    let relacionadasAtualizadas = 0
+    let jaPagasNaoDuplicadas = 0
+    const excecoesInfo: NonNullable<ValidationSummary['paymentsPreview']>['excecoesInfo'] = []
+
+    const memberCol = mappings['member']
+    const mesRefCol = mappings['mes_referencia']
+
+    // 1. Extrair os identificadores/CPFs dos associados
+    const identifiers = new Set<string>()
+    rows.forEach((r, idx) => {
+      const lineIndex = idx + 2
+      if (errorRowIndices.has(lineIndex)) return // Pula se linha tem erro bloqueante
+      const val = memberCol ? String(r[memberCol] || '').trim() : ''
+      if (!val) return
+      identifiers.add(val)
+      const cleanCpf = normalizeCpf(val)
+      if (cleanCpf) identifiers.add(cleanCpf)
+    })
+
+    // 2. Buscar members no banco por ID ou CPF
+    const memberMap = new Map<string, { id: string; cpf: string; nome: string }>()
+    const idList = Array.from(identifiers)
+    const CHUNK_SIZE = 40
+
+    for (let i = 0; i < idList.length; i += CHUNK_SIZE) {
+      const chunk = idList.slice(i, i + CHUNK_SIZE)
+      const orFilters = chunk
+        .map((item) => {
+          const clean = normalizeCpf(item)
+          if (clean && clean.length === 11) {
+            return `cpf = '${clean}' || id = '${item}'`
+          }
+          return `id = '${item}' || cpf = '${item}'`
+        })
+        .join(' || ')
+
+      try {
+        const found = await pb.collection('members').getFullList({
+          filter: orFilters,
+          fields: 'id,cpf,nome',
+          requestKey: null,
+        })
+        found.forEach((m) => {
+          const mInfo = { id: m.id, cpf: normalizeCpf(m.cpf), nome: m.nome || '' }
+          memberMap.set(m.id, mInfo)
+          if (mInfo.cpf) memberMap.set(mInfo.cpf, mInfo)
+        })
+      } catch (err) {
+        console.warn('[validateImportRows] Erro ao buscar membros para prévia:', err)
+      }
+    }
+
+    // 3. Buscar mensalidades existentes para os membros encontrados
+    const uniqueMemberIds = Array.from(new Set(Array.from(memberMap.values()).map((m) => m.id)))
+    const existingPaymentsByMember = new Map<
+      string,
+      Array<{ id: string; member: string; mes_referencia: string; status: string; valor: number }>
+    >()
+
+    for (let i = 0; i < uniqueMemberIds.length; i += CHUNK_SIZE) {
+      const chunk = uniqueMemberIds.slice(i, i + CHUNK_SIZE)
+      const orFilter = chunk.map((mid) => `member = '${mid}'`).join(' || ')
+      try {
+        const found = await pb.collection('payments').getFullList({
+          filter: orFilter,
+          fields: 'id,member,mes_referencia,status,valor',
+          requestKey: null,
+        })
+        found.forEach((p) => {
+          const list = existingPaymentsByMember.get(p.member) || []
+          list.push({
+            id: p.id,
+            member: p.member,
+            mes_referencia: p.mes_referencia || '',
+            status: p.status,
+            valor: Number(p.valor) || 0,
+          })
+          existingPaymentsByMember.set(p.member, list)
+        })
+      } catch (err) {
+        console.warn('[validateImportRows] Erro ao buscar pagamentos para prévia:', err)
+      }
+    }
+
+    // 4. Classificar cada linha do CSV
+    // Acompanha linhas já consumidas nesta própria rodada para manter integridade
+    const matchedPaymentIdsInPreview = new Set<string>()
+
+    rows.forEach((row, idx) => {
+      const lineIndex = idx + 2
+      if (errorRowIndices.has(lineIndex)) return
+
+      const rawMemberVal = memberCol ? String(row[memberCol] || '').trim() : ''
+      const cleanCpf = normalizeCpf(rawMemberVal)
+      const memberInfo =
+        memberMap.get(rawMemberVal) || (cleanCpf ? memberMap.get(cleanCpf) : undefined)
+
+      const rawMesRef = mesRefCol ? String(row[mesRefCol] || '').trim() : ''
+      const parsedIso = parseDateToIso(rawMesRef)
+      const yearMonth = parsedIso ? parsedIso.substring(0, 7) : ''
+
+      if (!memberInfo || !yearMonth) {
+        // Se não localizou o membro ainda ou competência indefinida, conta como nova
+        novasCriadas++
+        return
+      }
+
+      const memberPayments = existingPaymentsByMember.get(memberInfo.id) || []
+      const monthPayments = memberPayments.filter((p) =>
+        p.mes_referencia ? p.mes_referencia.startsWith(yearMonth) : false,
+      )
+
+      // A) Se existe alguma já paga
+      const alreadyPaid = monthPayments.find((p) => p.status === 'pago')
+      if (alreadyPaid) {
+        jaPagasNaoDuplicadas++
+        excecoesInfo.push({
+          lineIndex,
+          cpfOrId: rawMemberVal,
+          nomeAssociado: memberInfo.nome,
+          mesReferencia: yearMonth,
+          motivo: 'Já paga no sistema — não duplicada',
+          tipo: 'ja_paga',
+        })
+        return
+      }
+
+      // B) Se existe e está pendente/atrasada -> relacionar/atualizar
+      const pendingPayment = monthPayments.find(
+        (p) =>
+          (p.status === 'pendente' || p.status === 'atrasado') &&
+          !matchedPaymentIdsInPreview.has(p.id),
+      )
+
+      if (pendingPayment) {
+        matchedPaymentIdsInPreview.add(pendingPayment.id)
+        relacionadasAtualizadas++
+        excecoesInfo.push({
+          lineIndex,
+          cpfOrId: rawMemberVal,
+          nomeAssociado: memberInfo.nome,
+          mesReferencia: yearMonth,
+          motivo: 'Mensalidade pendente localizada — será atualizada/relacionada',
+          tipo: 'pendente_atualizar',
+        })
+        return
+      }
+
+      // C) Não existe nenhuma para este mês -> criar nova
+      novasCriadas++
+    })
+
+    paymentsPreview = {
+      novasCriadas,
+      relacionadasAtualizadas,
+      jaPagasNaoDuplicadas,
+      excecoesInfo,
+    }
+  }
+
   return {
     totalRows: rows.length,
     validRowsCount: rows.length - errorRowIndices.size,
     errorRowsCount: errorRowIndices.size,
     warningRowsCount: warningRowIndices.size,
     errors,
+    paymentsPreview,
   }
 }
 
@@ -706,6 +936,8 @@ export interface ImportExecutionProgress {
   processed: number
   total: number
   inserted: number
+  updated?: number
+  alreadyPaidSkipped?: number
   failed: number
   ignored: number
   percent: number
@@ -735,6 +967,8 @@ export interface ImportExecutionOptions {
 export interface ImportExecutionResult {
   total: number
   inserted: number
+  updated: number
+  alreadyPaidSkipped: number
   failed: number
   ignored: number
   failures: {
@@ -811,6 +1045,60 @@ export function buildRecordPayload(
     }
   }
 
+  // Regras de negócio para payments (Mensalidades)
+  if (collectionDef.id === 'payments') {
+    // 1. Status: se ausente do CSV, grava "pendente"
+    if (!payload.status || String(payload.status).trim() === '') {
+      payload.status = 'pendente'
+    } else {
+      const stNorm = String(payload.status).trim().toLowerCase()
+      if (
+        stNorm === 'pago' ||
+        stNorm === 'paga' ||
+        stNorm === 'liquidado' ||
+        stNorm === 'baixado'
+      ) {
+        payload.status = 'pago'
+      } else if (stNorm === 'atrasado' || stNorm === 'vencido') {
+        payload.status = 'atrasado'
+      } else {
+        payload.status = 'pendente'
+      }
+    }
+
+    // 2. Forma de Cobrança: se ausente do CSV, usa o padrão da rotina ("holerite")
+    if (!payload.forma_cobranca || String(payload.forma_cobranca).trim() === '') {
+      payload.forma_cobranca = 'holerite'
+    } else {
+      const fcNorm = String(payload.forma_cobranca).trim().toLowerCase()
+      if (fcNorm.includes('boleto')) {
+        payload.forma_cobranca = 'boleto'
+      } else if (
+        fcNorm.includes('debito') ||
+        fcNorm.includes('débito') ||
+        fcNorm.includes('conta')
+      ) {
+        payload.forma_cobranca = 'debito'
+      } else if (
+        fcNorm.includes('cartao') ||
+        fcNorm.includes('cartão') ||
+        fcNorm.includes('credito') ||
+        fcNorm.includes('crédito')
+      ) {
+        payload.forma_cobranca = 'cartao'
+      } else if (
+        fcNorm.includes('pix') ||
+        fcNorm.includes('sede') ||
+        fcNorm.includes('balcao') ||
+        fcNorm.includes('balcão')
+      ) {
+        payload.forma_cobranca = 'pix'
+      } else {
+        payload.forma_cobranca = 'holerite'
+      }
+    }
+  }
+
   // Regras de negócio adicionais para members
   if (collectionDef.id === 'members') {
     if (!payload.vinculo) payload.vinculo = 'associado'
@@ -857,6 +1145,8 @@ export async function executeImport(
 
   const total = rows.length
   let inserted = 0
+  let updated = 0
+  let alreadyPaidSkipped = 0
   let failed = 0
   let ignored = 0
   const failures: {
@@ -865,6 +1155,11 @@ export async function executeImport(
     reason: string
     rawRow: Record<string, string>
   }[] = []
+
+  // Cache e acompanhamento para deduplicação da coleção payments
+  const isPaymentsCollection = collectionDef.id === 'payments'
+  const paymentsMemberCache = new Map<string, { id: string; cpf: string; nome: string }>()
+  const paymentsMatchedIds = new Set<string>()
 
   let isCancelled = false
   let abortedByRateLimit = false
@@ -896,6 +1191,8 @@ export async function executeImport(
       processed: processedCount,
       total,
       inserted,
+      updated,
+      alreadyPaidSkipped,
       failed,
       ignored,
       percent,
@@ -955,6 +1252,117 @@ export async function executeImport(
           }
         }
 
+        // ----------------------------------------------------
+        // LÓGICA ESPECIAL DE DEDUPLICAÇÃO PARA COLEÇÃO PAYMENTS
+        // ----------------------------------------------------
+        let actionToPerform: 'create' | 'update' | 'skip_already_paid' = 'create'
+        let targetPaymentId: string | null = null
+        let payloadToSave: Record<string, unknown> = payload
+
+        if (isPaymentsCollection) {
+          const rawMemberVal = String(payload.member || '').trim()
+          const cleanCpf = normalizeCpf(rawMemberVal)
+
+          // 1. Resolver member (usando cache local)
+          let memberRecord = paymentsMemberCache.get(rawMemberVal)
+          if (!memberRecord && cleanCpf) {
+            memberRecord = paymentsMemberCache.get(cleanCpf)
+          }
+
+          if (!memberRecord) {
+            try {
+              const filterCond =
+                cleanCpf && cleanCpf.length === 11
+                  ? `cpf = '${cleanCpf}' || id = '${rawMemberVal}'`
+                  : `id = '${rawMemberVal}' || cpf = '${rawMemberVal}'`
+              const foundMembers = await pb.collection('members').getList(1, 1, {
+                filter: filterCond,
+                fields: 'id,cpf,nome',
+                requestKey: null,
+              })
+              if (foundMembers.items.length > 0) {
+                const m = foundMembers.items[0]
+                memberRecord = { id: m.id, cpf: normalizeCpf(m.cpf), nome: m.nome || '' }
+                paymentsMemberCache.set(m.id, memberRecord)
+                if (memberRecord.cpf) paymentsMemberCache.set(memberRecord.cpf, memberRecord)
+              }
+            } catch (err) {
+              console.warn(`[Importador] Falha ao consultar associado ${rawMemberVal}:`, err)
+            }
+          }
+
+          const targetMemberId = memberRecord ? memberRecord.id : rawMemberVal
+          // Ajusta o payload.member para o ID real do membro se localizado
+          payload.member = targetMemberId
+
+          // 2. Extrair mês de referência
+          const mesRefStr = String(payload.mes_referencia || '')
+          const mesRefYearMonth = mesRefStr ? mesRefStr.substring(0, 7) : ''
+
+          if (targetMemberId && mesRefYearMonth) {
+            try {
+              // Buscar lançamentos existentes para este membro neste mês de referência
+              const existingPayments = await pb.collection('payments').getFullList({
+                filter: `member = '${targetMemberId}' && mes_referencia ~ '${mesRefYearMonth}'`,
+                fields:
+                  'id,member,mes_referencia,status,valor,forma_cobranca,observacao,data_pagamento',
+                requestKey: null,
+              })
+
+              const alreadyPaid = existingPayments.find((p) => p.status === 'pago')
+              if (alreadyPaid) {
+                // REGRA 2.2: Se existe e já está paga -> classificar como exceção informativa "já paga — não duplicada"
+                actionToPerform = 'skip_already_paid'
+              } else {
+                const pendingPayment = existingPayments.find(
+                  (p) =>
+                    (p.status === 'pendente' || p.status === 'atrasado') &&
+                    !paymentsMatchedIds.has(p.id),
+                )
+
+                if (pendingPayment) {
+                  // REGRA 2.1: Se existe e está pendente -> NÃO criar outra; atualizar/relacionar o lançamento existente
+                  actionToPerform = 'update'
+                  targetPaymentId = pendingPayment.id
+                  paymentsMatchedIds.add(pendingPayment.id)
+
+                  const prevObs = pendingPayment.observacao ? `${pendingPayment.observacao} | ` : ''
+                  const updatedObs = `${prevObs}Atualizado/relacionado via importador de bases (Linha ${lineIndex})`
+
+                  const updateData: Record<string, unknown> = {
+                    observacao: updatedObs,
+                  }
+                  if (payload.valor !== undefined) updateData.valor = payload.valor
+                  if (payload.status !== undefined) updateData.status = payload.status
+                  if (payload.forma_cobranca !== undefined)
+                    updateData.forma_cobranca = payload.forma_cobranca
+                  if (payload.data_pagamento) updateData.data_pagamento = payload.data_pagamento
+                  if (payload.desconto !== undefined) updateData.desconto = payload.desconto
+                  if (payload.origem) updateData.origem = payload.origem
+
+                  payloadToSave = updateData
+                } else {
+                  // REGRA 2.3: Se não existe nenhum -> criar lançamento novo
+                  actionToPerform = 'create'
+                }
+              }
+            } catch (err) {
+              console.warn(`[Importador] Falha ao verificar duplicidade de pagamento:`, err)
+              // Em caso de erro na consulta de duplicidade, cai no create padrão
+              actionToPerform = 'create'
+            }
+          }
+        }
+
+        // Se já está paga, pula a gravação e contabiliza como exceção informativa
+        if (actionToPerform === 'skip_already_paid') {
+          alreadyPaidSkipped++
+          lastProcessedLine = lineIndex
+          resumeFromCsvLine = lineIndex + 1
+          processedCount++
+          continue
+        }
+
         // Tentativas com backoff exponencial generoso contra 429
         // Tentativa 1: falha -> espera ~2.0s
         // Tentativa 2: falha -> espera ~4.0s
@@ -975,8 +1383,17 @@ export async function executeImport(
 
           attempts++
           try {
-            await pb.collection(collectionDef.collectionName).create(payload, { requestKey: null })
-            inserted++
+            if (actionToPerform === 'update' && targetPaymentId) {
+              await pb
+                .collection(collectionDef.collectionName)
+                .update(targetPaymentId, payloadToSave, { requestKey: null })
+              updated++
+            } else {
+              await pb
+                .collection(collectionDef.collectionName)
+                .create(payloadToSave, { requestKey: null })
+              inserted++
+            }
             success = true
             lastProcessedLine = lineIndex
             resumeFromCsvLine = lineIndex + 1
@@ -1154,6 +1571,8 @@ export async function executeImport(
   return {
     total,
     inserted,
+    updated,
+    alreadyPaidSkipped,
     failed,
     ignored,
     failures,
