@@ -115,8 +115,12 @@ export function DataImportPage() {
 
   // 6. Resultado da Validação Prévia
   const [validation, setValidation] = useState<ValidationSummary | null>(null)
+  const [isValidating, setIsValidating] = useState<boolean>(false)
   const [ignoreValidationErrors, setIgnoreValidationErrors] = useState<boolean>(true)
   const [previewErrorFilter, setPreviewErrorFilter] = useState<'all' | 'errors' | 'warnings'>('all')
+  const [previewExceptionsFilter, setPreviewExceptionsFilter] = useState<
+    'all' | 'ja_paga' | 'pendente_atualizar'
+  >('all')
 
   // 7. Execução e Progresso
   const [isExecuting, setIsExecuting] = useState(false)
@@ -124,6 +128,8 @@ export function DataImportPage() {
     processed: number
     total: number
     inserted: number
+    updated?: number
+    alreadyPaidSkipped?: number
     failed: number
     ignored: number
     percent: number
@@ -138,6 +144,8 @@ export function DataImportPage() {
     processed: 0,
     total: 0,
     inserted: 0,
+    updated: 0,
+    alreadyPaidSkipped: 0,
     failed: 0,
     ignored: 0,
     percent: 0,
@@ -274,7 +282,7 @@ export function DataImportPage() {
   }
 
   // Avança para o Passo 3 (Validação Prévia)
-  const handleGoToValidation = () => {
+  const handleGoToValidation = async () => {
     // Checa campos obrigatórios mapeados
     const missingRequired = activeCollection.fields
       .filter((f) => f.required && !mappings[f.key])
@@ -289,9 +297,20 @@ export function DataImportPage() {
       return
     }
 
-    const valSummary = validateImportRows(activeCollection, csvRows, mappings)
-    setValidation(valSummary)
-    setCurrentStep(3)
+    try {
+      setIsValidating(true)
+      const valSummary = await validateImportRows(activeCollection, csvRows, mappings)
+      setValidation(valSummary)
+      setCurrentStep(3)
+    } catch (err) {
+      toast({
+        title: 'Erro na validação prévia',
+        description: err instanceof Error ? err.message : 'Falha ao analisar as linhas do arquivo.',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsValidating(false)
+    }
   }
 
   // Executa o processo de importação (com suporte opcional a retomada a partir de linha específica)
@@ -367,9 +386,14 @@ export function DataImportPage() {
           variant: 'destructive',
         })
       } else {
+        const customDescription =
+          activeCollection.id === 'payments'
+            ? `${result.inserted.toLocaleString('pt-BR')} criadas, ${result.updated.toLocaleString('pt-BR')} relacionadas/atualizadas e ${result.alreadyPaidSkipped.toLocaleString('pt-BR')} já pagas (não duplicadas).`
+            : `${result.inserted.toLocaleString('pt-BR')} registros importados na coleção ${activeCollection.title}.`
+
         toast({
           title: 'Importação Finalizada!',
-          description: `${result.inserted.toLocaleString('pt-BR')} registros importados na coleção ${activeCollection.title}.`,
+          description: customDescription,
         })
       }
     } catch (err: unknown) {
@@ -900,10 +924,20 @@ export function DataImportPage() {
 
                     <Button
                       onClick={handleGoToValidation}
+                      disabled={isValidating}
                       className="bg-[#0F3A4D] hover:bg-[#0c2f3e] text-white text-xs font-semibold shadow-sm"
                     >
-                      Avançar para Validação Prévia
-                      <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+                      {isValidating ? (
+                        <>
+                          <RefreshCw className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                          Validando...
+                        </>
+                      ) : (
+                        <>
+                          Avançar para Validação Prévia
+                          <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+                        </>
+                      )}
                     </Button>
                   </div>
                 </CardContent>
@@ -1003,6 +1037,198 @@ export function DataImportPage() {
                     </p>
                   </div>
                 </div>
+              )}
+
+              {/* Card Especial de Deduplicação de Mensalidades (payments) */}
+              {activeCollection.id === 'payments' && validation.paymentsPreview && (
+                <Card className="border-teal-300 bg-teal-50/30 shadow-sm">
+                  <CardHeader className="pb-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <CardTitle className="text-sm font-bold text-teal-950 flex items-center gap-2">
+                          <Receipt className="h-4 w-4 text-teal-700" />
+                          Prévia de Deduplicação Inteligente (Mensalidades)
+                        </CardTitle>
+                        <CardDescription className="text-xs text-teal-800">
+                          Cruzamento antecipado com o banco por associado e mês de referência para
+                          evitar duplicidades.
+                        </CardDescription>
+                      </div>
+                      <Badge className="bg-teal-700 text-white text-[10px] w-fit font-semibold">
+                        Regra de Deduplicação Ativa
+                      </Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    {/* Contadores da prévia */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="p-3 rounded-lg bg-white border border-teal-200 shadow-2xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold text-teal-800 uppercase">
+                            Novas a Criar
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className="border-teal-300 text-teal-700 text-[10px]"
+                          >
+                            inserted
+                          </Badge>
+                        </div>
+                        <div className="text-2xl font-bold text-teal-950 mt-1">
+                          {validation.paymentsPreview.novasCriadas.toLocaleString('pt-BR')}
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Sem registro prévio na mesma competência.
+                        </p>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-white border border-blue-200 shadow-2xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold text-blue-800 uppercase">
+                            Relacionadas / Atualizadas
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className="border-blue-300 text-blue-700 text-[10px]"
+                          >
+                            updated
+                          </Badge>
+                        </div>
+                        <div className="text-2xl font-bold text-blue-950 mt-1">
+                          {validation.paymentsPreview.relacionadasAtualizadas.toLocaleString(
+                            'pt-BR',
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Lançamento pendente localizado e associado sem duplicar.
+                        </p>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-white border border-emerald-200 shadow-2xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold text-emerald-800 uppercase">
+                            Já Paga — Não Duplicada
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className="border-emerald-300 text-emerald-700 text-[10px]"
+                          >
+                            alreadyPaidSkipped
+                          </Badge>
+                        </div>
+                        <div className="text-2xl font-bold text-emerald-950 mt-1">
+                          {validation.paymentsPreview.jaPagasNaoDuplicadas.toLocaleString('pt-BR')}
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Mensalidade quitada no sistema protegida de duplicidade.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Tabela de Exceções Informativas de Mensalidades */}
+                    {validation.paymentsPreview.excecoesInfo.length > 0 && (
+                      <div className="border border-teal-200/80 rounded-lg bg-white overflow-hidden">
+                        <div className="p-3 bg-teal-50/70 border-b border-teal-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div className="text-xs font-bold text-teal-950 flex items-center gap-1.5">
+                            <Info className="h-3.5 w-3.5 text-teal-700" />
+                            Exceções Informativas da Coleção (
+                            {validation.paymentsPreview.excecoesInfo.length})
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <Button
+                              size="sm"
+                              variant={previewExceptionsFilter === 'all' ? 'default' : 'outline'}
+                              onClick={() => setPreviewExceptionsFilter('all')}
+                              className="h-6 text-[10px] px-2"
+                            >
+                              Todas ({validation.paymentsPreview.excecoesInfo.length})
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant={
+                                previewExceptionsFilter === 'ja_paga' ? 'default' : 'outline'
+                              }
+                              onClick={() => setPreviewExceptionsFilter('ja_paga')}
+                              className="h-6 text-[10px] px-2"
+                            >
+                              Já Pagas ({validation.paymentsPreview.jaPagasNaoDuplicadas})
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant={
+                                previewExceptionsFilter === 'pendente_atualizar'
+                                  ? 'default'
+                                  : 'outline'
+                              }
+                              onClick={() => setPreviewExceptionsFilter('pendente_atualizar')}
+                              className="h-6 text-[10px] px-2"
+                            >
+                              Atualizadas ({validation.paymentsPreview.relacionadasAtualizadas})
+                            </Button>
+                          </div>
+                        </div>
+
+                        <div className="max-h-60 overflow-y-auto">
+                          <table className="w-full text-left text-xs">
+                            <thead className="sticky top-0 bg-slate-50 text-slate-600 border-b border-slate-200">
+                              <tr>
+                                <th className="py-2 px-3 font-semibold w-16">Linha</th>
+                                <th className="py-2 px-3 font-semibold w-28">Associado/CPF</th>
+                                <th className="py-2 px-3 font-semibold">Nome</th>
+                                <th className="py-2 px-3 font-semibold w-24">Competência</th>
+                                <th className="py-2 px-3 font-semibold">Ação Prevista</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {validation.paymentsPreview.excecoesInfo
+                                .filter((exc) =>
+                                  previewExceptionsFilter === 'all'
+                                    ? true
+                                    : exc.tipo === previewExceptionsFilter,
+                                )
+                                .slice(0, 100)
+                                .map((exc, idx) => (
+                                  <tr key={idx} className="hover:bg-slate-50/70">
+                                    <td className="py-2 px-3 font-mono font-medium text-slate-700">
+                                      #{exc.lineIndex}
+                                    </td>
+                                    <td className="py-2 px-3 font-mono text-slate-800">
+                                      {exc.cpfOrId}
+                                    </td>
+                                    <td className="py-2 px-3 text-slate-800 truncate max-w-[160px]">
+                                      {exc.nomeAssociado || '-'}
+                                    </td>
+                                    <td className="py-2 px-3 font-mono text-slate-700">
+                                      {exc.mesReferencia}
+                                    </td>
+                                    <td className="py-2 px-3">
+                                      <Badge
+                                        variant="outline"
+                                        className={`text-[10px] font-medium ${
+                                          exc.tipo === 'ja_paga'
+                                            ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                                            : 'border-blue-300 bg-blue-50 text-blue-800'
+                                        }`}
+                                      >
+                                        {exc.motivo}
+                                      </Badge>
+                                    </td>
+                                  </tr>
+                                ))}
+                            </tbody>
+                          </table>
+                          {validation.paymentsPreview.excecoesInfo.length > 100 && (
+                            <div className="p-2 text-center text-xs text-slate-500 bg-slate-50 border-t border-slate-200">
+                              Exibindo as primeiras 100 de{' '}
+                              {validation.paymentsPreview.excecoesInfo.length} exceções
+                              informativas.
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
               )}
 
               {/* Opção de Ignorar Linhas com Erro */}
@@ -1253,45 +1479,115 @@ export function DataImportPage() {
                   </div>
 
                   {/* Indicadores dos Contadores */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div className="p-3 rounded-lg bg-teal-50 border border-teal-200">
-                      <div className="text-[11px] font-semibold text-teal-700 uppercase">
-                        Importados com Sucesso
-                      </div>
-                      <div className="text-xl font-bold text-teal-900 mt-1">
-                        {progressState.inserted.toLocaleString('pt-BR')}
-                      </div>
-                    </div>
+                  {activeCollection.id === 'payments' ? (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                        <div className="p-3 rounded-lg bg-teal-50 border border-teal-200">
+                          <div className="text-[10px] font-semibold text-teal-700 uppercase">
+                            Criadas (Novas)
+                          </div>
+                          <div className="text-lg font-bold text-teal-900 mt-1">
+                            {progressState.inserted.toLocaleString('pt-BR')}
+                          </div>
+                          <div className="text-[10px] text-teal-700 font-mono">inserted</div>
+                        </div>
 
-                    <div className="p-3 rounded-lg bg-red-50 border border-red-200">
-                      <div className="text-[11px] font-semibold text-red-700 uppercase">
-                        Linhas com Erro
-                      </div>
-                      <div className="text-xl font-bold text-red-900 mt-1">
-                        {progressState.failed.toLocaleString('pt-BR')}
-                      </div>
-                    </div>
+                        <div className="p-3 rounded-lg bg-blue-50 border border-blue-200">
+                          <div className="text-[10px] font-semibold text-blue-700 uppercase">
+                            Relacionadas / Atualizadas
+                          </div>
+                          <div className="text-lg font-bold text-blue-900 mt-1">
+                            {(progressState.updated ?? 0).toLocaleString('pt-BR')}
+                          </div>
+                          <div className="text-[10px] text-blue-700 font-mono">updated</div>
+                        </div>
 
-                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                      <div className="text-[11px] font-semibold text-slate-600 uppercase">
-                        Linhas Ignoradas
-                      </div>
-                      <div className="text-xl font-bold text-slate-800 mt-1">
-                        {progressState.ignored.toLocaleString('pt-BR')}
-                      </div>
-                    </div>
+                        <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200">
+                          <div className="text-[10px] font-semibold text-emerald-700 uppercase">
+                            Já Paga — Não Duplicada
+                          </div>
+                          <div className="text-lg font-bold text-emerald-900 mt-1">
+                            {(progressState.alreadyPaidSkipped ?? 0).toLocaleString('pt-BR')}
+                          </div>
+                          <div className="text-[10px] text-emerald-700 font-mono">
+                            alreadyPaidSkipped
+                          </div>
+                        </div>
 
-                    <div className="p-3 rounded-lg bg-amber-50 border border-amber-200">
-                      <div className="text-[11px] font-semibold text-amber-700 uppercase">
-                        Registros Zerados
-                      </div>
-                      <div className="text-xl font-bold text-amber-900 mt-1">
-                        {truncateExecutionLog.executed
-                          ? truncateExecutionLog.deletedCount.toLocaleString('pt-BR')
-                          : '0'}
+                        <div className="p-3 rounded-lg bg-red-50 border border-red-200">
+                          <div className="text-[10px] font-semibold text-red-700 uppercase">
+                            Linhas com Erro
+                          </div>
+                          <div className="text-lg font-bold text-red-900 mt-1">
+                            {progressState.failed.toLocaleString('pt-BR')}
+                          </div>
+                          <div className="text-[10px] text-red-700 font-mono">failed</div>
+                        </div>
+
+                        <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                          <div className="text-[10px] font-semibold text-slate-600 uppercase">
+                            Linhas Ignoradas
+                          </div>
+                          <div className="text-lg font-bold text-slate-800 mt-1">
+                            {progressState.ignored.toLocaleString('pt-BR')}
+                          </div>
+                          <div className="text-[10px] text-slate-500 font-mono">ignored</div>
+                        </div>
+
+                        <div className="p-3 rounded-lg bg-amber-50 border border-amber-200">
+                          <div className="text-[10px] font-semibold text-amber-700 uppercase">
+                            Registros Zerados
+                          </div>
+                          <div className="text-lg font-bold text-amber-900 mt-1">
+                            {truncateExecutionLog.executed
+                              ? truncateExecutionLog.deletedCount.toLocaleString('pt-BR')
+                              : '0'}
+                          </div>
+                          <div className="text-[10px] text-amber-700 font-mono">truncate</div>
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <div className="p-3 rounded-lg bg-teal-50 border border-teal-200">
+                        <div className="text-[11px] font-semibold text-teal-700 uppercase">
+                          Importados com Sucesso
+                        </div>
+                        <div className="text-xl font-bold text-teal-900 mt-1">
+                          {progressState.inserted.toLocaleString('pt-BR')}
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-red-50 border border-red-200">
+                        <div className="text-[11px] font-semibold text-red-700 uppercase">
+                          Linhas com Erro
+                        </div>
+                        <div className="text-xl font-bold text-red-900 mt-1">
+                          {progressState.failed.toLocaleString('pt-BR')}
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                        <div className="text-[11px] font-semibold text-slate-600 uppercase">
+                          Linhas Ignoradas
+                        </div>
+                        <div className="text-xl font-bold text-slate-800 mt-1">
+                          {progressState.ignored.toLocaleString('pt-BR')}
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-amber-50 border border-amber-200">
+                        <div className="text-[11px] font-semibold text-amber-700 uppercase">
+                          Registros Zerados
+                        </div>
+                        <div className="text-xl font-bold text-amber-900 mt-1">
+                          {truncateExecutionLog.executed
+                            ? truncateExecutionLog.deletedCount.toLocaleString('pt-BR')
+                            : '0'}
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Banner de Retomada Inteligente em caso de interrupção ou 429 */}
                   {!isExecuting &&
@@ -1359,7 +1655,19 @@ export function DataImportPage() {
                   {/* Ações pós-conclusão */}
                   {!isExecuting && importResult && (
                     <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {activeCollection.id === 'payments' && (
+                          <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
+                            <Receipt className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                            <span>
+                              Resumo de Deduplicação: <strong>{importResult.inserted}</strong> novas
+                              criadas, <strong>{importResult.updated}</strong>{' '}
+                              relacionadas/atualizadas,{' '}
+                              <strong>{importResult.alreadyPaidSkipped}</strong> já pagas (não
+                              duplicadas).
+                            </span>
+                          </div>
+                        )}
                         {importResult.failures.length > 0 && (
                           <Button
                             variant="outline"
