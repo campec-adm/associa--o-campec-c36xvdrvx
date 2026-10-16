@@ -79,6 +79,7 @@ import { DocumentBatchImportModal } from '@/components/DocumentBatchImportModal'
 import { DocumentPreviewModal } from '@/components/DocumentPreviewModal'
 import { getCategoriaLabel } from '@/lib/constants/categories'
 import { getFormaDescontoLabel } from '@/lib/constants/paymentMethods'
+import { formatCompetenciaExtenso } from '@/lib/competencia'
 
 import {
   AlertDialog,
@@ -1187,13 +1188,8 @@ export default function MemberDetailPage() {
                   <tbody className="divide-y divide-slate-100">
                     {payments.map((p) => (
                       <tr key={p.id} className="hover:bg-slate-50">
-                        <td className="p-2.5 font-medium">
-                          {p.mes_referencia
-                            ? new Date(p.mes_referencia).toLocaleDateString('pt-BR', {
-                                month: 'long',
-                                year: 'numeric',
-                              })
-                            : '-'}
+                        <td className="p-2.5 font-medium capitalize">
+                          {p.mes_referencia ? formatCompetenciaExtenso(p.mes_referencia) : '-'}
                         </td>
                         <td className="p-2.5 capitalize">{p.forma_cobranca}</td>
                         <td className="p-2.5 font-medium">R$ {p.valor.toFixed(2)}</td>

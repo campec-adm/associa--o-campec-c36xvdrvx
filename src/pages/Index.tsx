@@ -20,6 +20,7 @@ import { Badge } from '@/components/ui/badge'
 import { Member, Payment } from '@/types/association'
 import { useAuth } from '@/contexts/AuthContext'
 import { getDashboardStats, DashboardStatsData, MeiosPagamentoStats } from '@/services/dashboard'
+import { formatCompetenciaAbrev } from '@/lib/competencia'
 import {
   ResponsiveContainer,
   PieChart,
@@ -575,13 +576,7 @@ export default function IndexPage() {
                   </div>
                   <div className="flex justify-between text-[11px] text-slate-500">
                     <span>
-                      Ref:{' '}
-                      {p.mes_referencia
-                        ? new Date(p.mes_referencia).toLocaleDateString('pt-BR', {
-                            month: 'short',
-                            year: 'numeric',
-                          })
-                        : '-'}
+                      Ref: {p.mes_referencia ? formatCompetenciaAbrev(p.mes_referencia) : '-'}
                     </span>
                     <span className="capitalize">{p.forma_cobranca}</span>
                   </div>

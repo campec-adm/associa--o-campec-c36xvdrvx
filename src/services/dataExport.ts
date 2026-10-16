@@ -39,6 +39,20 @@ export function formatDate(val: unknown): string {
   return str
 }
 
+export function formatCompetenciaExport(val: unknown): string {
+  if (!val) return ''
+  const str = String(val).trim()
+  if (!str) return ''
+  // Se for ISO YYYY-MM ou YYYY-MM-DD..., retorna MM/AAAA
+  const match = str.match(/^(\d{4})[-/](\d{1,2})/)
+  if (match) {
+    const year = match[1]
+    const month = String(parseInt(match[2], 10)).padStart(2, '0')
+    return `${month}/${year}`
+  }
+  return formatDate(val)
+}
+
 export function formatDateTime(val: unknown): string {
   if (!val) return ''
   const str = String(val).trim()
@@ -261,7 +275,7 @@ export const EXPORT_COLLECTIONS: ExportCollectionConfig[] = [
     ],
     columns: [
       { field: 'id', label: 'ID Lançamento' },
-      { field: 'mes_referencia', label: 'Mês de Referência', formatter: formatDate },
+      { field: 'mes_referencia', label: 'Mês de Referência', formatter: formatCompetenciaExport },
       { field: 'valor', label: 'Valor (R$)', formatter: formatCurrency },
       { field: 'desconto', label: 'Desconto (R$)', formatter: formatCurrency },
       { field: 'status', label: 'Status' },

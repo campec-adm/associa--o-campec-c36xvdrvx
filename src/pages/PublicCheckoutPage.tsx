@@ -42,6 +42,7 @@ import {
   StripeSessionCheckResponse,
 } from '@/services/checkout'
 import { formatMotivoExclusao } from '@/lib/constants/exclusions'
+import { formatCompetenciaExtenso } from '@/lib/competencia'
 
 export default function PublicCheckoutPage() {
   const [searchParams] = useSearchParams()
@@ -462,13 +463,7 @@ export default function PublicCheckoutPage() {
                             <p className="mt-0.5">
                               A mensalidade{' '}
                               {stripeReturnState.payment?.mes_referencia
-                                ? new Date(
-                                    stripeReturnState.payment.mes_referencia,
-                                  ).toLocaleDateString('pt-BR', {
-                                    month: 'long',
-                                    year: 'numeric',
-                                    timeZone: 'UTC',
-                                  })
+                                ? formatCompetenciaExtenso(stripeReturnState.payment.mes_referencia)
                                 : ''}{' '}
                               no valor de{' '}
                               <strong>
@@ -666,14 +661,8 @@ export default function PublicCheckoutPage() {
                                 <div className="space-y-2.5">
                                   {consultData.openPayments.map((pay) => {
                                     const isSelected = selectedPaymentId === pay.id
-                                    const dateObj = pay.mes_referencia
-                                      ? new Date(pay.mes_referencia)
-                                      : null
-                                    const monthStr = dateObj
-                                      ? dateObj.toLocaleDateString('pt-BR', {
-                                          month: 'long',
-                                          year: 'numeric',
-                                        })
+                                    const monthStr = pay.mes_referencia
+                                      ? formatCompetenciaExtenso(pay.mes_referencia)
                                       : 'Mensalidade em aberto'
 
                                     return (

@@ -59,6 +59,7 @@ import {
 } from '@/types/association'
 import { useRealtime } from '@/hooks/use-realtime'
 import { UnmatchedAsaasDetailModal } from '@/components/UnmatchedAsaasDetailModal'
+import { formatCompetenciaExtenso, formatCompetenciaAbrev } from '@/lib/competencia'
 
 export default function PaymentsPage() {
   const navigate = useNavigate()
@@ -741,13 +742,7 @@ export default function PaymentsPage() {
                         )}
                       </td>
                       <td className="px-3 py-3 font-medium text-slate-700 capitalize">
-                        {p.mes_referencia
-                          ? new Date(p.mes_referencia).toLocaleDateString('pt-BR', {
-                              month: 'long',
-                              year: 'numeric',
-                              timeZone: 'UTC',
-                            })
-                          : '-'}
+                        {p.mes_referencia ? formatCompetenciaExtenso(p.mes_referencia) : '-'}
                       </td>
                       <td className="px-3 py-3 capitalize font-medium text-slate-600">
                         {p.forma_cobranca === 'holerite'
@@ -1039,12 +1034,7 @@ export default function PaymentsPage() {
                             </div>
                             {item.mesReferencia && (
                               <div className="text-[10px] text-slate-400 capitalize">
-                                Mês Ref:{' '}
-                                {new Date(item.mesReferencia).toLocaleDateString('pt-BR', {
-                                  month: 'short',
-                                  year: 'numeric',
-                                  timeZone: 'UTC',
-                                })}
+                                Mês Ref: {formatCompetenciaAbrev(item.mesReferencia)}
                               </div>
                             )}
                             {item.motivo && (
@@ -1238,11 +1228,7 @@ export default function PaymentsPage() {
                 <div>
                   <span className="text-slate-500 block">Mês Referência:</span>
                   <span className="font-semibold text-slate-800 capitalize">
-                    {new Date(selectedPaymentForDoc.mes_referencia).toLocaleDateString('pt-BR', {
-                      month: 'long',
-                      year: 'numeric',
-                      timeZone: 'UTC',
-                    })}
+                    {formatCompetenciaExtenso(selectedPaymentForDoc.mes_referencia)}
                   </span>
                 </div>
                 <div>

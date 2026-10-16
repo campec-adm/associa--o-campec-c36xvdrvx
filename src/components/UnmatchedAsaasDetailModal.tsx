@@ -41,6 +41,7 @@ import {
 import { useToast } from '@/hooks/use-toast'
 import { formatCpf } from '@/lib/cpf'
 import { Member, Payment, UnmatchedAsaasPayment } from '@/types/association'
+import { formatCompetenciaAbrev } from '@/lib/competencia'
 import { conciliarAsaasUnmatched, ignoreUnmatchedAsaasPayment } from '@/services/payments'
 import pb from '@/lib/pocketbase/client'
 
@@ -558,11 +559,7 @@ export function UnmatchedAsaasDetailModal({
                     </SelectItem>
                     {memberPayments.map((p) => {
                       const refStr = p.mes_referencia
-                        ? new Date(p.mes_referencia).toLocaleDateString('pt-BR', {
-                            month: 'short',
-                            year: 'numeric',
-                            timeZone: 'UTC',
-                          })
+                        ? formatCompetenciaAbrev(p.mes_referencia)
                         : 'Mês s/ ref'
                       return (
                         <SelectItem key={p.id} value={p.id}>
