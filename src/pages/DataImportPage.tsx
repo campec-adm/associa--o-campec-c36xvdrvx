@@ -64,15 +64,12 @@ import {
 export function DataImportPage() {
   const { toast } = useToast()
 
-  // Suporte a aba via query param: por padrão abre em 'payments_file' (Baixa de Mensalidades por Arquivo).
-  // Mantém ?aba=collections para quem quiser o importador antigo de bases e associados.
+  // Suporte a aba via query param: por padrão abre em 'collections' (Importação de Bases & Associados - Opção B).
+  // Suporta ?aba=baixa / ?aba=payments_file para abrir direto na Baixa de Mensalidades por Arquivo.
   const getInitialTab = (): 'collections' | 'payments_file' => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search)
       const aba = params.get('aba') || params.get('tab') || params.get('modo')
-      if (aba === 'collections' || aba === 'bases' || aba === 'associados' || aba === 'antigo') {
-        return 'collections'
-      }
       if (
         aba === 'baixa' ||
         aba === 'baixas' ||
@@ -81,12 +78,15 @@ export function DataImportPage() {
       ) {
         return 'payments_file'
       }
+      if (aba === 'collections' || aba === 'bases' || aba === 'associados' || aba === 'antigo') {
+        return 'collections'
+      }
     }
-    // Rota sem parâmetro: padrão é Baixa de Mensalidades por Arquivo
-    return 'payments_file'
+    // Rota sem parâmetro: padrão é Importação de Bases & Associados
+    return 'collections'
   }
 
-  // Modo da tela: 'payments_file' (Baixa de Mensalidades por Arquivo - padrão) ou 'collections' (Importação de Bases & Associados)
+  // Modo da tela: 'collections' (Importação de Bases & Associados - padrão) ou 'payments_file' (Baixa de Mensalidades por Arquivo - secundária)
   const [activeTabMode, setActiveTabMode] = useState<'collections' | 'payments_file'>(getInitialTab)
 
   // 1. Estado da Coleção Selecionada
@@ -159,14 +159,14 @@ export function DataImportPage() {
   }, [selectedColId])
 
   // Sincroniza query param com a aba selecionada:
-  // Como 'payments_file' é o padrão, a URL sem parâmetro (?aba) exibe Baixa de Mensalidades.
-  // Ao alternar para o importador antigo de coleções, define ?aba=collections para manter o estado persistido.
+  // Como 'collections' é o padrão, a URL sem parâmetro (?aba) exibe Importação de Bases & Associados.
+  // Ao alternar para a Baixa de Mensalidades, define ?aba=baixa para manter o estado persistido e linkável.
   const handleTabChange = (mode: 'collections' | 'payments_file') => {
     setActiveTabMode(mode)
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href)
-      if (mode === 'collections') {
-        url.searchParams.set('aba', 'collections')
+      if (mode === 'payments_file') {
+        url.searchParams.set('aba', 'baixa')
       } else {
         url.searchParams.delete('aba')
         url.searchParams.delete('tab')
@@ -464,8 +464,24 @@ export function DataImportPage() {
         </div>
       </div>
 
-      {/* Seletor de Modo Principal: Baixa de Mensalidades em primeiro lugar (padrão) */}
+      {/* Seletor de Modo Principal: Importação de Bases em primeiro lugar (padrão - Opção B) */}
       <div className="flex border-b border-slate-200 gap-2">
+        <button
+          type="button"
+          onClick={() => handleTabChange('collections')}
+          className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b-2 transition-all cursor-pointer ${
+            activeTabMode === 'collections'
+              ? 'border-[#0F3A4D] text-[#0F3A4D] bg-[#0F3A4D]/5 rounded-t-lg'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Users className="h-4 w-4 text-[#0F3A4D]" />
+          <span>Importação de Bases & Associados</span>
+          <Badge className="bg-[#0F3A4D]/10 text-[#0F3A4D] text-[10px] font-bold border-[#0F3A4D]/20">
+            Padrão
+          </Badge>
+        </button>
+
         <button
           type="button"
           onClick={() => handleTabChange('payments_file')}
@@ -477,33 +493,17 @@ export function DataImportPage() {
         >
           <Receipt className="h-4 w-4 text-teal-600" />
           <span>Baixa de Mensalidades por Arquivo</span>
-          <Badge className="bg-teal-100 text-teal-800 text-[10px] font-bold border-teal-200">
-            Padrão
-          </Badge>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => handleTabChange('collections')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b-2 transition-all cursor-pointer ${
-            activeTabMode === 'collections'
-              ? 'border-[#0F3A4D] text-[#0F3A4D]'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <Users className="h-4 w-4" />
-          <span>Importação de Bases & Associados</span>
-          <span className="text-[11px] text-slate-400 font-normal">(Secundária)</span>
+          <span className="text-[11px] text-slate-400 font-normal">(Secundária • /?aba=baixa)</span>
         </button>
       </div>
 
       {/* ========================================================= */}
-      {/* MODO NOVO: BAIXA DE MENSALIDADES POR ARQUIVO              */}
+      {/* MODO SECUNDÁRIO: BAIXA DE MENSALIDADES POR ARQUIVO        */}
       {/* ========================================================= */}
       {activeTabMode === 'payments_file' && <PaymentFileImportSection />}
 
       {/* ========================================================= */}
-      {/* MODO TRADICIONAL: IMPORTAÇÃO DE COLEÇÕES / BASES          */}
+      {/* MODO PADRÃO: IMPORTAÇÃO DE COLEÇÕES / BASES               */}
       {/* ========================================================= */}
       {activeTabMode === 'collections' && (
         <div className="space-y-6">
