@@ -9,6 +9,8 @@ import {
   RefreshCw,
   Clock,
   DollarSign,
+  Sparkles,
+  Check,
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -20,7 +22,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { useNotifications } from '@/hooks/use-notifications'
-import { PendingItem } from '@/services/notifications'
+import { PendingItem, markSystemNotificationAsRead } from '@/services/notifications'
 import { cn } from '@/lib/utils'
 
 interface NotificationBellProps {
@@ -39,7 +41,7 @@ export function NotificationBell({
 
   // O sino é ativo para os perfis autorizados (admin, diretoria/analista, atendente)
   const isAuthorized = ['admin', 'analista', 'atendente'].includes(userRole)
-  const { total, adhesions, benefits, payments, triagens, items, loading, refetch } =
+  const { total, adhesions, benefits, payments, triagens, systems, items, loading, refetch } =
     useNotifications({
       enabled: isAuthorized,
       userCpf,
@@ -54,9 +56,22 @@ export function NotificationBell({
   const hasNotifications = total > 0
   const displayBadge = total > 9 ? '9+' : total.toString()
 
-  const handleItemClick = (item: PendingItem) => {
+  const handleItemClick = async (item: PendingItem) => {
+    if (item.type === 'system') {
+      await markSystemNotificationAsRead(item.id)
+      refetch()
+    }
     setOpen(false)
     navigate(item.link)
+  }
+
+  const handleMarkAsReadOnly = async (e: React.MouseEvent, item: PendingItem) => {
+    e.stopPropagation()
+    e.preventDefault()
+    if (item.type === 'system') {
+      await markSystemNotificationAsRead(item.id)
+      refetch()
+    }
   }
 
   return (
@@ -84,7 +99,8 @@ export function NotificationBell({
             <span
               className={cn(
                 'absolute -top-0.5 -right-0.5 flex items-center justify-center rounded-full font-bold text-[10px] text-white shadow-sm ring-2 ring-white animate-in zoom-in-50 duration-200',
-                total > 9 ? 'h-4.5 px-1 min-w-4.5 bg-[#E07B39]' : 'h-4 w-4 bg-[#E07B39]',
+                systems > 0 ? 'bg-[#2E9E6B]' : 'bg-[#E07B39]',
+                total > 9 ? 'h-4.5 px-1 min-w-4.5' : 'h-4 w-4',
               )}
             >
               {displayBadge}
@@ -228,32 +244,37 @@ export function NotificationBell({
               const isPayment = item.type === 'payment'
               const isAdhesion = item.type === 'adhesion'
               const isTriagem = item.type === 'triagem'
+              const isSystem = item.type === 'system'
               const isTriagemReprovada = isTriagem && item.triagemStatus === 'reprovada'
-              const Icon = isPayment
-                ? DollarSign
-                : isAdhesion
-                  ? ClipboardCheck
+              const Icon = isSystem
+                ? Sparkles
+                : isPayment
+                  ? DollarSign
+                  : isAdhesion
+                    ? ClipboardCheck
+                    : isTriagem
+                      ? isTriagemReprovada
+                        ? Clock
+                        : CheckCircle2
+                      : Gift
+
+              const iconColor = isSystem
+                ? 'text-[#2E9E6B] bg-emerald-50 border-emerald-200'
+                : isPayment
+                  ? 'text-amber-700 bg-amber-50 border-amber-300'
                   : isTriagem
                     ? isTriagemReprovada
-                      ? Clock
-                      : CheckCircle2
-                    : Gift
-
-              const iconColor = isPayment
-                ? 'text-amber-700 bg-amber-50 border-amber-300'
-                : isTriagem
-                  ? isTriagemReprovada
-                    ? 'text-red-700 bg-red-50 border-red-300'
-                    : 'text-emerald-700 bg-emerald-50 border-emerald-300'
-                  : isAdhesion
-                    ? 'text-teal-600 bg-teal-50 border-teal-200'
-                    : 'text-purple-600 bg-purple-50 border-purple-200'
+                      ? 'text-red-700 bg-red-50 border-red-300'
+                      : 'text-emerald-700 bg-emerald-50 border-emerald-300'
+                    : isAdhesion
+                      ? 'text-teal-600 bg-teal-50 border-teal-200'
+                      : 'text-purple-600 bg-purple-50 border-purple-200'
 
               return (
                 <DropdownMenuItem
                   key={item.id}
                   onClick={() => handleItemClick(item)}
-                  className="flex items-start gap-3 p-2.5 rounded-lg cursor-pointer hover:bg-slate-50 focus:bg-slate-50 transition-colors"
+                  className="flex items-start gap-3 p-2.5 rounded-lg cursor-pointer hover:bg-slate-50 focus:bg-slate-50 transition-colors group"
                 >
                   <div
                     className={cn(
@@ -265,10 +286,21 @@ export function NotificationBell({
                   </div>
 
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 mb-0.5">
+                    <div className="flex items-center justify-between gap-1.5 mb-0.5">
                       <span className="text-xs font-semibold text-slate-800 line-clamp-1">
                         {item.title}
                       </span>
+                      {isSystem && (
+                        <button
+                          type="button"
+                          onClick={(e) => handleMarkAsReadOnly(e, item)}
+                          className="h-5 px-1.5 text-[10px] font-medium text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded flex items-center gap-0.5"
+                          title="Marcar como lida"
+                        >
+                          <Check className="h-3 w-3" />
+                          <span>Lida</span>
+                        </button>
+                      )}
                     </div>
 
                     <p className="text-[11px] text-slate-500 line-clamp-2">{item.description}</p>
@@ -281,7 +313,11 @@ export function NotificationBell({
                         </span>
                       )}
                       <span className="text-[10px] font-medium text-teal-700 hover:underline inline-flex items-center gap-0.5 ml-auto">
-                        {isPayment ? 'Ver na Tesouraria' : 'Ver detalhes'}{' '}
+                        {isSystem
+                          ? 'Ir para Mensalidades'
+                          : isPayment
+                            ? 'Ver na Tesouraria'
+                            : 'Ver detalhes'}{' '}
                         <ChevronRight className="h-2.5 w-2.5" />
                       </span>
                     </div>

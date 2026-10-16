@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-16T22:11:38.878Z",
+  "generatedAt": "2026-10-16T23:18:58.838Z",
   "collections": [
     {
       "name": "users",
@@ -639,6 +639,12 @@
         },
         {
           "name": "origem",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "operador",
           "type": "text",
           "required": false,
           "system": false
@@ -2507,6 +2513,86 @@
         "CREATE INDEX idx_benefit_pay_cpf ON benefit_payments (member_cpf)",
         "CREATE INDEX idx_benefit_pay_status ON benefit_payments (status)",
         "CREATE INDEX idx_benefit_pay_created ON benefit_payments (created)"
+      ]
+    },
+    {
+      "name": "system_notifications",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "tipo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "titulo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "mensagem",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "detalhe",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "link",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "lida",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "destinatario_perfil",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "dados_json",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_sysnotif_tipo ON system_notifications (tipo)",
+        "CREATE INDEX idx_sysnotif_created ON system_notifications (created)",
+        "CREATE INDEX idx_sysnotif_dest ON system_notifications (destinatario_perfil)"
       ]
     }
   ]

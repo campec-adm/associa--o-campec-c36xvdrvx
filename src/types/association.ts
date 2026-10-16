@@ -134,6 +134,7 @@ export interface Payment {
   forma_cobranca: PaymentMethod
   data_pagamento?: string
   observacao?: string
+  operador?: string
   asaas_payment_id?: string
   asaas_customer_id?: string
   stripe_session_id?: string

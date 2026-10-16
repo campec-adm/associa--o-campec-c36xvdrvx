@@ -2,7 +2,21 @@ import pb from '@/lib/pocketbase/client'
 import { AdhesionRequest, BenefitRequest, BenefitPayment } from '@/types/association'
 import { normalizeCpf } from '@/lib/cpf'
 
-export type PendingItemType = 'adhesion' | 'benefit' | 'payment' | 'triagem'
+export type PendingItemType = 'adhesion' | 'benefit' | 'payment' | 'triagem' | 'system'
+
+export interface SystemNotificationRecord {
+  id: string
+  tipo: string
+  titulo: string
+  mensagem: string
+  detalhe?: string
+  link?: string
+  lida?: boolean
+  destinatario_perfil?: string
+  dados_json?: Record<string, unknown> | string
+  created: string
+  updated: string
+}
 
 export interface PendingItem {
   id: string
@@ -14,7 +28,7 @@ export interface PendingItem {
   link: string
   badgeLabel: string
   badgeVariant?: 'default' | 'secondary' | 'outline' | 'destructive'
-  data?: AdhesionRequest | BenefitRequest | BenefitPayment
+  data?: AdhesionRequest | BenefitRequest | BenefitPayment | SystemNotificationRecord
   triagemStatus?: 'aprovada' | 'reprovada'
 }
 
@@ -24,6 +38,7 @@ export interface PendingCounts {
   benefits: number
   payments: number
   triagens: number
+  systems: number
   items: PendingItem[]
 }
 
@@ -270,10 +285,52 @@ export async function getPendingNotifications(options?: {
     }
   }
 
+  // 4. Buscar notificações de automações do sistema (system_notifications) para perfil admin
+  let systemsCount = 0
+  const canSeeSystemNotifs = userPerfil === 'admin'
+
+  if (canSeeSystemNotifs) {
+    try {
+      const sysRes = await pb
+        .collection('system_notifications')
+        .getList<SystemNotificationRecord>(1, 10, {
+          filter: 'lida = false || lida = null',
+          sort: '-created',
+        })
+      systemsCount = sysRes.totalItems
+
+      for (const sys of sysRes.items) {
+        const formattedDate = sys.created
+          ? new Date(sys.created).toLocaleDateString('pt-BR', {
+              day: '2-digit',
+              month: '2-digit',
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          : ''
+
+        items.push({
+          id: `sys_${sys.id}`,
+          type: 'system',
+          title: sys.titulo,
+          description: sys.mensagem,
+          detail: sys.detalhe ? `${sys.detalhe} • ${formattedDate}` : formattedDate,
+          date: sys.created,
+          link: sys.link || '/mensalidades',
+          badgeLabel: 'Automação',
+          badgeVariant: 'default',
+          data: sys,
+        })
+      }
+    } catch (err) {
+      console.error('Erro ao consultar system_notifications para o sino:', err)
+    }
+  }
+
   // Ordenar itens por data decrescente (mais recente primeiro)
   items.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
 
-  const total = adhesionsCount + benefitsCount + paymentsCount + triagensCount
+  const total = adhesionsCount + benefitsCount + paymentsCount + triagensCount + systemsCount
 
   return {
     total,
@@ -281,6 +338,21 @@ export async function getPendingNotifications(options?: {
     benefits: benefitsCount,
     payments: paymentsCount,
     triagens: triagensCount,
+    systems: systemsCount,
     items,
+  }
+}
+
+/**
+ * Marca uma notificação de automação do sistema como lida
+ */
+export async function markSystemNotificationAsRead(id: string): Promise<void> {
+  try {
+    const cleanId = id.replace(/^sys_/, '')
+    await pb.collection('system_notifications').update(cleanId, {
+      lida: true,
+    })
+  } catch (err) {
+    console.error('Erro ao marcar notificação como lida:', err)
   }
 }

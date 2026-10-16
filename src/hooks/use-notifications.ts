@@ -9,6 +9,7 @@ const INITIAL_COUNTS: PendingCounts = {
   benefits: 0,
   payments: 0,
   triagens: 0,
+  systems: 0,
   items: [],
 }
 
@@ -86,6 +87,7 @@ export function useNotifications({
     let unsubAdhesions: (() => void) | undefined
     let unsubBenefits: (() => void) | undefined
     let unsubPayments: (() => void) | undefined
+    let unsubSystems: (() => void) | undefined
 
     try {
       pb.collection('adhesion_requests')
@@ -114,6 +116,15 @@ export function useNotifications({
           unsubPayments = unsub
         })
         .catch(() => {})
+
+      pb.collection('system_notifications')
+        .subscribe('*', () => {
+          fetchCounts()
+        })
+        .then((unsub) => {
+          unsubSystems = unsub
+        })
+        .catch(() => {})
     } catch {
       /* intentionally ignored */
     }
@@ -122,6 +133,7 @@ export function useNotifications({
       if (unsubAdhesions) unsubAdhesions()
       if (unsubBenefits) unsubBenefits()
       if (unsubPayments) unsubPayments()
+      if (unsubSystems) unsubSystems()
     }
   }, [enabled, fetchCounts])
 

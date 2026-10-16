@@ -37,6 +37,7 @@ import {
 } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/hooks/use-toast'
+import { cn } from '@/lib/utils'
 import {
   getPayments,
   updatePayment,
@@ -323,9 +324,20 @@ export default function PaymentsPage() {
         </span>
       )
     }
+    const isAuto =
+      p.operador === 'sistema (automático)' ||
+      (p.observacao || '').toLowerCase().includes('automação mensal')
     return (
-      <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
-        Manual-Lote
+      <span
+        className={cn(
+          'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium border',
+          isAuto
+            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            : 'bg-slate-100 text-slate-600 border-slate-200',
+        )}
+        title={p.operador ? `Operador: ${p.operador} • ${p.observacao || ''}` : p.observacao || ''}
+      >
+        {isAuto ? 'Automático' : 'Manual-Lote'}
       </span>
     )
   }
@@ -1229,6 +1241,7 @@ export default function PaymentsPage() {
                     {new Date(selectedPaymentForDoc.mes_referencia).toLocaleDateString('pt-BR', {
                       month: 'long',
                       year: 'numeric',
+                      timeZone: 'UTC',
                     })}
                   </span>
                 </div>
@@ -1241,8 +1254,19 @@ export default function PaymentsPage() {
                     ).toFixed(2)}
                   </span>
                 </div>
+                <div>
+                  <span className="text-slate-500 block">Operador / Emissor:</span>
+                  <span className="font-medium text-slate-700">
+                    {selectedPaymentForDoc.operador || 'Sistema'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Origem / Status:</span>
+                  <span className="font-medium text-slate-700 capitalize">
+                    {selectedPaymentForDoc.origem || 'Lote'} ({selectedPaymentForDoc.status})
+                  </span>
+                </div>
               </div>
-
               {/* Informações específicas conforme tipo */}
               {docType === 'holerite' && (
                 <div className="rounded border border-dashed border-teal-300 bg-teal-50/60 p-3 font-mono text-[11px] text-teal-950">
