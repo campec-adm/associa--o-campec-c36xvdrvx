@@ -64,8 +64,25 @@ import {
 export function DataImportPage() {
   const { toast } = useToast()
 
+  // Suporte a aba via query param (?aba=baixa ou ?aba=mensalidades ou ?tab=payments_file)
+  const getInitialTab = (): 'collections' | 'payments_file' => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search)
+      const aba = params.get('aba') || params.get('tab') || params.get('modo')
+      if (
+        aba === 'baixa' ||
+        aba === 'baixas' ||
+        aba === 'mensalidades' ||
+        aba === 'payments_file'
+      ) {
+        return 'payments_file'
+      }
+    }
+    return 'collections'
+  }
+
   // Modo da tela: 'collections' (Importação de Bases / Associados) ou 'payments_file' (Baixa de Mensalidades por Arquivo)
-  const [activeTabMode, setActiveTabMode] = useState<'collections' | 'payments_file'>('collections')
+  const [activeTabMode, setActiveTabMode] = useState<'collections' | 'payments_file'>(getInitialTab)
 
   // 1. Estado da Coleção Selecionada
   const [selectedColId, setSelectedColId] = useState<string>('members')
@@ -135,6 +152,22 @@ export function DataImportPage() {
   const activeCollection: ImportCollectionDefinition = useMemo(() => {
     return IMPORTABLE_COLLECTIONS.find((c) => c.id === selectedColId) || IMPORTABLE_COLLECTIONS[0]
   }, [selectedColId])
+
+  // Sincroniza query param com a aba selecionada
+  const handleTabChange = (mode: 'collections' | 'payments_file') => {
+    setActiveTabMode(mode)
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href)
+      if (mode === 'payments_file') {
+        url.searchParams.set('aba', 'baixa')
+      } else {
+        url.searchParams.delete('aba')
+        url.searchParams.delete('tab')
+        url.searchParams.delete('modo')
+      }
+      window.history.replaceState({}, '', url.toString())
+    }
+  }
 
   // Carrega contagens de registros das coleções
   const loadCounts = async () => {
@@ -428,7 +461,7 @@ export function DataImportPage() {
       <div className="flex border-b border-slate-200 gap-2">
         <button
           type="button"
-          onClick={() => setActiveTabMode('collections')}
+          onClick={() => handleTabChange('collections')}
           className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b-2 transition-all cursor-pointer ${
             activeTabMode === 'collections'
               ? 'border-[#0F3A4D] text-[#0F3A4D]'
@@ -441,17 +474,17 @@ export function DataImportPage() {
 
         <button
           type="button"
-          onClick={() => setActiveTabMode('payments_file')}
+          onClick={() => handleTabChange('payments_file')}
           className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b-2 transition-all cursor-pointer ${
             activeTabMode === 'payments_file'
-              ? 'border-teal-600 text-teal-800'
+              ? 'border-teal-600 text-teal-800 bg-teal-50/40 rounded-t-lg'
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
           <Receipt className="h-4 w-4 text-teal-600" />
           <span>Baixa de Mensalidades por Arquivo</span>
           <Badge className="bg-teal-100 text-teal-800 text-[10px] font-bold border-teal-200">
-            Novo
+            v0.0.129+
           </Badge>
         </button>
       </div>

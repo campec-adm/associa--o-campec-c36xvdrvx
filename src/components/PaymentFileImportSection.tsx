@@ -1081,8 +1081,8 @@ export function PaymentFileImportSection() {
                       <th className="py-2.5 px-3 text-center w-24">mesReferencia</th>
                       <th className="py-2.5 px-3 text-right w-24">valorMensal</th>
                       <th className="py-2.5 px-3 text-center w-28">datapagamento</th>
-                      <th className="py-2.5 px-3 text-left w-36">CODIGO (Origem)</th>
-                      <th className="py-2.5 px-3 text-left">Situação na Prévia</th>
+                      <th className="py-2.5 px-3 text-left w-32">CODIGO</th>
+                      <th className="py-2.5 px-3 text-left">Situação / Motivo da Exceção</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1098,9 +1098,6 @@ export function PaymentFileImportSection() {
                         </td>
                         <td className="py-2 px-3 text-center font-mono font-medium text-slate-700">
                           {c.mesReferencia.replace('-', '')}
-                          <span className="text-[10px] text-slate-400 block font-sans">
-                            ({c.mesReferencia})
-                          </span>
                         </td>
                         <td className="py-2 px-3 text-right font-mono font-bold text-teal-800">
                           R$ {c.valorPago.toFixed(2)}
@@ -1108,9 +1105,6 @@ export function PaymentFileImportSection() {
                         <td className="py-2 px-3 text-center font-mono text-slate-700">
                           {c.dataPagamentoCompact ||
                             c.dataPagamentoIso.slice(0, 10).replace(/-/g, '')}
-                          <span className="text-[10px] text-slate-400 block font-sans">
-                            {c.dataPagamentoIso.slice(0, 10)}
-                          </span>
                         </td>
                         <td className="py-2 px-3">
                           <Badge variant="outline" className="text-[10px] font-mono bg-slate-50">
@@ -1120,7 +1114,7 @@ export function PaymentFileImportSection() {
                         <td className="py-2 px-3">
                           <div className="flex items-center gap-1.5 text-teal-800 font-medium">
                             <CheckCircle2 className="h-3.5 w-3.5 text-teal-600 shrink-0" />
-                            <span>Baixa Direta (Status: pago)</span>
+                            <span>Baixa Direta Aplicável</span>
                             {c.temDiferencaTolerada && (
                               <Badge className="bg-teal-700 text-white text-[9px] px-1 py-0 ml-1">
                                 Juros R$ {Math.abs(c.diferenca).toFixed(2)}
@@ -1188,7 +1182,7 @@ export function PaymentFileImportSection() {
                             {isDivergenteComOpcao ? (
                               <div className="flex items-center gap-1.5 text-orange-900 font-semibold text-[11px]">
                                 <DollarSign className="h-3.5 w-3.5 text-orange-600 shrink-0" />
-                                <span>Será baixado como parcial/divergente (Status: pago)</span>
+                                <span>Será baixado como parcial/divergente</span>
                               </div>
                             ) : (
                               <div className="space-y-0.5">
@@ -1376,7 +1370,7 @@ export function PaymentFileImportSection() {
                             <th className="py-2.5 px-3 text-right w-24">valorMensal</th>
                             <th className="py-2.5 px-3 text-center w-24">datapagamento</th>
                             <th className="py-2.5 px-3 text-left w-32">CODIGO</th>
-                            <th className="py-2.5 px-3 text-left">Motivo da Exceção</th>
+                            <th className="py-2.5 px-3 text-left">Situação / Motivo da Exceção</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
