@@ -281,7 +281,8 @@ export function PaymentFileImportSection() {
         c.cpf.includes(q) ||
         c.nomeAssociado.toLowerCase().includes(q) ||
         c.mesReferencia.includes(q) ||
-        c.formaCobrancaLabel.toLowerCase().includes(q),
+        c.codigo.includes(q) ||
+        c.origemUnificada.toLowerCase().includes(q),
     )
   }, [previewResult, previewFilter, previewSearch])
 
@@ -490,10 +491,12 @@ export function PaymentFileImportSection() {
                   </label>
                 </div>
 
-                <div className="text-[11px] text-slate-400 flex items-center gap-3 pt-2">
-                  <span>✓ Detecção inteligente de colunas</span>
+                <div className="text-[11px] text-slate-400 flex flex-wrap items-center justify-center gap-3 pt-2">
+                  <span>✓ Status sempre fixado em "pago"</span>
                   <span>•</span>
-                  <span>✓ Prévia obrigatória sem gravação</span>
+                  <span>✓ Forma de Cobrança e Origem unificadas pelo CODIGO</span>
+                  <span>•</span>
+                  <span>✓ Prévia obrigatória sem gravação prévia</span>
                   <span>•</span>
                   <span>✓ Tolerância de juros de até R$ 5,00</span>
                 </div>
@@ -561,8 +564,8 @@ export function PaymentFileImportSection() {
                 Associação de Colunas do Arquivo
               </CardTitle>
               <CardDescription className="text-xs text-slate-500">
-                Verifique se as 5 colunas do arquivo foram identificadas corretamente antes de rodar
-                a prévia.
+                O arquivo é composto por exatamente 5 colunas oficiais (o status é sempre pago, sem
+                necessidade de mapeamento; Forma e Origem derivam do CODIGO).
               </CardDescription>
             </CardHeader>
 
@@ -706,14 +709,14 @@ export function PaymentFileImportSection() {
                   )}
                 </div>
 
-                {/* 5. Código da Forma de Cobrança */}
+                {/* 5. CODIGO (Origem / Forma unificadas) */}
                 <div
                   className={`p-3.5 rounded-lg border text-xs space-y-1.5 ${
                     codigoCol ? 'border-teal-300 bg-teal-50/30' : 'border-red-300 bg-red-50/30'
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-900">5. Código da Cobrança *</span>
+                    <span className="font-bold text-slate-900">5. CODIGO (Origem / Forma) *</span>
                     <Badge variant="outline" className="text-[10px] font-mono">
                       CODIGO
                     </Badge>
@@ -736,7 +739,7 @@ export function PaymentFileImportSection() {
                       <span className="font-mono font-medium text-slate-800">
                         {csvRows[0][codigoCol] || '(vazio)'}
                       </span>{' '}
-                      (02, 06, 11, 88, 99)
+                      (02=Sede, 06=Débito, 11=Func, 88=Holerite, 99=Boleto)
                     </div>
                   )}
                 </div>
@@ -1073,13 +1076,12 @@ export function PaymentFileImportSection() {
                 <table className="w-full text-xs border-collapse">
                   <thead className="bg-slate-50 sticky top-0 border-b border-slate-200 z-10 text-slate-600 font-semibold text-[11px]">
                     <tr>
-                      <th className="py-2.5 px-3 text-left w-16">Linha</th>
+                      <th className="py-2.5 px-3 text-left w-14">Linha</th>
                       <th className="py-2.5 px-3 text-left w-28">CPF</th>
-                      <th className="py-2.5 px-3 text-left">Associado / Identificação</th>
-                      <th className="py-2.5 px-3 text-center w-24">Competência</th>
-                      <th className="py-2.5 px-3 text-right w-24">Valor Pago</th>
-                      <th className="py-2.5 px-3 text-right w-24">Esperado</th>
-                      <th className="py-2.5 px-3 text-left w-24">Forma</th>
+                      <th className="py-2.5 px-3 text-center w-24">mesReferencia</th>
+                      <th className="py-2.5 px-3 text-right w-24">valorMensal</th>
+                      <th className="py-2.5 px-3 text-center w-28">datapagamento</th>
+                      <th className="py-2.5 px-3 text-left w-36">CODIGO (Origem)</th>
                       <th className="py-2.5 px-3 text-left">Situação na Prévia</th>
                     </tr>
                   </thead>
@@ -1089,29 +1091,36 @@ export function PaymentFileImportSection() {
                       <tr key={`cand_${c.lineIndex}`} className="hover:bg-teal-50/40">
                         <td className="py-2 px-3 font-mono text-slate-400">{c.lineIndex}</td>
                         <td className="py-2 px-3 font-mono font-medium text-slate-800">
-                          {formatCpf(c.cpf)}
+                          <div>{formatCpf(c.cpf)}</div>
+                          <div className="text-[10px] font-sans text-slate-500 truncate max-w-[180px]">
+                            {c.nomeAssociado}
+                          </div>
                         </td>
-                        <td className="py-2 px-3 font-medium text-slate-900 truncate max-w-xs">
-                          {c.nomeAssociado}
-                        </td>
-                        <td className="py-2 px-3 text-center font-mono text-slate-600">
-                          {c.mesReferencia}
+                        <td className="py-2 px-3 text-center font-mono font-medium text-slate-700">
+                          {c.mesReferencia.replace('-', '')}
+                          <span className="text-[10px] text-slate-400 block font-sans">
+                            ({c.mesReferencia})
+                          </span>
                         </td>
                         <td className="py-2 px-3 text-right font-mono font-bold text-teal-800">
                           R$ {c.valorPago.toFixed(2)}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono text-slate-500">
-                          R$ {c.valorEsperado.toFixed(2)}
+                        <td className="py-2 px-3 text-center font-mono text-slate-700">
+                          {c.dataPagamentoCompact ||
+                            c.dataPagamentoIso.slice(0, 10).replace(/-/g, '')}
+                          <span className="text-[10px] text-slate-400 block font-sans">
+                            {c.dataPagamentoIso.slice(0, 10)}
+                          </span>
                         </td>
                         <td className="py-2 px-3">
-                          <Badge variant="outline" className="text-[10px] bg-slate-50">
-                            {c.formaCobrancaLabel}
+                          <Badge variant="outline" className="text-[10px] font-mono bg-slate-50">
+                            {c.codigo} - {c.origemUnificada}
                           </Badge>
                         </td>
                         <td className="py-2 px-3">
                           <div className="flex items-center gap-1.5 text-teal-800 font-medium">
                             <CheckCircle2 className="h-3.5 w-3.5 text-teal-600 shrink-0" />
-                            <span>Baixa Direta</span>
+                            <span>Baixa Direta (Status: pago)</span>
                             {c.temDiferencaTolerada && (
                               <Badge className="bg-teal-700 text-white text-[9px] px-1 py-0 ml-1">
                                 Juros R$ {Math.abs(c.diferenca).toFixed(2)}
@@ -1129,6 +1138,13 @@ export function PaymentFileImportSection() {
                         acceptDivergentAsPartial &&
                         exc.paymentIdPendente
 
+                      const displayMes = exc.mesReferencia
+                        ? exc.mesReferencia.replace('-', '')
+                        : '-'
+                      const displayData = exc.dataPagamento
+                        ? exc.dataPagamento.replace(/-/g, '')
+                        : '-'
+
                       return (
                         <tr
                           key={`exc_${exc.lineIndex}`}
@@ -1142,34 +1158,37 @@ export function PaymentFileImportSection() {
                         >
                           <td className="py-2 px-3 font-mono text-slate-400">{exc.lineIndex}</td>
                           <td className="py-2 px-3 font-mono font-medium text-slate-800">
-                            {formatCpf(exc.cpf)}
-                          </td>
-                          <td className="py-2 px-3 font-medium text-slate-900 truncate max-w-xs">
-                            {exc.nomeAssociado || (
-                              <span className="text-slate-400 italic">Não localizado</span>
-                            )}
+                            <div>{formatCpf(exc.cpf)}</div>
+                            <div className="text-[10px] font-sans text-slate-500 truncate max-w-[180px]">
+                              {exc.nomeAssociado || (
+                                <span className="italic text-slate-400">Não localizado</span>
+                              )}
+                            </div>
                           </td>
                           <td className="py-2 px-3 text-center font-mono text-slate-600">
-                            {exc.mesReferencia}
+                            {displayMes}
                           </td>
                           <td className="py-2 px-3 text-right font-mono font-bold text-slate-800">
                             R$ {exc.valorPago.toFixed(2)}
+                            {exc.valorEsperado !== undefined && (
+                              <div className="text-[10px] text-slate-400 font-normal">
+                                Esp: R$ {exc.valorEsperado.toFixed(2)}
+                              </div>
+                            )}
                           </td>
-                          <td className="py-2 px-3 text-right font-mono text-slate-500">
-                            {exc.valorEsperado !== undefined
-                              ? `R$ ${exc.valorEsperado.toFixed(2)}`
-                              : '-'}
+                          <td className="py-2 px-3 text-center font-mono text-slate-600">
+                            {displayData}
                           </td>
                           <td className="py-2 px-3">
-                            <span className="text-slate-600 text-[11px]">
-                              {exc.formaCobranca || exc.codigo || '-'}
+                            <span className="text-slate-700 font-mono text-[11px]">
+                              {exc.codigo ? `${exc.codigo} - ${exc.origemLabel || ''}` : '-'}
                             </span>
                           </td>
                           <td className="py-2 px-3">
                             {isDivergenteComOpcao ? (
                               <div className="flex items-center gap-1.5 text-orange-900 font-semibold text-[11px]">
                                 <DollarSign className="h-3.5 w-3.5 text-orange-600 shrink-0" />
-                                <span>Será baixado como parcial/divergente</span>
+                                <span>Será baixado como parcial/divergente (Status: pago)</span>
                               </div>
                             ) : (
                               <div className="space-y-0.5">
@@ -1189,7 +1208,7 @@ export function PaymentFileImportSection() {
 
                     {filteredCandidates.length === 0 && filteredExceptions.length === 0 && (
                       <tr>
-                        <td colSpan={8} className="py-8 text-center text-slate-400">
+                        <td colSpan={7} className="py-8 text-center text-slate-400">
                           Nenhum registro encontrado para o filtro selecionado.
                         </td>
                       </tr>
@@ -1351,11 +1370,12 @@ export function PaymentFileImportSection() {
                       <table className="w-full text-xs">
                         <thead className="bg-slate-50 sticky top-0 text-slate-600 text-[11px] font-semibold border-b border-slate-200">
                           <tr>
-                            <th className="py-2.5 px-3 text-left w-16">Linha</th>
+                            <th className="py-2.5 px-3 text-left w-14">Linha</th>
                             <th className="py-2.5 px-3 text-left w-28">CPF</th>
-                            <th className="py-2.5 px-3 text-left">Associado</th>
-                            <th className="py-2.5 px-3 text-center w-24">Competência</th>
-                            <th className="py-2.5 px-3 text-right w-24">Valor Pago</th>
+                            <th className="py-2.5 px-3 text-center w-24">mesReferencia</th>
+                            <th className="py-2.5 px-3 text-right w-24">valorMensal</th>
+                            <th className="py-2.5 px-3 text-center w-24">datapagamento</th>
+                            <th className="py-2.5 px-3 text-left w-32">CODIGO</th>
                             <th className="py-2.5 px-3 text-left">Motivo da Exceção</th>
                           </tr>
                         </thead>
@@ -1366,18 +1386,24 @@ export function PaymentFileImportSection() {
                                 {exc.lineIndex}
                               </td>
                               <td className="py-2 px-3 font-mono font-medium text-slate-800">
-                                {formatCpf(exc.cpf)}
-                              </td>
-                              <td className="py-2 px-3 font-medium text-slate-900">
-                                {exc.nomeAssociado || (
-                                  <span className="text-slate-400 italic">Não localizado</span>
-                                )}
+                                <div>{formatCpf(exc.cpf)}</div>
+                                <div className="text-[10px] font-sans text-slate-500 truncate max-w-[180px]">
+                                  {exc.nomeAssociado || (
+                                    <span className="text-slate-400 italic">Não localizado</span>
+                                  )}
+                                </div>
                               </td>
                               <td className="py-2 px-3 text-center font-mono text-slate-600">
-                                {exc.mesReferencia}
+                                {exc.mesReferencia ? exc.mesReferencia.replace('-', '') : '-'}
                               </td>
                               <td className="py-2 px-3 text-right font-mono font-bold text-slate-800">
                                 R$ {exc.valorPago.toFixed(2)}
+                              </td>
+                              <td className="py-2 px-3 text-center font-mono text-slate-600">
+                                {exc.dataPagamento ? exc.dataPagamento.replace(/-/g, '') : '-'}
+                              </td>
+                              <td className="py-2 px-3 text-left font-mono text-[11px] text-slate-700">
+                                {exc.codigo ? `${exc.codigo} - ${exc.origemLabel || ''}` : '-'}
                               </td>
                               <td className="py-2 px-3">
                                 <div className="space-y-0.5">
@@ -1433,9 +1459,9 @@ export function PaymentFileImportSection() {
                 no banco de dados.
               </p>
               <p className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-700">
-                • Status das mensalidades: alterado para <strong>pago</strong>
-                <br />• Valor pago e data de pagamento gravados a partir do arquivo
-                <br />• Origem e observação registradas com nome do arquivo e seu usuário
+                • Status das mensalidades: fixado sempre como <strong>pago</strong> (status único)
+                <br />• Origem e Forma de Cobrança unificadas derivadas do <strong>CODIGO</strong>
+                <br />• Auditoria com identificador de operador, arquivo e código
                 <br />• Linhas de exceção não serão alteradas e permanecerão no relatório
               </p>
             </AlertDialogDescription>

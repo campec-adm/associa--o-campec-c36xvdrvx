@@ -17,6 +17,7 @@ export interface PaymentFileRow {
   codigoRaw: string
   formaCobranca: PaymentMethod
   formaCobrancaLabel: string
+  origemUnificada: string // Valor unificado derivado do CODIGO para origem/auditoria
   rawRow: Record<string, string>
 }
 
@@ -43,7 +44,7 @@ export interface PaymentExceptionDetail {
   toleranciaAplicavel?: boolean
   dataPagamento?: string
   codigo?: string
-  formaCobranca?: string
+  origemLabel?: string
   paymentIdPendente?: string
   rawRow: Record<string, string>
 }
@@ -60,9 +61,12 @@ export interface PaymentMatchCandidate {
   valorPago: number
   diferenca: number
   temDiferencaTolerada: boolean
+  codigo: string
   formaCobranca: PaymentMethod
   formaCobrancaLabel: string
+  origemUnificada: string
   dataPagamentoIso: string
+  dataPagamentoCompact: string
   observacaoGerada: string
   rawRow: Record<string, string>
 }
@@ -109,27 +113,29 @@ export interface PaymentBatchExecutionResult {
 /**
  * Mapeamento dos códigos oficiais enviados no arquivo
  * 02=Pago na Sede; 06=Débito; 11=Funcionário; 88=Holerite; 99=Boleto
+ * "Forma de Cobrança e Origem são o mesmo": ambos derivam do CODIGO do arquivo.
  */
 export function mapPaymentCodeToMethod(code: string | number): {
   method: PaymentMethod
   label: string
+  codeNorm: string
 } {
   const c = String(code || '')
     .trim()
     .padStart(2, '0')
   switch (c) {
     case '02':
-      return { method: 'debito', label: 'Pago na Sede' }
+      return { method: 'debito', label: 'Pago na Sede', codeNorm: '02' }
     case '06':
-      return { method: 'debito', label: 'Débito' }
+      return { method: 'debito', label: 'Débito', codeNorm: '06' }
     case '11':
-      return { method: 'holerite', label: 'Funcionário' }
+      return { method: 'holerite', label: 'Funcionário', codeNorm: '11' }
     case '88':
-      return { method: 'holerite', label: 'Holerite' }
+      return { method: 'holerite', label: 'Holerite', codeNorm: '88' }
     case '99':
-      return { method: 'boleto', label: 'Boleto' }
+      return { method: 'boleto', label: 'Boleto', codeNorm: '99' }
     default:
-      return { method: 'holerite', label: `Código ${code}` }
+      return { method: 'holerite', label: `Código ${code || c}`, codeNorm: c || '00' }
   }
 }
 
@@ -405,7 +411,7 @@ export async function previewPaymentFile(params: {
     }
 
     const valorPago = parsePaymentAmount(rawValor)
-    const { method, label: formaLabel } = mapPaymentCodeToMethod(rawCodigo)
+    const { method, label: formaLabel, codeNorm } = mapPaymentCodeToMethod(rawCodigo)
 
     // Detecção de duplicidade dentro do próprio arquivo (mesmo CPF + mesmo mesReferencia)
     const dupKey = `${cleanCpf}__${parsedRef.compact}`
@@ -427,9 +433,10 @@ export async function previewPaymentFile(params: {
       dataPagamentoRaw: rawDataPag,
       dataPagamentoIso: parsedDataPag.iso,
       dataPagamentoCompact: parsedDataPag.compact,
-      codigoRaw: rawCodigo,
+      codigoRaw: codeNorm,
       formaCobranca: method,
       formaCobrancaLabel: formaLabel,
+      origemUnificada: formaLabel,
       rawRow: r,
     })
   })
@@ -633,7 +640,7 @@ export async function previewPaymentFile(params: {
 
     if (isExact || isWithinTolerance) {
       // Baixa direta elegível
-      let obsTexto = `Baixa via arquivo (${row.formaCobrancaLabel}) - Arquivo: ${fileName}`
+      let obsTexto = `Baixa via arquivo [COD ${row.codigoRaw} - ${row.origemUnificada}] - Arquivo: ${fileName}`
       if (!isExact && isWithinTolerance) {
         const sinal = diferenca > 0 ? '+' : '-'
         obsTexto += ` - Diferença de juros/ajuste tolerada: ${sinal}R$ ${absDiferenca.toFixed(2)}`
@@ -652,9 +659,12 @@ export async function previewPaymentFile(params: {
         valorPago: row.valorPago,
         diferenca,
         temDiferencaTolerada: !isExact && isWithinTolerance,
+        codigo: row.codigoRaw,
         formaCobranca: row.formaCobranca,
         formaCobrancaLabel: row.formaCobrancaLabel,
+        origemUnificada: row.origemUnificada,
         dataPagamentoIso: row.dataPagamentoIso,
+        dataPagamentoCompact: row.dataPagamentoCompact,
         observacaoGerada: obsTexto,
         rawRow: row.rawRow,
       })
@@ -675,7 +685,7 @@ export async function previewPaymentFile(params: {
         toleranciaAplicavel: false,
         paymentIdPendente: pendingPayment.id,
         codigo: row.codigoRaw,
-        formaCobranca: row.formaCobrancaLabel,
+        origemLabel: row.origemUnificada,
         dataPagamento: row.dataPagamentoIso.slice(0, 10),
         rawRow: row.rawRow,
       })
@@ -728,6 +738,7 @@ export async function executePaymentFileBatch(
     valor: number
     dataPagamento: string
     formaCobranca: PaymentMethod
+    origem: string
     observacao: string
     lineIndex: number
     isDivergencia: boolean
@@ -743,6 +754,7 @@ export async function executePaymentFileBatch(
       valor: item.valorPago,
       dataPagamento: item.dataPagamentoIso,
       formaCobranca: item.formaCobranca,
+      origem: item.origemUnificada,
       observacao: obsComOperador,
       lineIndex: item.lineIndex,
       isDivergencia: false,
@@ -758,11 +770,13 @@ export async function executePaymentFileBatch(
       if (exc.tipo === 'valor_divergente' && exc.paymentIdPendente && exc.valorPago > 0) {
         const difStr =
           (exc.diferencaValor ?? 0) > 0 ? `+${exc.diferencaValor}` : `${exc.diferencaValor}`
-        const obs = `Baixa parcial/divergente via arquivo (${exc.formaCobranca || 'Folha'}) - Arquivo: ${fileName} - Valor original R$ ${exc.valorEsperado?.toFixed(2)}, pago R$ ${exc.valorPago.toFixed(2)} (dif: R$ ${difStr}) - Aceito pelo operador: ${operadorNome}`
+        const {
+          method: forma,
+          label: origemLabel,
+          codeNorm,
+        } = mapPaymentCodeToMethod(exc.codigo || '')
+        const obs = `Baixa parcial/divergente via arquivo [COD ${codeNorm} - ${origemLabel}] - Arquivo: ${fileName} - Valor original R$ ${exc.valorEsperado?.toFixed(2)}, pago R$ ${exc.valorPago.toFixed(2)} (dif: R$ ${difStr}) - Aceito pelo operador: ${operadorNome}`
 
-        const forma = (
-          exc.codigo ? mapPaymentCodeToMethod(exc.codigo).method : 'holerite'
-        ) as PaymentMethod
         itemsToProcess.push({
           paymentId: exc.paymentIdPendente,
           valor: exc.valorPago,
@@ -770,6 +784,7 @@ export async function executePaymentFileBatch(
             ? `${exc.dataPagamento} 00:00:00.000Z`
             : new Date().toISOString(),
           formaCobranca: forma,
+          origem: origemLabel,
           observacao: obs,
           lineIndex: exc.lineIndex,
           isDivergencia: true,
@@ -801,10 +816,11 @@ export async function executePaymentFileBatch(
           await pb.collection('payments').update(
             item.paymentId,
             {
-              status: 'pago',
+              status: 'pago', // Regra 1: Status na importação é SEMPRE "pago" (fixo)
               valor: item.valor,
               data_pagamento: item.dataPagamento,
               forma_cobranca: item.formaCobranca,
+              origem: item.origem, // Regra 2: Forma de Cobrança e Origem unificados do CODIGO
               observacao: item.observacao,
             },
             { requestKey: null },
@@ -914,12 +930,13 @@ export function downloadPaymentExceptionsCsv(
     'Linha',
     'CPF',
     'Nome_Associado',
-    'Mes_Referencia',
-    'Valor_Pago',
+    'mesReferencia',
+    'valorMensal',
     'Valor_Esperado',
     'Diferenca',
-    'Data_Pagamento',
-    'Codigo_Forma',
+    'datapagamento',
+    'CODIGO',
+    'Origem_Forma',
     'Tipo_Excecao',
     'Motivo_Detalhado',
   ]
@@ -933,6 +950,8 @@ export function downloadPaymentExceptionsCsv(
   const lines: string[] = ['\uFEFF' + headers.map(escapeCol).join(';')]
 
   exceptions.forEach((e) => {
+    const codeNorm = e.codigo ? mapPaymentCodeToMethod(e.codigo).codeNorm : ''
+    const origLabel = e.origemLabel || (e.codigo ? mapPaymentCodeToMethod(e.codigo).label : '')
     lines.push(
       [
         escapeCol(e.lineIndex),
@@ -943,7 +962,8 @@ export function downloadPaymentExceptionsCsv(
         escapeCol(e.valorEsperado !== undefined ? e.valorEsperado.toFixed(2) : ''),
         escapeCol(e.diferencaValor !== undefined ? e.diferencaValor.toFixed(2) : ''),
         escapeCol(e.dataPagamento || ''),
-        escapeCol(e.codigo || ''),
+        escapeCol(codeNorm),
+        escapeCol(origLabel),
         escapeCol(e.tipoLabel),
         escapeCol(e.motivo),
       ].join(';'),
