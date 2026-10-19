@@ -1,0 +1,678 @@
+import {
+  AdhesionRequest,
+  AdhesionDependentItem,
+  AssociationDocument,
+  Member,
+} from '@/types/association'
+import { formatCpf, normalizeCpf } from '@/lib/cpf'
+import { getCategoriaLabel } from '@/lib/constants/categories'
+import { getFormaDescontoLabel } from '@/lib/constants/paymentMethods'
+import { getGrauParentescoLabel, getSituacaoLabel } from '@/lib/constants/dependents'
+import { getAdhesionFileUrl } from '@/services/adhesions'
+import pb from '@/lib/pocketbase/client'
+
+/**
+ * Escapa strings para inserção segura em HTML
+ */
+function escapeHtml(s?: string | null): string {
+  if (!s) return '—'
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+/**
+ * Gera o HTML institucional da Ficha de Adesão ou Recadastramento para renderização em A4
+ */
+export function getAdhesionFormHtml(request: AdhesionRequest): string {
+  const isAdesao = request.modo === 'adesao'
+  const tipoTitulo = isAdesao ? 'FICHA DE ADESÃO' : 'FICHA DE ATUALIZAÇÃO CADASTRAL'
+  const modoBadge = isAdesao ? 'NOVA ADESÃO' : 'ATUALIZAÇÃO CADASTRAL'
+
+  const dataDecisaoStr = request.data_decisao
+    ? new Date(request.data_decisao).toLocaleDateString('pt-BR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : new Date().toLocaleDateString('pt-BR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+
+  const endereco = request.endereco
+    ? `${request.endereco}, ${request.numero || 'S/N'}${
+        request.compl ? ` - ${request.compl}` : ''
+      } - ${request.bairro || ''}, ${request.cidade || ''}/${request.estado || ''} - CEP: ${
+        request.cep || ''
+      }`
+    : 'Não informado'
+
+  const dependentes: AdhesionDependentItem[] = request.dependentes_json || []
+
+  const dependentesRows =
+    dependentes.length === 0
+      ? '<p style="font-size: 8pt; color: #64748b; font-style: italic; margin: 4px 0;">Nenhum dependente cadastrado.</p>'
+      : dependentes
+          .map(
+            (dep) => `
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 4px; margin-bottom: 4px; font-size: 7.8pt;">
+          <div>
+            <strong style="color: #0f172a;">${escapeHtml(dep.nome)}</strong>
+            ${dep.cpf_dep ? `<span style="color: #64748b; font-family: monospace; margin-left: 8px;">CPF: ${escapeHtml(formatCpf(dep.cpf_dep))}</span>` : ''}
+            ${
+              dep.dtanasc || dep.data_nascimento
+                ? `<span style="color: #64748b; margin-left: 8px;">Nasc: ${escapeHtml(
+                    new Date(dep.dtanasc || dep.data_nascimento || '').toLocaleDateString('pt-BR'),
+                  )}</span>`
+                : ''
+            }
+          </div>
+          <div style="display: flex; gap: 4px;">
+            <span style="font-size: 7pt; font-weight: 600; padding: 2px 6px; border-radius: 4px; background: #f1f5f9; border: 1px solid #cbd5e1; color: #0f172a;">Grau: ${escapeHtml(
+              getGrauParentescoLabel(dep.grau_parentesco),
+            )}</span>
+            <span style="font-size: 7pt; font-weight: 600; padding: 2px 6px; border-radius: 4px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46;">${escapeHtml(
+              getSituacaoLabel(dep.situacao),
+            )}</span>
+          </div>
+        </div>
+      `,
+          )
+          .join('')
+
+  const assinaturaUrl = getAdhesionFileUrl(request, request.assinatura_arquivo)
+
+  return `
+    <div style="width: 794px; min-height: 1120px; box-sizing: border-box; padding: 24px 28px; font-family: Arial, Helvetica, sans-serif; color: #0f172a; background-color: #ffffff; line-height: 1.35;">
+      <!-- Cabeçalho Institucional -->
+      <div style="border-bottom: 2px solid #0f3a4d; padding-bottom: 8px; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 16px;">
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <img src="/logo-campec.png" alt="Logo CAMPEC" style="height: 48px; width: auto; max-width: 110px; object-fit: contain;" />
+          <div>
+            <h1 style="margin: 0; font-size: 13pt; font-weight: 800; text-transform: uppercase; color: #0f3a4d; line-height: 1.2;">CAMPEC &bull; Associação dos Policiais Militares</h1>
+            <p style="margin: 2px 0 0 0; font-size: 7.5pt; color: #475569;">Sistema Integrado de Gestão &bull; Ficha Oficial de Cadastro</p>
+            <h2 style="margin: 3px 0 0 0; font-size: 9pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #065f46;">${tipoTitulo}</h2>
+          </div>
+        </div>
+
+        <div style="text-align: right; font-size: 8pt; color: #475569; line-height: 1.3;">
+          <div>Protocolo: <strong style="font-family: monospace; color: #0f172a;">${escapeHtml(request.id)}</strong></div>
+          <div>Modalidade: <strong style="color: #0f172a;">${modoBadge}</strong></div>
+          <div>Status: <strong style="color: #065f46;">APROVADA</strong></div>
+          <div>Aprovação: <strong style="color: #0f172a;">${escapeHtml(dataDecisaoStr)}</strong></div>
+        </div>
+      </div>
+
+      <!-- Bloco 1: Dados Pessoais do Titular -->
+      <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; background: #fafafa;">
+        <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; margin-bottom: 6px;">
+          <h3 style="font-size: 8pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #0f3a4d; margin: 0;">1. Dados Pessoais do Titular</h3>
+          <span style="font-size: 7.5pt; font-weight: 600; padding: 2px 6px; border-radius: 4px; border: 1px solid #a7f3d0; background: #ecfdf5; color: #065f46;">${escapeHtml(
+            getCategoriaLabel(request.categoria, true),
+          )}</span>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); row-gap: 6px; column-gap: 12px; font-size: 8pt;">
+          <div>
+            <span style="font-size: 7pt; text-transform: uppercase; color: #64748b; margin-bottom: 1px; display: block;">Nome Completo:</span>
+            <span style="font-size: 8.5pt; font-weight: 600; color: #0f172a;">${escapeHtml(request.nome)}</span>
+          </div>
+          <div>
+            <span style="font-size: 7pt; text-transform: uppercase; color: #64748b; margin-bottom: 1px; display: block;">CPF:</span>
+            <span style="font-size: 8.5pt; font-weight: 700; color: #0f172a; font-family: monospace;">${escapeHtml(formatCpf(request.cpf))}</span>
+          </div>
+          <div>
+            <span style="font-size: 7pt; text-transform: uppercase; color: #64748b; margin-bottom: 1px; display: block;">Data de Nascimento:</span>
+            <span style="font-size: 8.5pt; font-weight: 600; color: #0f172a;">${escapeHtml(
+              request.dtanasc ? new Date(request.dtanasc).toLocaleDateString('pt-BR') : '—',
+            )}</span>
+          </div>
+          <div>
+            <span style="font-size: 7pt; text-transform: uppercase; color: #64748b; margin-bottom: 1px; display: block;">Telefone / WhatsApp:</span>
+            <span style="font-size: 8.5pt; font-weight: 600; color: #0f172a;">${escapeHtml(request.telefone || '—')}</span>
+          </div>
+          <div>
+            <span style="font-size: 7pt; text-transform: uppercase; color: #64748b; margin-bottom: 1px; display: block;">E-mail:</span>
+            <span style="font-size: 8.5pt; font-weight: 600; color: #0f172a;">${escapeHtml(request.email || '—')}</span>
+          </div>
+          <div>
+            <span style="font-size: 7pt; text-transform: uppercase; color: #64748b; margin-bottom: 1px; display: block;">Direito ao Seguro:</span>
+            <span style="font-size: 8.5pt; font-weight: 600; color: ${
+              request.direito_seguro === 'N' ? '#be123c' : '#065f46'
+            };">${request.direito_seguro === 'N' ? 'Não (Sem direito)' : 'Sim (Habilitado)'}</span>
+          </div>
+          <div>
+            <span style="font-size: 7pt; text-transform: uppercase; color: #64748b; margin-bottom: 1px; display: block;">Forma de Pagamento:</span>
+            <span style="font-size: 8.5pt; font-weight: 600; color: #0f172a;">${escapeHtml(
+              getFormaDescontoLabel(request.formadesconto, true),
+            )}</span>
+          </div>
+          ${
+            request.formadesconto === 2
+              ? `
+          <div>
+            <span style="font-size: 7pt; text-transform: uppercase; color: #64748b; margin-bottom: 1px; display: block;">Banco / Agência:</span>
+            <span style="font-size: 8.5pt; font-weight: 600; color: #0f172a;">${escapeHtml(request.banco || '—')} / ${escapeHtml(request.agencia || '—')}${request.dgagen ? `-${escapeHtml(request.dgagen)}` : ''}</span>
+          </div>
+          <div>
+            <span style="font-size: 7pt; text-transform: uppercase; color: #64748b; margin-bottom: 1px; display: block;">Conta Corrente:</span>
+            <span style="font-size: 8.5pt; font-weight: 600; color: #0f172a;">${escapeHtml(request.conta || '—')}${request.dgconta ? `-${escapeHtml(request.dgconta)}` : ''}</span>
+          </div>
+          `
+              : ''
+          }
+          <div style="grid-column: span 3;">
+            <span style="font-size: 7pt; text-transform: uppercase; color: #64748b; margin-bottom: 1px; display: block;">Endereço Residencial:</span>
+            <span style="font-size: 8.5pt; font-weight: 600; color: #0f172a;">${escapeHtml(endereco)}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bloco 2: Dependentes e Beneficiários -->
+      <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; background: #fafafa;">
+        <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; margin-bottom: 6px;">
+          <h3 style="font-size: 8pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #0f3a4d; margin: 0;">2. Dependentes e Beneficiários (${dependentes.length})</h3>
+        </div>
+        ${dependentesRows}
+      </div>
+
+      <!-- Bloco 3: Declarações e Assinatura -->
+      <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; background: #fafafa;">
+        <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; margin-bottom: 6px;">
+          <h3 style="font-size: 8pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #0f3a4d; margin: 0;">3. Declarações e Assinatura Virtual</h3>
+        </div>
+        <div style="font-size: 7.5pt; color: #334155; margin-bottom: 8px;">
+          ${isAdesao ? '<div>✓ Ciente da regra de seguro para maiores de 70 anos.</div>' : ''}
+          <div>✓ Declara ter conhecimento do Estatuto Social e Regimento Interno, acatando todos os termos.</div>
+        </div>
+        ${
+          assinaturaUrl
+            ? `
+          <div style="text-align: center; margin-top: 6px;">
+            <img src="${assinaturaUrl}" alt="Assinatura" style="max-height: 48px; max-width: 180px; object-fit: contain;" />
+            <div style="border-top: 1px solid #64748b; width: 220px; margin: 2px auto 0; font-size: 7.5pt; font-weight: bold; color: #0f172a;">
+              ${escapeHtml(request.nome)}
+            </div>
+            <div style="font-size: 6.8pt; color: #64748b;">Assinatura Virtual Registrada no Formulário</div>
+          </div>
+        `
+            : ''
+        }
+      </div>
+
+      <!-- Bloco 4: Dados da Aprovação e Assinaturas -->
+      <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid #cbd5e1;">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 32px; text-align: center; margin-top: 14px;">
+          <div>
+            <div style="border-top: 1px solid #334155; padding-top: 4px; width: 85%; margin: 0 auto; font-size: 8.5pt; font-weight: 700; color: #0f172a;">
+              ${escapeHtml(request.nome)}
+            </div>
+            <div style="font-size: 7pt; color: #64748b; margin-top: 1px; text-transform: uppercase;">Assinatura do Associado</div>
+          </div>
+          <div>
+            <div style="border-top: 1px solid #334155; padding-top: 4px; width: 85%; margin: 0 auto; font-size: 8.5pt; font-weight: 700; color: #0f172a;">
+              ${escapeHtml(request.decidido_por || 'Diretoria / Secretaria')}
+            </div>
+            <div style="font-size: 7pt; color: #64748b; margin-top: 1px; text-transform: uppercase;">Aprovador Responsável (CAMPEC)</div>
+          </div>
+        </div>
+
+        <div style="text-align: center; font-size: 7pt; color: #94a3b8; margin-top: 14px;">
+          Documento oficial gerado e arquivado eletronicamente &bull; Protocolo: <strong>${escapeHtml(
+            request.id,
+          )}</strong> &bull; Data de Aprovação: <strong>${escapeHtml(dataDecisaoStr)}</strong>
+        </div>
+      </div>
+    </div>
+  `
+}
+
+/**
+ * Converte um DataURL (base64) ou Blob em File
+ */
+function dataUrlToFile(dataUrl: string, filename: string): File {
+  const arr = dataUrl.split(',')
+  const mime = arr[0].match(/:(.*?);/)?.[1] || 'image/png'
+  const bstr = atob(arr[1])
+  let n = bstr.length
+  const u8arr = new Uint8Array(n)
+  while (n--) {
+    u8arr[n] = bstr.charCodeAt(n)
+  }
+  return new File([u8arr], filename, { type: mime })
+}
+
+/**
+ * Gera um arquivo PDF da Ficha de Adesão ou Recadastramento.
+ * Pode ser executado no Browser via html2canvas + jsPDF ou de forma vetorial.
+ */
+export async function generateAdhesionFormPdfBlob(request: AdhesionRequest): Promise<Blob> {
+  const isAdesao = request.modo === 'adesao'
+  const tipoTitulo = isAdesao ? 'FICHA DE ADESÃO' : 'FICHA DE ATUALIZAÇÃO CADASTRAL'
+
+  // Verificar se estamos no browser com DOM disponível
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    try {
+      const html2canvas = (await import('html2canvas')).default
+      const { jsPDF } = await import('jspdf')
+
+      const html = getAdhesionFormHtml(request)
+      const container = document.createElement('div')
+      container.style.position = 'fixed'
+      container.style.left = '-9999px'
+      container.style.top = '0'
+      container.style.width = '794px'
+      container.style.backgroundColor = '#ffffff'
+      container.style.zIndex = '-9999'
+      container.style.opacity = '1'
+      container.innerHTML = html
+      document.body.appendChild(container)
+
+      try {
+        const images = Array.from(container.querySelectorAll('img'))
+        await Promise.all(
+          images.map((img) => {
+            if (img.complete) return Promise.resolve()
+            return new Promise<void>((resolve) => {
+              img.onload = () => resolve()
+              img.onerror = () => resolve()
+            })
+          }),
+        )
+
+        await new Promise((r) => setTimeout(r, 80))
+
+        const canvas = await html2canvas(container, {
+          scale: 2,
+          useCORS: true,
+          backgroundColor: '#ffffff',
+          logging: false,
+          windowWidth: 794,
+        })
+
+        const pdf = new jsPDF({
+          orientation: 'portrait',
+          unit: 'mm',
+          format: 'a4',
+          compress: true,
+        })
+
+        const pdfWidth = pdf.internal.pageSize.getWidth()
+        const pdfHeight = pdf.internal.pageSize.getHeight()
+        const imgData = canvas.toDataURL('image/jpeg', 0.95)
+        pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight, undefined, 'FAST')
+
+        return pdf.output('blob')
+      } finally {
+        if (document.body.contains(container)) {
+          document.body.removeChild(container)
+        }
+      }
+    } catch (browserCanvasErr) {
+      console.warn('Fallback para jsPDF puro devido a erro no html2canvas:', browserCanvasErr)
+    }
+  }
+
+  // Fallback vetorial direto com jsPDF (funciona em qualquer ambiente)
+  const { jsPDF } = await import('jspdf')
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+
+  doc.setFillColor(15, 58, 77)
+  doc.rect(0, 0, 210, 22, 'F')
+
+  doc.setFont('helvetica', 'bold')
+  doc.setTextColor(255, 255, 255)
+  doc.setFontSize(14)
+  doc.text('CAMPEC - ASSOCIAÇÃO DOS POLICIAIS MILITARES', 14, 11)
+  doc.setFontSize(9)
+  doc.setFont('helvetica', 'normal')
+  doc.text(`SISTEMA INTEGRADO DE GESTÃO • ${tipoTitulo.toUpperCase()}`, 14, 17)
+
+  doc.setTextColor(30, 41, 59)
+  let y = 32
+
+  doc.setFontSize(11)
+  doc.setFont('helvetica', 'bold')
+  doc.text('1. DADOS CADASTRAIS DO TITULAR', 14, y)
+  y += 6
+
+  doc.setFontSize(9)
+  doc.setFont('helvetica', 'normal')
+  doc.text(`Nome: ${request.nome}`, 14, y)
+  y += 5
+  doc.text(`CPF: ${formatCpf(request.cpf)}`, 14, y)
+  y += 5
+  doc.text(
+    `Nascimento: ${request.dtanasc ? new Date(request.dtanasc).toLocaleDateString('pt-BR') : '—'}`,
+    14,
+    y,
+  )
+  y += 5
+  doc.text(`Telefone: ${request.telefone || '—'}   |   E-mail: ${request.email || '—'}`, 14, y)
+  y += 5
+  doc.text(`Categoria: ${getCategoriaLabel(request.categoria, true)}`, 14, y)
+  y += 5
+  doc.text(
+    `Endereço: ${request.endereco || ''}, ${request.numero || 'S/N'} - ${request.bairro || ''}, ${request.cidade || ''}/${request.estado || ''} - CEP: ${request.cep || ''}`,
+    14,
+    y,
+  )
+  y += 10
+
+  doc.setFontSize(11)
+  doc.setFont('helvetica', 'bold')
+  const dependentes: AdhesionDependentItem[] = request.dependentes_json || []
+  doc.text(`2. DEPENDENTES E BENEFICIÁRIOS (${dependentes.length})`, 14, y)
+  y += 6
+
+  doc.setFontSize(8.5)
+  doc.setFont('helvetica', 'normal')
+  if (dependentes.length === 0) {
+    doc.text('Nenhum dependente cadastrado.', 14, y)
+    y += 6
+  } else {
+    for (const dep of dependentes) {
+      doc.text(
+        `• ${dep.nome} - Grau: ${getGrauParentescoLabel(dep.grau_parentesco)} - Situação: ${getSituacaoLabel(dep.situacao)} ${dep.cpf_dep ? `(CPF: ${formatCpf(dep.cpf_dep)})` : ''}`,
+        14,
+        y,
+      )
+      y += 5
+    }
+  }
+
+  y += 8
+  doc.setFontSize(11)
+  doc.setFont('helvetica', 'bold')
+  doc.text('3. DADOS DE APROVAÇÃO', 14, y)
+  y += 6
+
+  doc.setFontSize(9)
+  doc.setFont('helvetica', 'normal')
+  doc.text(`Status: APROVADA`, 14, y)
+  y += 5
+  doc.text(`Aprovado por: ${request.decidido_por || 'Administrador do Sistema'}`, 14, y)
+  y += 5
+  doc.text(
+    `Data da Aprovação: ${request.data_decisao ? new Date(request.data_decisao).toLocaleDateString('pt-BR') : new Date().toLocaleDateString('pt-BR')}`,
+    14,
+    y,
+  )
+  y += 5
+  doc.text(`Protocolo do Pedido: ${request.id}`, 14, y)
+
+  return doc.output('blob')
+}
+
+export interface ArchiveAdhesionResult {
+  fichaDocId?: string
+  archivedCount: number
+  alreadyArchived: boolean
+  errors: string[]
+}
+
+/**
+ * Arquiva a ficha gerada em PDF e os anexos (documento, selfie, assinatura) na pasta 'documents' do associado.
+ * Idempotente: se já existir documento do tipo 'Ficha de Adesão' / 'Ficha de Recadastramento'
+ * contendo o ID do pedido na descrição para aquele CPF, não duplica.
+ */
+export async function archiveAdhesionDocuments(
+  request: AdhesionRequest,
+  memberId?: string,
+  approvedByName?: string,
+): Promise<ArchiveAdhesionResult> {
+  const cleanCpf = normalizeCpf(request.cpf)
+  const isAdesao = request.modo === 'adesao'
+  const tipoDoc: 'Ficha de Adesão' | 'Ficha de Recadastramento' = isAdesao
+    ? 'Ficha de Adesão'
+    : 'Ficha de Recadastramento'
+
+  const approver = approvedByName || request.decidido_por || 'Administrador do Sistema'
+  const decisaoData = request.data_decisao
+    ? request.data_decisao.split('T')[0]
+    : new Date().toISOString().split('T')[0]
+
+  const errors: string[] = []
+  let archivedCount = 0
+  let fichaDocId: string | undefined
+
+  // 1. Resolver associado vinculado se memberId não foi informado
+  let resolvedMemberId = memberId
+  if (!resolvedMemberId && cleanCpf) {
+    try {
+      const memberRec = await pb
+        .collection('members')
+        .getFirstListItem<Member>(`cpf = '${cleanCpf}' || cpf ~ '${cleanCpf}'`)
+      resolvedMemberId = memberRec.id
+    } catch (_) {
+      // Pode não existir ainda
+    }
+  }
+
+  // 2. Checar se já existe a Ficha para este pedido
+  let fichaAlreadyExists = false
+  try {
+    const existingFicha = await pb.collection('documents').getList<AssociationDocument>(1, 1, {
+      filter: `cpf_titular = '${cleanCpf}' && tipo = '${tipoDoc}' && descricao ~ '${request.id}'`,
+    })
+    if (existingFicha.totalItems > 0) {
+      fichaAlreadyExists = true
+      fichaDocId = existingFicha.items[0].id
+    }
+  } catch (errCheck) {
+    console.warn('Erro ao verificar ficha existente:', errCheck)
+  }
+
+  // 3. Gerar PDF da Ficha e arquivar se ainda não existir
+  if (!fichaAlreadyExists) {
+    try {
+      const pdfBlob = await generateAdhesionFormPdfBlob(request)
+      const pdfFileName = `${tipoDoc === 'Ficha de Adesão' ? 'ficha_adesao' : 'ficha_recadastramento'}_${cleanCpf}_${request.id}.pdf`
+      const pdfFile = new File([pdfBlob], pdfFileName, { type: 'application/pdf' })
+
+      const fichaFormData = new FormData()
+      if (resolvedMemberId) fichaFormData.append('member', resolvedMemberId)
+      fichaFormData.append('cpf_titular', cleanCpf)
+      fichaFormData.append('tipo', tipoDoc)
+      fichaFormData.append('arquivo', pdfFile)
+      fichaFormData.append(
+        'descricao',
+        `${tipoDoc} aprovada em ${new Date(decisaoData + 'T00:00:00').toLocaleDateString('pt-BR')} por ${approver} (Pedido: ${request.id})`,
+      )
+      fichaFormData.append('data_documento', decisaoData)
+      fichaFormData.append('registrado_por', approver)
+
+      const createdFicha = await pb
+        .collection('documents')
+        .create<AssociationDocument>(fichaFormData)
+      fichaDocId = createdFicha.id
+      archivedCount++
+    } catch (pdfErr: any) {
+      console.error('Falha ao gerar e arquivar PDF da ficha:', pdfErr)
+      errors.push(`Ficha PDF: ${pdfErr?.message || 'Erro ao gerar PDF'}`)
+    }
+  }
+
+  // 4. Arquivar anexos originais do pedido (documento_foto, selfie_documento, assinatura_arquivo)
+  const attachmentsToArchive: Array<{
+    field: string
+    filename: string
+    descricao: string
+    tipo: 'Outro'
+  }> = []
+
+  if (request.documento_foto) {
+    attachmentsToArchive.push({
+      field: 'documento_foto',
+      filename: request.documento_foto,
+      descricao: `Documento de Identificação (RG/CNH) — Enviado na ${tipoDoc} (Pedido: ${request.id})`,
+      tipo: 'Outro',
+    })
+  }
+
+  if (request.selfie_documento) {
+    attachmentsToArchive.push({
+      field: 'selfie_documento',
+      filename: request.selfie_documento,
+      descricao: `Selfie com Documento — Enviado na ${tipoDoc} (Pedido: ${request.id})`,
+      tipo: 'Outro',
+    })
+  }
+
+  if (request.assinatura_arquivo) {
+    attachmentsToArchive.push({
+      field: 'assinatura_arquivo',
+      filename: request.assinatura_arquivo,
+      descricao: `Assinatura Eletrônica Registrada — Enviada na ${tipoDoc} (Pedido: ${request.id})`,
+      tipo: 'Outro',
+    })
+  }
+
+  for (const item of attachmentsToArchive) {
+    try {
+      // Checar se anexo já foi arquivado para este pedido
+      const existingAttachment = await pb
+        .collection('documents')
+        .getList<AssociationDocument>(1, 1, {
+          filter: `cpf_titular = '${cleanCpf}' && descricao ~ '${request.id}' && descricao ~ '${item.filename}'`,
+        })
+      if (existingAttachment.totalItems > 0) {
+        continue
+      }
+
+      const fileUrl = getAdhesionFileUrl(request, item.filename)
+      if (!fileUrl) continue
+
+      const res = await fetch(fileUrl)
+      if (!res.ok) {
+        throw new Error(`Falha HTTP ${res.status} ao baixar anexo`)
+      }
+      const blob = await res.blob()
+
+      const fileObj = new File([blob], item.filename, {
+        type: blob.type || 'application/octet-stream',
+      })
+
+      const docFormData = new FormData()
+      if (resolvedMemberId) docFormData.append('member', resolvedMemberId)
+      docFormData.append('cpf_titular', cleanCpf)
+      docFormData.append('tipo', item.tipo)
+      docFormData.append('arquivo', fileObj)
+      docFormData.append('descricao', `${item.descricao} [${item.filename}]`)
+      docFormData.append('data_documento', decisaoData)
+      docFormData.append('registrado_por', approver)
+
+      await pb.collection('documents').create<AssociationDocument>(docFormData)
+      archivedCount++
+    } catch (attachErr: any) {
+      console.warn(`Erro ao arquivar anexo ${item.filename}:`, attachErr)
+      errors.push(`${item.filename}: ${attachErr?.message || 'Falha ao baixar/gravar anexo'}`)
+    }
+  }
+
+  return {
+    fichaDocId,
+    archivedCount,
+    alreadyArchived: fichaAlreadyExists && archivedCount === 0,
+    errors,
+  }
+}
+
+export interface RetroactiveBatchItemResult {
+  requestId: string
+  cpf: string
+  nome: string
+  status: 'arquivado' | 'ja_arquivado' | 'falha'
+  archivedCount: number
+  detalhe?: string
+}
+
+export interface RetroactiveBatchResult {
+  totalProcessed: number
+  archivedRequests: number
+  alreadyArchivedRequests: number
+  failedRequests: number
+  details: RetroactiveBatchItemResult[]
+}
+
+/**
+ * Rotina retroativa idempotente para arquivar pedidos já aprovados que ficaram sem documentos.
+ * Pode ser executada para todos os aprovados ou filtrada por CPF.
+ */
+export async function runRetroactiveArchival(targetCpf?: string): Promise<RetroactiveBatchResult> {
+  const filter = targetCpf
+    ? `status = 'aprovada' && cpf = '${normalizeCpf(targetCpf)}'`
+    : `status = 'aprovada'`
+
+  const requests = await pb.collection('adhesion_requests').getFullList<AdhesionRequest>({
+    filter,
+    sort: '-created',
+  })
+
+  const results: RetroactiveBatchItemResult[] = []
+  let archivedRequests = 0
+  let alreadyArchivedRequests = 0
+  let failedRequests = 0
+
+  for (const req of requests) {
+    try {
+      const res = await archiveAdhesionDocuments(req)
+      if (res.alreadyArchived) {
+        alreadyArchivedRequests++
+        results.push({
+          requestId: req.id,
+          cpf: req.cpf,
+          nome: req.nome,
+          status: 'ja_arquivado',
+          archivedCount: 0,
+          detalhe: 'Documentos deste pedido já estavam arquivados na pasta do associado.',
+        })
+      } else if (res.errors.length > 0 && res.archivedCount === 0) {
+        failedRequests++
+        results.push({
+          requestId: req.id,
+          cpf: req.cpf,
+          nome: req.nome,
+          status: 'falha',
+          archivedCount: 0,
+          detalhe: res.errors.join('; '),
+        })
+      } else {
+        archivedRequests++
+        results.push({
+          requestId: req.id,
+          cpf: req.cpf,
+          nome: req.nome,
+          status: 'arquivado',
+          archivedCount: res.archivedCount,
+          detalhe: `${res.archivedCount} documento(s) arquivado(s) com sucesso.`,
+        })
+      }
+    } catch (err: any) {
+      failedRequests++
+      results.push({
+        requestId: req.id,
+        cpf: req.cpf,
+        nome: req.nome,
+        status: 'falha',
+        archivedCount: 0,
+        detalhe: err?.message || 'Erro inesperado',
+      })
+    }
+  }
+
+  return {
+    totalProcessed: requests.length,
+    archivedRequests,
+    alreadyArchivedRequests,
+    failedRequests,
+    details: results,
+  }
+}

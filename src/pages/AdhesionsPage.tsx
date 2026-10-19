@@ -39,6 +39,20 @@ import { getCategoriaLabel } from '@/lib/constants/categories'
 import { getFormaDescontoLabel } from '@/lib/constants/paymentMethods'
 import { getAdhesionRequests } from '@/services/adhesions'
 import { AdhesionDetailModal } from '@/components/AdhesionDetailModal'
+import {
+  archiveAdhesionDocuments,
+  runRetroactiveArchival,
+  RetroactiveBatchResult,
+} from '@/services/adhesionPdfService'
+import { useToast } from '@/hooks/use-toast'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog'
 
 export default function AdhesionsPage() {
   const [requests, setRequests] = useState<AdhesionRequest[]>([])
@@ -52,9 +66,75 @@ export default function AdhesionsPage() {
   const [statusFilter, setStatusFilter] = useState('pendente') // Começa exibindo as pendentes por conveniência
   const [modoFilter, setModoFilter] = useState('todos')
 
+  const { toast } = useToast()
+
   // Modal de Detalhe / Decisão
   const [selectedRequest, setSelectedRequest] = useState<AdhesionRequest | null>(null)
   const [isDetailOpen, setIsDetailOpen] = useState(false)
+
+  // Estado para Arquivamento Retroativo
+  const [isSyncingRetroactive, setIsSyncingRetroactive] = useState(false)
+  const [retroactiveResult, setRetroactiveResult] = useState<RetroactiveBatchResult | null>(null)
+  const [isRetroactiveModalOpen, setIsRetroactiveModalOpen] = useState(false)
+
+  const handleRunRetroactive = async () => {
+    if (
+      !window.confirm(
+        'Deseja verificar e arquivar retroativamente as fichas e anexos de todos os pedidos já aprovados que ainda não possuem documentos na pasta do associado? Esta operação é segura e idempotente.',
+      )
+    ) {
+      return
+    }
+
+    setIsSyncingRetroactive(true)
+    try {
+      const res = await runRetroactiveArchival()
+      setRetroactiveResult(res)
+      setIsRetroactiveModalOpen(true)
+      toast({
+        title: 'Arquivamento Retroativo Concluído',
+        description: `${res.archivedRequests} pedido(s) arquivado(s), ${res.alreadyArchivedRequests} já estavam regulares.`,
+      })
+      fetchRequests()
+    } catch (err: any) {
+      toast({
+        title: 'Erro na rotina retroativa',
+        description: err?.message || 'Falha ao processar arquivamento retroativo.',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsSyncingRetroactive(false)
+    }
+  }
+
+  const handleArchiveSingleRequest = async (e: React.MouseEvent, req: AdhesionRequest) => {
+    e.stopPropagation()
+    try {
+      toast({
+        title: 'Arquivando documentos...',
+        description: `Gerando PDF da ficha e arquivando anexos de ${req.nome}.`,
+      })
+      const res = await archiveAdhesionDocuments(req)
+      if (res.alreadyArchived) {
+        toast({
+          title: 'Documentos já arquivados',
+          description: `Os documentos deste pedido já constam na pasta do associado.`,
+        })
+      } else {
+        toast({
+          title: 'Arquivado com Sucesso!',
+          description: `Ficha em PDF e anexos foram gravados na pasta de documentos (${res.archivedCount} itens).`,
+        })
+      }
+      fetchRequests()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao arquivar',
+        description: err?.message || 'Falha ao arquivar documentos do pedido.',
+        variant: 'destructive',
+      })
+    }
+  }
 
   const fetchRequests = async () => {
     setLoading(true)
@@ -115,6 +195,18 @@ export default function AdhesionsPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleRunRetroactive}
+            disabled={isSyncingRetroactive || loading}
+            title="Arquiva retroativamente na pasta do associado fichas e anexos de pedidos aprovados sem documentos"
+            className="text-xs gap-1.5 border-teal-300 text-teal-800 hover:bg-teal-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isSyncingRetroactive ? 'animate-spin' : ''}`} />
+            {isSyncingRetroactive ? 'Arquivando...' : 'Arquivar Aprovados Retroativos'}
+          </Button>
+
           <Button
             variant="outline"
             size="sm"
@@ -390,15 +482,29 @@ export default function AdhesionsPage() {
                         className="text-right whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleOpenDetail(req)}
-                          className="h-8 text-xs gap-1 font-semibold text-teal-800 hover:text-teal-900 hover:bg-teal-50 border-teal-200"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                          {req.status === 'pendente' ? 'Analisar' : 'Ver Ficha'}
-                        </Button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          {req.status === 'aprovada' && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={(e) => handleArchiveSingleRequest(e, req)}
+                              title="Arquivar ou sincronizar na pasta de documentos do associado"
+                              className="h-8 text-[11px] gap-1 text-slate-700 hover:bg-slate-100 border-slate-300"
+                            >
+                              <Paperclip className="h-3 w-3 text-teal-700" />
+                              Arquivar na Pasta
+                            </Button>
+                          )}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleOpenDetail(req)}
+                            className="h-8 text-xs gap-1 font-semibold text-teal-800 hover:text-teal-900 hover:bg-teal-50 border-teal-200"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            {req.status === 'pendente' ? 'Analisar' : 'Ver Ficha'}
+                          </Button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   )
@@ -437,6 +543,95 @@ export default function AdhesionsPage() {
           </div>
         )}
       </Card>
+
+      {/* Modal de Relatório do Arquivamento Retroativo */}
+      <Dialog
+        open={isRetroactiveModalOpen}
+        onOpenChange={(open) => !open && setIsRetroactiveModalOpen(false)}
+      >
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-800 flex items-center gap-2">
+              <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+              Resultado do Arquivamento Retroativo
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Verificação idempotente de pedidos aprovados na pasta de documentos dos associados.
+            </DialogDescription>
+          </DialogHeader>
+
+          {retroactiveResult && (
+            <div className="space-y-4 py-2 text-xs">
+              <div className="grid grid-cols-3 gap-3">
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-center">
+                  <span className="text-[11px] text-slate-500 block">Total Processado</span>
+                  <span className="text-lg font-bold text-slate-800">
+                    {retroactiveResult.totalProcessed}
+                  </span>
+                </div>
+                <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-center">
+                  <span className="text-[11px] text-emerald-700 block">Arquivados Agora</span>
+                  <span className="text-lg font-bold text-emerald-800">
+                    {retroactiveResult.archivedRequests}
+                  </span>
+                </div>
+                <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-center">
+                  <span className="text-[11px] text-blue-700 block">Já Arquivados</span>
+                  <span className="text-lg font-bold text-blue-800">
+                    {retroactiveResult.alreadyArchivedRequests}
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <span className="font-semibold text-slate-700 block">Detalhamento por Pedido:</span>
+                <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                  {retroactiveResult.details.map((item) => (
+                    <div
+                      key={item.requestId}
+                      className="p-2 rounded border border-slate-200 bg-white flex items-center justify-between gap-2"
+                    >
+                      <div>
+                        <span className="font-bold text-slate-800">{item.nome}</span>
+                        <span className="text-slate-500 ml-2 font-mono">
+                          CPF: {formatCpf(item.cpf)}
+                        </span>
+                        <p className="text-[11px] text-slate-500 mt-0.5">{item.detalhe}</p>
+                      </div>
+                      <Badge
+                        className={`text-[10px] shrink-0 ${
+                          item.status === 'arquivado'
+                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                            : item.status === 'ja_arquivado'
+                              ? 'bg-blue-100 text-blue-800 border-blue-300'
+                              : 'bg-red-100 text-red-800 border-red-300'
+                        }`}
+                      >
+                        {item.status === 'arquivado'
+                          ? `Arquivado (+${item.archivedCount})`
+                          : item.status === 'ja_arquivado'
+                            ? 'Regular'
+                            : 'Falha'}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsRetroactiveModalOpen(false)}
+              className="text-xs"
+            >
+              Fechar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Modal de Detalhe e Aprovação / Rejeição */}
       <AdhesionDetailModal

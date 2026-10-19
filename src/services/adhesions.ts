@@ -4,6 +4,7 @@ import { normalizeCpf, normalizeControle } from '@/lib/cpf'
 import { createDependent } from '@/services/dependents'
 import { createMember, updateMember } from '@/services/members'
 import { toPublicBackendUrl } from '@/lib/publicUrls'
+import { archiveAdhesionDocuments, ArchiveAdhesionResult } from '@/services/adhesionPdfService'
 
 export interface CheckCpfResponse {
   status: 'new_applicant' | 'existing_member' | 'excluded_member' | 'pending_analysis'
@@ -196,7 +197,7 @@ export async function getAdhesionRequestById(id: string): Promise<AdhesionReques
 export async function approveAdhesionRequest(
   request: AdhesionRequest,
   userName: string,
-): Promise<{ memberId: string }> {
+): Promise<{ memberId: string; archiveResult?: ArchiveAdhesionResult }> {
   const cleanCpf = normalizeCpf(request.cpf)
 
   // 1. Definir regra do direito_seguro:
@@ -318,13 +319,34 @@ export async function approveAdhesionRequest(
   }
 
   // 4. Atualizar o registro da solicitação para aprovada
-  await pb.collection('adhesion_requests').update(request.id, {
-    status: 'aprovada',
-    decidido_por: userName,
-    data_decisao: new Date().toISOString(),
-  })
+  const decisionDateIso = new Date().toISOString()
+  const updatedRequest = await pb
+    .collection('adhesion_requests')
+    .update<AdhesionRequest>(request.id, {
+      status: 'aprovada',
+      decidido_por: userName,
+      data_decisao: decisionDateIso,
+    })
 
-  return { memberId: finalMemberId }
+  // 5. Gerar PDF da Ficha e arquivar na pasta 'documents' do associado junto com os anexos
+  let archiveResult: ArchiveAdhesionResult | undefined
+  try {
+    archiveResult = await archiveAdhesionDocuments(
+      {
+        ...request,
+        ...updatedRequest,
+        status: 'aprovada',
+        decidido_por: userName,
+        data_decisao: decisionDateIso,
+      },
+      finalMemberId,
+      userName,
+    )
+  } catch (archiveErr) {
+    console.error('Erro ao arquivar documentos da adesão aprovada:', archiveErr)
+  }
+
+  return { memberId: finalMemberId, archiveResult }
 }
 
 /**
