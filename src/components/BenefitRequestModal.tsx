@@ -1275,8 +1275,7 @@ export function BenefitRequestModal({
 
             <div className="bg-slate-50 p-4 rounded-lg border border-slate-200">
               <SignatureCanvas
-                value={assinaturaDataUrl}
-                onChange={setAssinaturaDataUrl}
+                onSaveSignature={(_blob, dataUrl) => setAssinaturaDataUrl(dataUrl || '')}
                 disabled={submitting}
               />
             </div>

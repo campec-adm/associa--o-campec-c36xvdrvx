@@ -99,10 +99,71 @@ export function getBenefitPaymentFileUrl(
 /**
  * Verifica se um usuário (ou seu CPF vinculado) é tesoureiro ou membro da diretoria
  */
+export interface ActiveDiretorInfo {
+  id: string
+  cpf: string
+  nome: string
+  cargo: string
+  data_inicio?: string
+}
+
+/**
+ * Obtém todos os membros ativos da diretoria (sem data_fim),
+ * enriquecendo com o nome correspondente em members.
+ */
+export async function getActiveDiretoriaList(): Promise<ActiveDiretorInfo[]> {
+  try {
+    const records = await pb.collection('diretoria').getFullList({
+      filter: `data_fim = '' || data_fim = null`,
+      sort: 'cargo',
+    })
+
+    const cpfs = Array.from(new Set(records.map((r) => normalizeCpf(r.cpf)).filter(Boolean)))
+    let membersMap: Record<string, string> = {}
+    if (cpfs.length > 0) {
+      try {
+        const orFilter = cpfs.map((c) => `cpf ~ '${c}' || cpf = '${c}'`).join(' || ')
+        const members = await pb.collection('members').getFullList({
+          filter: orFilter,
+          fields: 'cpf,nome',
+        })
+        membersMap = members.reduce(
+          (acc, m) => {
+            const norm = normalizeCpf(m.cpf)
+            if (norm) acc[norm] = m.nome
+            return acc
+          },
+          {} as Record<string, string>,
+        )
+      } catch (memErr) {
+        console.warn('Erro ao buscar nomes dos diretores:', memErr)
+      }
+    }
+
+    return records.map((r) => {
+      const norm = normalizeCpf(r.cpf)
+      return {
+        id: r.id,
+        cpf: norm,
+        nome: membersMap[norm] || `Diretor (${norm})`,
+        cargo: String(r.cargo || 'Diretor'),
+        data_inicio: r.data_inicio,
+      }
+    })
+  } catch (err) {
+    console.error('Erro ao listar membros ativos da diretoria:', err)
+    return []
+  }
+}
+
+/**
+ * Verifica se um usuário (ou seu CPF vinculado) é tesoureiro ou membro da diretoria
+ */
 export async function checkUserDiretoriaRole(userCpf?: string): Promise<{
   isDiretoria: boolean
   isTesoureiro: boolean
   cargo?: string
+  diretor?: ActiveDiretorInfo
 }> {
   const normCpf = userCpf ? normalizeCpf(userCpf) : ''
   if (!normCpf) {
@@ -121,6 +182,13 @@ export async function checkUserDiretoriaRole(userCpf?: string): Promise<{
         isDiretoria: true,
         isTesoureiro: cargo === 'tesoureiro',
         cargo,
+        diretor: {
+          id: active.id,
+          cpf: normCpf,
+          nome: '',
+          cargo,
+          data_inicio: active.data_inicio,
+        },
       }
     }
   } catch (err) {

@@ -71,6 +71,8 @@ import {
   BenefitPaymentStatus,
 } from '@/types/association'
 import { BenefitTriagemModal } from '@/components/BenefitTriagemModal'
+import { BenefitApprovalModal } from '@/components/BenefitApprovalModal'
+import { UserCheck } from 'lucide-react'
 
 export default function BenefitsPage() {
   const { toast } = useToast()
@@ -129,12 +131,25 @@ export default function BenefitsPage() {
 
   // Permissão de Atendente para triagem
   const isAtendente = perfil === 'atendente' || perfil === 'admin'
+  // Permissão da Diretoria para 1ª e 2ª Aprovações
+  const isDiretorOrAdmin = perfil === 'admin' || diretoriaInfo.isDiretoria
+
+  // Sub-filtro / Fila da tela de requerimentos: 'todos' | 'triagem' | 'aprovacao1' | 'aprovacao2' | 'concluidos'
+  const [filaRequerimento, setFilaRequerimento] = useState<
+    'todos' | 'triagem' | 'aprovacao1' | 'aprovacao2' | 'concluidos'
+  >('todos')
 
   // Modal de Detalhe e Decisão do Requerimento
   const [selectedRequest, setSelectedRequest] = useState<BenefitRequest | null>(null)
   const [detailModalOpen, setDetailModalOpen] = useState(false)
   const [triagemModalOpen, setTriagemModalOpen] = useState(false)
   const [triagemTargetRequest, setTriagemTargetRequest] = useState<BenefitRequest | null>(null)
+
+  // Modais de 1ª e 2ª Aprovação da Diretoria
+  const [approvalModalOpen, setApprovalModalOpen] = useState(false)
+  const [approvalTargetRequest, setApprovalTargetRequest] = useState<BenefitRequest | null>(null)
+  const [approvalEtapa, setApprovalEtapa] = useState<'aprovacao1' | 'aprovacao2'>('aprovacao1')
+
   const [rejecting, setRejecting] = useState(false)
   const [motivoRejeicao, setMotivoRejeicao] = useState('')
   const [actionLoading, setActionLoading] = useState(false)
@@ -166,25 +181,72 @@ export default function BenefitsPage() {
     fetchRequestsList()
   }, [fetchRequestsList])
 
-  // Contadores de Requerimentos e Triagem
+  // Contadores de Requerimentos, Triagem e Aprovações da Diretoria
   const totalCount = requests.length
   const pendentesCount = requests.filter((r) => r.status === 'pendente').length
   const aprovadasCount = requests.filter((r) => r.status === 'aprovada').length
   const rejeitadasCount = requests.filter((r) => r.status === 'rejeitada').length
-  const triagemAprovadaCount = requests.filter((r) => r.triagem_status === 'aprovada').length
-  const triagemReprovadaCount = requests.filter((r) => r.triagem_status === 'reprovada').length
-  const triagemPendenteCount = requests.filter(
+
+  // Filas do fluxo:
+  // 1. Fila de Triagem: pendentes de análise e sem triagem concluída com sucesso
+  const filaTriagemCount = requests.filter(
     (r) => r.status === 'pendente' && (!r.triagem_status || r.triagem_status === 'pendente'),
   ).length
 
-  // Filtragem local adicional por status de triagem se selecionado
+  // 2. Fila de 1ª Aprovação: pendentes, com triagem aprovada (ou legados sem triagem expressa), mas sem 1ª aprovação concluída
+  const filaAprovacao1Count = requests.filter(
+    (r) =>
+      r.status === 'pendente' &&
+      r.triagem_status === 'aprovada' &&
+      (!r.aprovacao1_status || r.aprovacao1_status === 'pendente'),
+  ).length
+
+  // 3. Fila de 2ª Aprovação: pendentes, com 1ª aprovação já aprovada, aguardando 2ª aprovação
+  const filaAprovacao2Count = requests.filter(
+    (r) =>
+      r.status === 'pendente' &&
+      r.aprovacao1_status === 'aprovada' &&
+      (!r.aprovacao2_status || r.aprovacao2_status === 'pendente'),
+  ).length
+
+  // Filtragem local com base na fila selecionada e nos selects
   const displayedRequests = useMemo(() => {
-    if (requestFilterTriagem === 'todos') return requests
-    if (requestFilterTriagem === 'pendente') {
-      return requests.filter((r) => !r.triagem_status || r.triagem_status === 'pendente')
+    let result = requests
+
+    // Filtro por fila selecionada
+    if (filaRequerimento === 'triagem') {
+      result = result.filter(
+        (r) => r.status === 'pendente' && (!r.triagem_status || r.triagem_status === 'pendente'),
+      )
+    } else if (filaRequerimento === 'aprovacao1') {
+      result = result.filter(
+        (r) =>
+          r.status === 'pendente' &&
+          r.triagem_status === 'aprovada' &&
+          (!r.aprovacao1_status || r.aprovacao1_status === 'pendente'),
+      )
+    } else if (filaRequerimento === 'aprovacao2') {
+      result = result.filter(
+        (r) =>
+          r.status === 'pendente' &&
+          r.aprovacao1_status === 'aprovada' &&
+          (!r.aprovacao2_status || r.aprovacao2_status === 'pendente'),
+      )
+    } else if (filaRequerimento === 'concluidos') {
+      result = result.filter((r) => r.status === 'aprovada' || r.status === 'rejeitada')
     }
-    return requests.filter((r) => r.triagem_status === requestFilterTriagem)
-  }, [requests, requestFilterTriagem])
+
+    // Filtro de Triagem secundário
+    if (requestFilterTriagem !== 'todos') {
+      if (requestFilterTriagem === 'pendente') {
+        result = result.filter((r) => !r.triagem_status || r.triagem_status === 'pendente')
+      } else {
+        result = result.filter((r) => r.triagem_status === requestFilterTriagem)
+      }
+    }
+
+    return result
+  }, [requests, filaRequerimento, requestFilterTriagem])
 
   // ==========================================
   // ESTADOS DA ABA 2: FILA DE PAGAMENTOS
@@ -597,6 +659,38 @@ export default function BenefitsPage() {
             </div>
           </div>
 
+          <div class="print-card">
+            <div class="print-card-header">
+              <h3 class="print-card-title">6. Parecer e Homologação da Diretoria (2 Aprovações)</h3>
+            </div>
+            <div class="data-grid">
+              <div>
+                <span class="data-label">1ª Aprovação:</span>
+                <span class="data-value">${req.aprovacao1_status === 'aprovada' ? '✓ Aprovada' : req.aprovacao1_status === 'reprovada' ? '✗ Reprovada' : 'Pendente'}</span>
+              </div>
+              <div>
+                <span class="data-label">Diretor (1ª Aprov.):</span>
+                <span class="data-value">${req.aprovacao1_diretor_nome || '—'}</span>
+              </div>
+              <div>
+                <span class="data-label">Valor Aprovado Definido:</span>
+                <span class="data-value" style="font-weight: bold; color: #047857;">${req.valor_aprovado ? `R$ ${req.valor_aprovado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}` : '—'}</span>
+              </div>
+              <div>
+                <span class="data-label">2ª Aprovação (Final):</span>
+                <span class="data-value">${req.aprovacao2_status === 'aprovada' ? '✓ Homologada' : req.aprovacao2_status === 'reprovada' ? '✗ Reprovada' : 'Pendente'}</span>
+              </div>
+              <div>
+                <span class="data-label">Diretor (2ª Aprov.):</span>
+                <span class="data-value">${req.aprovacao2_diretor_nome || '—'}</span>
+              </div>
+              <div>
+                <span class="data-label">Data da Homologação:</span>
+                <span class="data-value">${req.aprovacao2_data ? new Date(req.aprovacao2_data).toLocaleString('pt-BR') : '—'}</span>
+              </div>
+            </div>
+          </div>
+
           <div class="signatures-block">
             <div class="signatures-grid">
               <div>
@@ -604,12 +698,16 @@ export default function BenefitsPage() {
                 <div class="signature-role">Assinatura do Associado Solicitante</div>
               </div>
               <div>
-                <div class="signature-line">${req.decidido_por || 'Diretoria SACCAMPEC'}</div>
-                <div class="signature-role">Parecer / Homologação Oficial</div>
+                <div class="signature-line">${req.aprovacao1_diretor_nome || '1º Diretor Aprovador'}</div>
+                <div class="signature-role">1ª Aprovação Diretoria (Valor: ${req.valor_aprovado ? `R$ ${req.valor_aprovado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}` : 'Definido'})</div>
+              </div>
+              <div>
+                <div class="signature-line">${req.aprovacao2_diretor_nome || '2º Diretor Aprovador'}</div>
+                <div class="signature-role">2ª Aprovação Diretoria (Homologação Final)</div>
               </div>
             </div>
             <div class="doc-footer-note">
-              Requerimento Oficial SACCAMPEC &bull; Protocolo ${req.id} &bull; Impresso em ${new Date().toLocaleString('pt-BR')}
+              Requerimento Oficial SACCAMPEC &bull; Protocolo #${req.id} &bull; Impresso em ${new Date().toLocaleString('pt-BR')}
             </div>
           </div>
         </div>
@@ -711,40 +809,175 @@ export default function BenefitsPage() {
       {/* ============================================================== */}
       {currentTab === 'requerimentos' && (
         <div className="space-y-6">
-          {/* Cards de Contadores de Status */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">
-                Total na Fila
+          {/* Fila Visual do Fluxo Completo: Triagem → 1ª Aprovação → 2ª Aprovação */}
+          <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <span className="text-xs font-bold text-slate-900 uppercase tracking-wider block flex items-center gap-1.5">
+                  <ShieldCheck className="h-4 w-4 text-teal-700" />
+                  Fluxo Oficial de Homologação de Benefícios SACCAMPEC
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  Triagem Operacional (Atendente) &rarr; 1ª Aprovação (Diretoria / Definição de
+                  Valor) &rarr; 2ª Aprovação (Diretoria / Homologação Final).
+                </span>
+              </div>
+              <span className="text-[11px] text-slate-500 font-mono">
+                {pendentesCount} pedido(s) em andamento
               </span>
-              <span className="text-2xl font-bold text-[#0F3A4D] mt-1 block">{totalCount}</span>
-              <span className="text-[11px] text-slate-400">Auxílios solicitados</span>
             </div>
 
-            <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 shadow-xs">
-              <span className="text-xs font-semibold text-amber-800 uppercase tracking-wider block">
-                Pendentes de Análise
-              </span>
-              <span className="text-2xl font-bold text-amber-700 mt-1 block">{pendentesCount}</span>
-              <span className="text-[11px] text-amber-600">Aguardando parecer</span>
-            </div>
+            {/* Barra de Filtro de Fila em Botões / Abas */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setFilaRequerimento('todos')}
+                className={`p-2.5 rounded-lg border text-left transition-all ${
+                  filaRequerimento === 'todos'
+                    ? 'border-slate-800 bg-slate-900 text-white shadow-xs'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold block">Todos Pedidos</span>
+                  <span
+                    className={`text-xs font-bold px-1.5 py-0.2 rounded-full ${
+                      filaRequerimento === 'todos'
+                        ? 'bg-slate-700 text-white'
+                        : 'bg-slate-200 text-slate-800'
+                    }`}
+                  >
+                    {totalCount}
+                  </span>
+                </div>
+                <span
+                  className={`text-[10px] block mt-0.5 ${
+                    filaRequerimento === 'todos' ? 'text-slate-300' : 'text-slate-500'
+                  }`}
+                >
+                  Visão geral
+                </span>
+              </button>
 
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-xs">
-              <span className="text-xs font-semibold text-emerald-800 uppercase tracking-wider block">
-                Aprovados
-              </span>
-              <span className="text-2xl font-bold text-emerald-700 mt-1 block">
-                {aprovadasCount}
-              </span>
-              <span className="text-[11px] text-emerald-600">Enviados ao Tesoureiro</span>
-            </div>
+              <button
+                type="button"
+                onClick={() => setFilaRequerimento('triagem')}
+                className={`p-2.5 rounded-lg border text-left transition-all ${
+                  filaRequerimento === 'triagem'
+                    ? 'border-amber-600 bg-amber-600 text-white shadow-xs'
+                    : 'border-amber-200 bg-amber-50/60 text-amber-950 hover:bg-amber-100/60'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold block">1. Triagem</span>
+                  <span
+                    className={`text-xs font-bold px-1.5 py-0.2 rounded-full ${
+                      filaRequerimento === 'triagem'
+                        ? 'bg-amber-700 text-white'
+                        : 'bg-amber-200 text-amber-900'
+                    }`}
+                  >
+                    {filaTriagemCount}
+                  </span>
+                </div>
+                <span
+                  className={`text-[10px] block mt-0.5 ${
+                    filaRequerimento === 'triagem' ? 'text-amber-100' : 'text-amber-700'
+                  }`}
+                >
+                  Checklist Atendente
+                </span>
+              </button>
 
-            <div className="rounded-xl border border-red-200 bg-red-50/40 p-4 shadow-xs">
-              <span className="text-xs font-semibold text-red-800 uppercase tracking-wider block">
-                Rejeitados
-              </span>
-              <span className="text-2xl font-bold text-red-700 mt-1 block">{rejeitadasCount}</span>
-              <span className="text-[11px] text-red-600">Com justificativa</span>
+              <button
+                type="button"
+                onClick={() => setFilaRequerimento('aprovacao1')}
+                className={`p-2.5 rounded-lg border text-left transition-all ${
+                  filaRequerimento === 'aprovacao1'
+                    ? 'border-indigo-700 bg-indigo-700 text-white shadow-xs'
+                    : 'border-indigo-200 bg-indigo-50/60 text-indigo-950 hover:bg-indigo-100/60'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold block">2. 1ª Aprovação</span>
+                  <span
+                    className={`text-xs font-bold px-1.5 py-0.2 rounded-full ${
+                      filaRequerimento === 'aprovacao1'
+                        ? 'bg-indigo-800 text-white'
+                        : 'bg-indigo-200 text-indigo-950'
+                    }`}
+                  >
+                    {filaAprovacao1Count}
+                  </span>
+                </div>
+                <span
+                  className={`text-[10px] block mt-0.5 ${
+                    filaRequerimento === 'aprovacao1' ? 'text-indigo-100' : 'text-indigo-700'
+                  }`}
+                >
+                  Diretor define valor
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFilaRequerimento('aprovacao2')}
+                className={`p-2.5 rounded-lg border text-left transition-all ${
+                  filaRequerimento === 'aprovacao2'
+                    ? 'border-teal-700 bg-teal-700 text-white shadow-xs'
+                    : 'border-teal-200 bg-teal-50/60 text-teal-950 hover:bg-teal-100/60'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold block">3. 2ª Aprovação</span>
+                  <span
+                    className={`text-xs font-bold px-1.5 py-0.2 rounded-full ${
+                      filaRequerimento === 'aprovacao2'
+                        ? 'bg-teal-800 text-white'
+                        : 'bg-teal-200 text-teal-950'
+                    }`}
+                  >
+                    {filaAprovacao2Count}
+                  </span>
+                </div>
+                <span
+                  className={`text-[10px] block mt-0.5 ${
+                    filaRequerimento === 'aprovacao2' ? 'text-teal-100' : 'text-teal-700'
+                  }`}
+                >
+                  Homologação final
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFilaRequerimento('concluidos')}
+                className={`p-2.5 rounded-lg border text-left transition-all col-span-2 sm:col-span-1 ${
+                  filaRequerimento === 'concluidos'
+                    ? 'border-emerald-700 bg-emerald-700 text-white shadow-xs'
+                    : 'border-emerald-200 bg-emerald-50/60 text-emerald-950 hover:bg-emerald-100/60'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold block">Concluídos</span>
+                  <span
+                    className={`text-xs font-bold px-1.5 py-0.2 rounded-full ${
+                      filaRequerimento === 'concluidos'
+                        ? 'bg-emerald-800 text-white'
+                        : 'bg-emerald-200 text-emerald-950'
+                    }`}
+                  >
+                    {aprovadasCount + rejeitadasCount}
+                  </span>
+                </div>
+                <span
+                  className={`text-[10px] block mt-0.5 ${
+                    filaRequerimento === 'concluidos' ? 'text-emerald-100' : 'text-emerald-700'
+                  }`}
+                >
+                  {aprovadasCount} pagos &bull; {rejeitadasCount} rejeit.
+                </span>
+              </button>
             </div>
           </div>
 
@@ -838,18 +1071,33 @@ export default function BenefitsPage() {
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider text-[11px]">
                     <tr>
-                      <th className="py-3 px-4">Benefício</th>
+                      <th className="py-3 px-4">Benefício / Protocolo</th>
                       <th className="py-3 px-4">Associado Solicitante</th>
-                      <th className="py-3 px-4">Data do Fato</th>
-                      <th className="py-3 px-4">Etapa de Triagem</th>
-                      <th className="py-3 px-4">Status</th>
-                      <th className="py-3 px-4">Enviado em</th>
+                      <th className="py-3 px-4">Valores (Solic./Aprov.)</th>
+                      <th className="py-3 px-4">1. Triagem (Atendente)</th>
+                      <th className="py-3 px-4">2. 1ª Aprovação (Diretoria)</th>
+                      <th className="py-3 px-4">3. 2ª Aprovação (Diretoria)</th>
+                      <th className="py-3 px-4">Status Geral</th>
                       <th className="py-3 px-4 text-right">Ações</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {displayedRequests.map((req) => {
                       const meta = BENEFIT_TYPE_LABELS[req.tipo]
+
+                      // Condições de habilitação dos botões da diretoria:
+                      // 1ª Aprovação pode ser aberta se o pedido está pendente e triagem está aprovada
+                      const podeAprov1 =
+                        req.status === 'pendente' &&
+                        req.triagem_status === 'aprovada' &&
+                        (!req.aprovacao1_status || req.aprovacao1_status === 'pendente')
+
+                      // 2ª Aprovação pode ser aberta se 1ª aprovação já foi aprovada e 2ª está pendente
+                      const podeAprov2 =
+                        req.status === 'pendente' &&
+                        req.aprovacao1_status === 'aprovada' &&
+                        (!req.aprovacao2_status || req.aprovacao2_status === 'pendente')
+
                       return (
                         <tr key={req.id} className="hover:bg-slate-50/60 transition-colors">
                           <td className="py-3 px-4">
@@ -868,11 +1116,17 @@ export default function BenefitsPage() {
                                   {meta?.nomeCurto || req.tipo}
                                 </span>
                                 <span className="text-[10px] text-slate-500 font-mono">
-                                  ID: {req.id}
+                                  ID: #{req.id} &bull;{' '}
+                                  {req.data_fato
+                                    ? new Date(req.data_fato + 'T00:00:00').toLocaleDateString(
+                                        'pt-BR',
+                                      )
+                                    : 'Sem data'}
                                 </span>
                               </div>
                             </div>
                           </td>
+
                           <td className="py-3 px-4">
                             <div>
                               <span className="font-semibold text-slate-900 block">
@@ -883,59 +1137,150 @@ export default function BenefitsPage() {
                               </span>
                             </div>
                           </td>
-                          <td className="py-3 px-4 text-slate-800 font-medium">
-                            {req.data_fato
-                              ? new Date(req.data_fato + 'T00:00:00').toLocaleDateString('pt-BR')
-                              : '—'}
+
+                          <td className="py-3 px-4">
+                            <div className="space-y-0.5 text-xs">
+                              <div className="text-slate-600 text-[11px]">
+                                Solicitado:{' '}
+                                <strong>
+                                  {req.valor_solicitado
+                                    ? `R$ ${req.valor_solicitado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+                                    : 'Ref. Tabela'}
+                                </strong>
+                              </div>
+                              <div
+                                className={
+                                  req.valor_aprovado
+                                    ? 'text-emerald-800 font-bold'
+                                    : 'text-slate-400 italic text-[11px]'
+                                }
+                              >
+                                Aprovado:{' '}
+                                {req.valor_aprovado
+                                  ? `R$ ${req.valor_aprovado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+                                  : 'A definir'}
+                              </div>
+                            </div>
                           </td>
+
+                          {/* Coluna 1: Triagem (Atendente) */}
                           <td className="py-3 px-4">
                             <div className="space-y-1">
                               {req.triagem_status === 'aprovada' ? (
                                 <Badge className="bg-emerald-100 text-emerald-900 border-emerald-300 font-semibold text-[10px] px-1.5 py-0">
-                                  ✓ Triagem Aprovada
+                                  ✓ Concluída
                                 </Badge>
                               ) : req.triagem_status === 'reprovada' ? (
                                 <Badge className="bg-red-100 text-red-900 border-red-300 font-semibold text-[10px] px-1.5 py-0">
-                                  ✗ Triagem Reprovada
+                                  ✗ Com Pendência
                                 </Badge>
                               ) : (
                                 <Badge
                                   variant="outline"
                                   className="bg-amber-50 text-amber-800 border-amber-300 text-[10px] px-1.5 py-0"
                                 >
-                                  Pendente Triagem
+                                  Pendente
                                 </Badge>
                               )}
                               {req.triagem_realizada_por && (
-                                <span className="text-[10px] text-slate-500 block truncate max-w-[130px]">
+                                <span
+                                  className="text-[10px] text-slate-500 block truncate max-w-[110px]"
+                                  title={req.triagem_realizada_por}
+                                >
                                   Por: {req.triagem_realizada_por}
                                 </span>
                               )}
                             </div>
                           </td>
+
+                          {/* Coluna 2: 1ª Aprovação (Diretor) */}
+                          <td className="py-3 px-4">
+                            <div className="space-y-1">
+                              {req.aprovacao1_status === 'aprovada' ? (
+                                <Badge className="bg-indigo-100 text-indigo-900 border-indigo-300 font-semibold text-[10px] px-1.5 py-0">
+                                  ✓ 1ª Aprovada
+                                </Badge>
+                              ) : req.aprovacao1_status === 'reprovada' ? (
+                                <Badge className="bg-red-100 text-red-900 border-red-300 font-semibold text-[10px] px-1.5 py-0">
+                                  ✗ 1ª Reprovada
+                                </Badge>
+                              ) : (
+                                <Badge
+                                  variant="outline"
+                                  className={`text-[10px] px-1.5 py-0 ${
+                                    podeAprov1
+                                      ? 'bg-indigo-50 text-indigo-800 border-indigo-300 font-medium'
+                                      : 'bg-slate-50 text-slate-400 border-slate-200'
+                                  }`}
+                                >
+                                  {podeAprov1 ? 'Aguardando 1ª' : 'Aguardando Triagem'}
+                                </Badge>
+                              )}
+                              {req.aprovacao1_diretor_nome && (
+                                <span
+                                  className="text-[10px] text-slate-500 block truncate max-w-[120px]"
+                                  title={req.aprovacao1_diretor_nome}
+                                >
+                                  {req.aprovacao1_diretor_nome}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Coluna 3: 2ª Aprovação (Diretor) */}
+                          <td className="py-3 px-4">
+                            <div className="space-y-1">
+                              {req.aprovacao2_status === 'aprovada' ? (
+                                <Badge className="bg-teal-100 text-teal-900 border-teal-300 font-semibold text-[10px] px-1.5 py-0">
+                                  ✓ 2ª Homologada
+                                </Badge>
+                              ) : req.aprovacao2_status === 'reprovada' ? (
+                                <Badge className="bg-red-100 text-red-900 border-red-300 font-semibold text-[10px] px-1.5 py-0">
+                                  ✗ 2ª Reprovada
+                                </Badge>
+                              ) : (
+                                <Badge
+                                  variant="outline"
+                                  className={`text-[10px] px-1.5 py-0 ${
+                                    podeAprov2
+                                      ? 'bg-teal-50 text-teal-800 border-teal-300 font-medium'
+                                      : 'bg-slate-50 text-slate-400 border-slate-200'
+                                  }`}
+                                >
+                                  {podeAprov2 ? 'Aguardando 2ª' : 'Aguardando 1ª'}
+                                </Badge>
+                              )}
+                              {req.aprovacao2_diretor_nome && (
+                                <span
+                                  className="text-[10px] text-slate-500 block truncate max-w-[120px]"
+                                  title={req.aprovacao2_diretor_nome}
+                                >
+                                  {req.aprovacao2_diretor_nome}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Coluna Status Geral */}
                           <td className="py-3 px-4">
                             <Badge
                               className={
                                 req.status === 'pendente'
-                                  ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                  ? 'bg-amber-100 text-amber-900 border-amber-300'
                                   : req.status === 'aprovada'
-                                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                    : 'bg-red-100 text-red-800 border-red-300'
+                                    ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                                    : 'bg-red-100 text-red-900 border-red-300'
                               }
                             >
                               {req.status === 'pendente'
-                                ? 'Pendente'
+                                ? 'Em Andamento'
                                 : req.status === 'aprovada'
-                                  ? 'Aprovada'
-                                  : 'Rejeitada'}
+                                  ? 'Aprovado 100%'
+                                  : 'Rejeitado'}
                             </Badge>
                           </td>
-                          <td className="py-3 px-4 text-slate-500 text-[11px]">
-                            {new Date(req.created).toLocaleString('pt-BR', {
-                              dateStyle: 'short',
-                              timeStyle: 'short',
-                            })}
-                          </td>
+
+                          {/* Ações operacionais */}
                           <td className="py-3 px-4 text-right">
                             <div className="flex items-center justify-end gap-1.5">
                               {/* Botão de TRIAGEM visível para o perfil ATENDENTE (e Admin) */}
@@ -947,10 +1292,54 @@ export default function BenefitsPage() {
                                     setTriagemModalOpen(true)
                                   }}
                                   title="Abrir checklist de triagem de dados e documentos (Perfil Atendente)"
-                                  className="h-7 text-xs gap-1 bg-teal-700 hover:bg-teal-800 text-white shadow-2xs font-semibold px-2.5"
+                                  className="h-7 text-xs gap-1 bg-amber-600 hover:bg-amber-700 text-white shadow-2xs font-semibold px-2"
                                 >
-                                  <ClipboardList className="h-3.5 w-3.5" />
+                                  <ClipboardList className="h-3 w-3" />
                                   <span>Triagem</span>
+                                </Button>
+                              )}
+
+                              {/* Botão de 1ª Aprovação (Diretoria) */}
+                              {podeAprov1 && (
+                                <Button
+                                  size="sm"
+                                  onClick={() => {
+                                    setApprovalTargetRequest(req)
+                                    setApprovalEtapa('aprovacao1')
+                                    setApprovalModalOpen(true)
+                                  }}
+                                  disabled={!isDiretorOrAdmin}
+                                  title={
+                                    !isDiretorOrAdmin
+                                      ? 'Ação exclusiva de membros da Diretoria cadastrados na coleção diretoria'
+                                      : 'Realizar 1ª Aprovação da Diretoria e Definir Valor Aprovado'
+                                  }
+                                  className="h-7 text-xs gap-1 bg-indigo-700 hover:bg-indigo-800 text-white shadow-2xs font-semibold px-2"
+                                >
+                                  <UserCheck className="h-3 w-3" />
+                                  <span>1ª Aprov.</span>
+                                </Button>
+                              )}
+
+                              {/* Botão de 2ª Aprovação (Diretoria) */}
+                              {podeAprov2 && (
+                                <Button
+                                  size="sm"
+                                  onClick={() => {
+                                    setApprovalTargetRequest(req)
+                                    setApprovalEtapa('aprovacao2')
+                                    setApprovalModalOpen(true)
+                                  }}
+                                  disabled={!isDiretorOrAdmin}
+                                  title={
+                                    !isDiretorOrAdmin
+                                      ? 'Ação exclusiva de membros da Diretoria cadastrados na coleção diretoria'
+                                      : 'Realizar 2ª Aprovação da Diretoria (Homologação Final e Arquivo)'
+                                  }
+                                  className="h-7 text-xs gap-1 bg-teal-700 hover:bg-teal-800 text-white shadow-2xs font-semibold px-2"
+                                >
+                                  <Check className="h-3 w-3" />
+                                  <span>2ª Aprov.</span>
                                 </Button>
                               )}
 
@@ -965,7 +1354,7 @@ export default function BenefitsPage() {
                                 className="h-7 text-xs gap-1 border-slate-300"
                               >
                                 <Eye className="h-3.5 w-3.5 text-teal-800" />
-                                <span>Ver Detalhes</span>
+                                <span>Ver</span>
                               </Button>
 
                               <Button
@@ -1794,7 +2183,7 @@ export default function BenefitsPage() {
                   <div className="flex items-center gap-2">
                     <ClipboardList className="h-4 w-4 text-teal-700" />
                     <span className="font-bold text-xs uppercase tracking-wider">
-                      Etapa de Triagem (Perfil Atendente)
+                      1. Etapa de Triagem Operacional (Atendente)
                     </span>
                   </div>
                   <Badge
@@ -1807,7 +2196,7 @@ export default function BenefitsPage() {
                     }
                   >
                     {selectedRequest.triagem_status === 'aprovada'
-                      ? 'Triagem Aprovada — Pronto p/ Aprovação'
+                      ? 'Triagem Aprovada — Liberado p/ Diretoria'
                       : selectedRequest.triagem_status === 'reprovada'
                         ? 'Triagem com Pendências'
                         : 'Pendente de Triagem'}
@@ -1852,7 +2241,7 @@ export default function BenefitsPage() {
                         setTriagemTargetRequest(selectedRequest)
                         setTriagemModalOpen(true)
                       }}
-                      className="h-7 text-xs bg-teal-700 hover:bg-teal-800 text-white gap-1"
+                      className="h-7 text-xs bg-amber-600 hover:bg-amber-700 text-white gap-1"
                     >
                       <ClipboardList className="h-3.5 w-3.5" />
                       <span>
@@ -1861,6 +2250,182 @@ export default function BenefitsPage() {
                     </Button>
                   </div>
                 )}
+              </div>
+
+              {/* Bloco 4.1: 1ª Aprovação da Diretoria */}
+              <div
+                className={`rounded-lg border p-3 space-y-2 ${
+                  selectedRequest.aprovacao1_status === 'aprovada'
+                    ? 'border-indigo-200 bg-indigo-50/70 text-indigo-950'
+                    : selectedRequest.aprovacao1_status === 'reprovada'
+                      ? 'border-red-200 bg-red-50/70 text-red-950'
+                      : 'border-slate-200 bg-slate-50 text-slate-800'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <UserCheck className="h-4 w-4 text-indigo-700" />
+                    <span className="font-bold text-xs uppercase tracking-wider">
+                      2. 1ª Aprovação da Diretoria (Definição de Valor)
+                    </span>
+                  </div>
+                  <Badge
+                    className={
+                      selectedRequest.aprovacao1_status === 'aprovada'
+                        ? 'bg-indigo-700 text-white'
+                        : selectedRequest.aprovacao1_status === 'reprovada'
+                          ? 'bg-red-600 text-white'
+                          : 'bg-slate-200 text-slate-700'
+                    }
+                  >
+                    {selectedRequest.aprovacao1_status === 'aprovada'
+                      ? '1ª Aprovação Concluída'
+                      : selectedRequest.aprovacao1_status === 'reprovada'
+                        ? 'Reprovado na 1ª Etapa'
+                        : 'Pendente 1ª Aprovação'}
+                  </Badge>
+                </div>
+
+                <div className="text-[11px] space-y-1">
+                  {selectedRequest.aprovacao1_diretor_nome && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-indigo-200/50">
+                      <div>
+                        <span className="text-slate-500 block">Diretor Assinante:</span>
+                        <strong>
+                          {selectedRequest.aprovacao1_diretor_nome} (
+                          {selectedRequest.aprovacao1_diretor_cargo || 'Diretor'})
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Data da 1ª Aprovação:</span>
+                        <span>
+                          {selectedRequest.aprovacao1_data
+                            ? new Date(selectedRequest.aprovacao1_data).toLocaleString('pt-BR')
+                            : '—'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Valor Aprovado Definido:</span>
+                        <strong className="text-indigo-950 text-sm">
+                          {selectedRequest.valor_aprovado
+                            ? `R$ ${selectedRequest.valor_aprovado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+                            : 'Não informado'}
+                        </strong>
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedRequest.aprovacao1_observacao && (
+                    <div className="mt-1 p-2 rounded bg-white/90 border border-indigo-200 text-indigo-950 text-xs">
+                      <strong>Parecer 1ª Aprovação:</strong> {selectedRequest.aprovacao1_observacao}
+                    </div>
+                  )}
+                </div>
+
+                {selectedRequest.status === 'pendente' &&
+                  selectedRequest.triagem_status === 'aprovada' &&
+                  (!selectedRequest.aprovacao1_status ||
+                    selectedRequest.aprovacao1_status === 'pendente') && (
+                    <div className="pt-1 flex justify-end">
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          setApprovalTargetRequest(selectedRequest)
+                          setApprovalEtapa('aprovacao1')
+                          setApprovalModalOpen(true)
+                        }}
+                        disabled={!isDiretorOrAdmin}
+                        className="h-7 text-xs bg-indigo-700 hover:bg-indigo-800 text-white gap-1"
+                      >
+                        <UserCheck className="h-3.5 w-3.5" />
+                        <span>Realizar 1ª Aprovação da Diretoria</span>
+                      </Button>
+                    </div>
+                  )}
+              </div>
+
+              {/* Bloco 4.2: 2ª Aprovação da Diretoria */}
+              <div
+                className={`rounded-lg border p-3 space-y-2 ${
+                  selectedRequest.aprovacao2_status === 'aprovada'
+                    ? 'border-teal-200 bg-teal-50/70 text-teal-950'
+                    : selectedRequest.aprovacao2_status === 'reprovada'
+                      ? 'border-red-200 bg-red-50/70 text-red-950'
+                      : 'border-slate-200 bg-slate-50 text-slate-800'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 text-teal-700" />
+                    <span className="font-bold text-xs uppercase tracking-wider">
+                      3. 2ª Aprovação da Diretoria (Homologação Final)
+                    </span>
+                  </div>
+                  <Badge
+                    className={
+                      selectedRequest.aprovacao2_status === 'aprovada'
+                        ? 'bg-teal-700 text-white'
+                        : selectedRequest.aprovacao2_status === 'reprovada'
+                          ? 'bg-red-600 text-white'
+                          : 'bg-slate-200 text-slate-700'
+                    }
+                  >
+                    {selectedRequest.aprovacao2_status === 'aprovada'
+                      ? '2ª Aprovação Homologada 100%'
+                      : selectedRequest.aprovacao2_status === 'reprovada'
+                        ? 'Reprovado na 2ª Etapa'
+                        : 'Pendente 2ª Aprovação'}
+                  </Badge>
+                </div>
+
+                <div className="text-[11px] space-y-1">
+                  {selectedRequest.aprovacao2_diretor_nome && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-teal-200/50">
+                      <div>
+                        <span className="text-slate-500 block">Diretor Homologador:</span>
+                        <strong>
+                          {selectedRequest.aprovacao2_diretor_nome} (
+                          {selectedRequest.aprovacao2_diretor_cargo || 'Diretor'})
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Data da Homologação:</span>
+                        <span>
+                          {selectedRequest.aprovacao2_data
+                            ? new Date(selectedRequest.aprovacao2_data).toLocaleString('pt-BR')
+                            : '—'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedRequest.aprovacao2_observacao && (
+                    <div className="mt-1 p-2 rounded bg-white/90 border border-teal-200 text-teal-950 text-xs">
+                      <strong>Parecer 2ª Aprovação:</strong> {selectedRequest.aprovacao2_observacao}
+                    </div>
+                  )}
+                </div>
+
+                {selectedRequest.status === 'pendente' &&
+                  selectedRequest.aprovacao1_status === 'aprovada' &&
+                  (!selectedRequest.aprovacao2_status ||
+                    selectedRequest.aprovacao2_status === 'pendente') && (
+                    <div className="pt-1 flex justify-end">
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          setApprovalTargetRequest(selectedRequest)
+                          setApprovalEtapa('aprovacao2')
+                          setApprovalModalOpen(true)
+                        }}
+                        disabled={!isDiretorOrAdmin}
+                        className="h-7 text-xs bg-teal-700 hover:bg-teal-800 text-white gap-1"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        <span>Realizar 2ª Aprovação da Diretoria</span>
+                      </Button>
+                    </div>
+                  )}
               </div>
 
               {/* Bloco 5: Auditoria de Prazos */}
@@ -2099,6 +2664,7 @@ export default function BenefitsPage() {
 
               {selectedRequest.status === 'pendente' && !rejecting && (
                 <div className="flex items-center gap-2">
+                  {/* Rejeição direta emergencial com motivo */}
                   <Button
                     size="sm"
                     variant="outline"
@@ -2107,21 +2673,48 @@ export default function BenefitsPage() {
                     className="text-red-600 border-red-200 hover:bg-red-50 gap-1"
                   >
                     <X className="h-3.5 w-3.5" />
-                    Rejeitar Pedido
+                    Rejeitar Diretamente
                   </Button>
-                  <Button
-                    size="sm"
-                    onClick={() => handleApprove(selectedRequest)}
-                    disabled={actionLoading}
-                    className="bg-emerald-700 hover:bg-emerald-800 text-white gap-1"
-                  >
-                    {actionLoading ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Check className="h-3.5 w-3.5" />
+
+                  {/* Se triagem ok e 1ª pendente, atalho direto para a 1ª Aprovação */}
+                  {selectedRequest.triagem_status === 'aprovada' &&
+                    (!selectedRequest.aprovacao1_status ||
+                      selectedRequest.aprovacao1_status === 'pendente') && (
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          setApprovalTargetRequest(selectedRequest)
+                          setApprovalEtapa('aprovacao1')
+                          setApprovalModalOpen(true)
+                          setDetailModalOpen(false)
+                        }}
+                        disabled={!isDiretorOrAdmin}
+                        className="bg-indigo-700 hover:bg-indigo-800 text-white gap-1"
+                      >
+                        <UserCheck className="h-3.5 w-3.5" />
+                        Abrir 1ª Aprovação (Definir Valor)
+                      </Button>
                     )}
-                    Aprovar e Enviar p/ Pagamento
-                  </Button>
+
+                  {/* Se 1ª aprovada e 2ª pendente, atalho direto para a 2ª Aprovação */}
+                  {selectedRequest.aprovacao1_status === 'aprovada' &&
+                    (!selectedRequest.aprovacao2_status ||
+                      selectedRequest.aprovacao2_status === 'pendente') && (
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          setApprovalTargetRequest(selectedRequest)
+                          setApprovalEtapa('aprovacao2')
+                          setApprovalModalOpen(true)
+                          setDetailModalOpen(false)
+                        }}
+                        disabled={!isDiretorOrAdmin}
+                        className="bg-teal-700 hover:bg-teal-800 text-white gap-1"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        Abrir 2ª Aprovação (Homologação Final)
+                      </Button>
+                    )}
                 </div>
               )}
             </DialogFooter>
@@ -2139,6 +2732,25 @@ export default function BenefitsPage() {
           fetchRequestsList()
           if (selectedRequest && selectedRequest.id === updated.id) {
             setSelectedRequest(updated)
+          }
+        }}
+      />
+
+      {/* Modal de 1ª e 2ª Aprovação da Diretoria */}
+      <BenefitApprovalModal
+        open={approvalModalOpen}
+        onOpenChange={setApprovalModalOpen}
+        request={approvalTargetRequest}
+        etapa={approvalEtapa}
+        currentDiretorCpf={user?.member_cpf}
+        currentDiretorNome={user?.nome_completo || user?.name}
+        onApprovalSaved={(updated) => {
+          fetchRequestsList()
+          if (selectedRequest && selectedRequest.id === updated.id) {
+            setSelectedRequest(updated)
+          }
+          if (canAccessPayments) {
+            fetchPaymentsList()
           }
         }}
       />

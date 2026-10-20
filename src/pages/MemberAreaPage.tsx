@@ -25,6 +25,8 @@ import {
   Info,
   Clock,
   Sparkles,
+  FileCheck,
+  XCircle,
 } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -50,7 +52,7 @@ import {
   calculateAge,
 } from '@/lib/constants/dependents'
 import { checkMemberAdimplencia } from '@/services/services'
-import { Member, Dependent, BenefitRequestTipo } from '@/types/association'
+import { Member, Dependent, BenefitRequest, BenefitRequestTipo } from '@/types/association'
 import { BenefitRequestModal } from '@/components/BenefitRequestModal'
 import { IcatuFuneralTitularModal } from '@/components/IcatuFuneralTitularModal'
 

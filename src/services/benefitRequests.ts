@@ -788,7 +788,12 @@ export async function registrarSegundaAprovacao(
   // 3. Criar registro de pagamento na Tesouraria com o valor_aprovado
   let paymentId: string | undefined
   try {
-    const valorFinal = Number(request.valor_aprovado) || Number(request.valor_solicitado) || 0
+    // Usar o valor aprovado atualizado retornado pelo update do requerimento (ou o da request recebida)
+    const valorFinal =
+      Number(finalUpdated.valor_aprovado) ||
+      Number(request.valor_aprovado) ||
+      Number(request.valor_solicitado) ||
+      0
     const paymentRecord = await pb.collection('benefit_payments').create({
       benefit_request: request.id,
       member: request.member || undefined,
