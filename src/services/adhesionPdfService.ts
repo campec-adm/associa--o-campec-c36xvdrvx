@@ -500,82 +500,9 @@ export async function archiveAdhesionDocuments(
     }
   }
 
-  // 4. Arquivar anexos originais do pedido (documento_foto, selfie_documento, assinatura_arquivo)
-  const attachmentsToArchive: Array<{
-    field: string
-    filename: string
-    descricao: string
-    tipo: 'Outro'
-  }> = []
-
-  if (request.documento_foto) {
-    attachmentsToArchive.push({
-      field: 'documento_foto',
-      filename: request.documento_foto,
-      descricao: `Documento de Identificação (RG/CNH) — Enviado na ${tipoDoc} (Pedido: ${request.id})`,
-      tipo: 'Outro',
-    })
-  }
-
-  if (request.selfie_documento) {
-    attachmentsToArchive.push({
-      field: 'selfie_documento',
-      filename: request.selfie_documento,
-      descricao: `Selfie com Documento — Enviado na ${tipoDoc} (Pedido: ${request.id})`,
-      tipo: 'Outro',
-    })
-  }
-
-  if (request.assinatura_arquivo) {
-    attachmentsToArchive.push({
-      field: 'assinatura_arquivo',
-      filename: request.assinatura_arquivo,
-      descricao: `Assinatura Eletrônica Registrada — Enviada na ${tipoDoc} (Pedido: ${request.id})`,
-      tipo: 'Outro',
-    })
-  }
-
-  for (const item of attachmentsToArchive) {
-    try {
-      // Checar se anexo já foi arquivado para este pedido
-      const existingAttachment = await pb
-        .collection('documents')
-        .getList<AssociationDocument>(1, 1, {
-          filter: `cpf_titular = '${cleanCpf}' && descricao ~ '${request.id}' && descricao ~ '${item.filename}'`,
-        })
-      if (existingAttachment.totalItems > 0) {
-        continue
-      }
-
-      const fileUrl = getAdhesionFileUrl(request, item.filename)
-      if (!fileUrl) continue
-
-      const res = await fetch(fileUrl)
-      if (!res.ok) {
-        throw new Error(`Falha HTTP ${res.status} ao baixar anexo`)
-      }
-      const blob = await res.blob()
-
-      const fileObj = new File([blob], item.filename, {
-        type: blob.type || 'application/octet-stream',
-      })
-
-      const docFormData = new FormData()
-      if (resolvedMemberId) docFormData.append('member', resolvedMemberId)
-      docFormData.append('cpf_titular', cleanCpf)
-      docFormData.append('tipo', item.tipo)
-      docFormData.append('arquivo', fileObj)
-      docFormData.append('descricao', `${item.descricao} [${item.filename}]`)
-      docFormData.append('data_documento', decisaoData)
-      docFormData.append('registrado_por', approver)
-
-      await pb.collection('documents').create<AssociationDocument>(docFormData)
-      archivedCount++
-    } catch (attachErr: any) {
-      console.warn(`Erro ao arquivar anexo ${item.filename}:`, attachErr)
-      errors.push(`${item.filename}: ${attachErr?.message || 'Falha ao baixar/gravar anexo'}`)
-    }
-  }
+  // Regra: Na pasta de documentos do associado, arquiva-se APENAS a ficha em PDF.
+  // Os anexos do pedido (documento_foto, selfie_documento, assinatura_arquivo)
+  // devem permanecer APENAS no registro do pedido em /adesoes (adhesion_requests) — nunca criar documentos avulsos deles.
 
   return {
     fichaDocId,

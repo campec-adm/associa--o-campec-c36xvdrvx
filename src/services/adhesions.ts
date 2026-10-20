@@ -328,7 +328,7 @@ export async function approveAdhesionRequest(
       data_decisao: decisionDateIso,
     })
 
-  // 5. Gerar PDF da Ficha e arquivar na pasta 'documents' do associado junto com os anexos
+  // 5. Gerar PDF da Ficha e arquivar na pasta 'documents' do associado (apenas o PDF, sem anexos avulsos)
   let archiveResult: ArchiveAdhesionResult | undefined
   try {
     archiveResult = await archiveAdhesionDocuments(
@@ -343,7 +343,7 @@ export async function approveAdhesionRequest(
       userName,
     )
   } catch (archiveErr) {
-    console.error('Erro ao arquivar documentos da adesão aprovada:', archiveErr)
+    console.error('Erro ao arquivar ficha da adesão aprovada:', archiveErr)
   }
 
   return { memberId: finalMemberId, archiveResult }

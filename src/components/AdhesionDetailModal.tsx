@@ -277,7 +277,7 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
       const { archiveResult } = await approveAdhesionRequest(request, userName)
       const archivedMsg =
         archiveResult && archiveResult.archivedCount > 0
-          ? ` Ficha em PDF e ${archiveResult.archivedCount} arquivo(s) foram gravados na pasta de documentos.`
+          ? ` Ficha em PDF foi gravada na pasta de documentos do associado.`
           : ''
       toast({
         title: 'Ficha Aprovada com Sucesso!',

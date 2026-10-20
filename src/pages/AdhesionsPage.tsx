@@ -80,7 +80,7 @@ export default function AdhesionsPage() {
   const handleRunRetroactive = async () => {
     if (
       !window.confirm(
-        'Deseja verificar e arquivar retroativamente as fichas e anexos de todos os pedidos já aprovados que ainda não possuem documentos na pasta do associado? Esta operação é segura e idempotente.',
+        'Deseja verificar e arquivar retroativamente a Ficha em PDF de todos os pedidos já aprovados que ainda não possuem o documento na pasta do associado? Esta operação é segura e idempotente.',
       )
     ) {
       return
@@ -111,26 +111,26 @@ export default function AdhesionsPage() {
     e.stopPropagation()
     try {
       toast({
-        title: 'Arquivando documentos...',
-        description: `Gerando PDF da ficha e arquivando anexos de ${req.nome}.`,
+        title: 'Arquivando ficha...',
+        description: `Gerando e arquivando PDF da ficha de ${req.nome}.`,
       })
       const res = await archiveAdhesionDocuments(req)
       if (res.alreadyArchived) {
         toast({
-          title: 'Documentos já arquivados',
-          description: `Os documentos deste pedido já constam na pasta do associado.`,
+          title: 'Ficha já arquivada',
+          description: `O PDF da ficha deste pedido já consta na pasta de documentos do associado.`,
         })
       } else {
         toast({
-          title: 'Arquivado com Sucesso!',
-          description: `Ficha em PDF e anexos foram gravados na pasta de documentos (${res.archivedCount} itens).`,
+          title: 'Ficha Arquivada com Sucesso!',
+          description: `O PDF oficial da ficha foi gerado e gravado na pasta de documentos do associado.`,
         })
       }
       fetchRequests()
     } catch (err: any) {
       toast({
         title: 'Erro ao arquivar',
-        description: err?.message || 'Falha ao arquivar documentos do pedido.',
+        description: err?.message || 'Falha ao arquivar a ficha do pedido.',
         variant: 'destructive',
       })
     }
@@ -200,11 +200,11 @@ export default function AdhesionsPage() {
             size="sm"
             onClick={handleRunRetroactive}
             disabled={isSyncingRetroactive || loading}
-            title="Arquiva retroativamente na pasta do associado fichas e anexos de pedidos aprovados sem documentos"
+            title="Arquiva retroativamente na pasta do associado a ficha em PDF de pedidos aprovados sem documentos"
             className="text-xs gap-1.5 border-teal-300 text-teal-800 hover:bg-teal-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isSyncingRetroactive ? 'animate-spin' : ''}`} />
-            {isSyncingRetroactive ? 'Arquivando...' : 'Arquivar Aprovados Retroativos'}
+            {isSyncingRetroactive ? 'Arquivando...' : 'Arquivar Fichas Retroativas'}
           </Button>
 
           <Button
@@ -488,11 +488,11 @@ export default function AdhesionsPage() {
                               variant="outline"
                               size="sm"
                               onClick={(e) => handleArchiveSingleRequest(e, req)}
-                              title="Arquivar ou sincronizar na pasta de documentos do associado"
+                              title="Arquivar PDF da ficha na pasta de documentos do associado"
                               className="h-8 text-[11px] gap-1 text-slate-700 hover:bg-slate-100 border-slate-300"
                             >
-                              <Paperclip className="h-3 w-3 text-teal-700" />
-                              Arquivar na Pasta
+                              <FileText className="h-3 w-3 text-teal-700" />
+                              Arquivar Ficha
                             </Button>
                           )}
                           <Button
