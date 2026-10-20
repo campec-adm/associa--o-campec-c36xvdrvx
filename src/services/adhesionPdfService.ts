@@ -9,7 +9,46 @@ import { getCategoriaLabel } from '@/lib/constants/categories'
 import { getFormaDescontoLabel } from '@/lib/constants/paymentMethods'
 import { getGrauParentescoLabel, getSituacaoLabel } from '@/lib/constants/dependents'
 import { getAdhesionFileUrl } from '@/services/adhesions'
+import { fetchBackendFileBlob } from '@/lib/publicUrls'
 import pb from '@/lib/pocketbase/client'
+
+/**
+ * Converte um Blob para data-URL (base64)
+ */
+async function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onloadend = () => resolve(reader.result as string)
+    reader.onerror = reject
+    reader.readAsDataURL(blob)
+  })
+}
+
+/**
+ * Baixa um anexo do pedido autenticadamente via fetchBackendFileBlob
+ * e converte para data-URL base64. Devolve string vazia em caso de falha ou ausência.
+ */
+export async function fetchAdhesionAttachmentDataUrl(
+  request: AdhesionRequest,
+  filename?: string,
+): Promise<string> {
+  if (!filename) return ''
+  try {
+    const fileUrl = getAdhesionFileUrl(request, filename)
+    if (!fileUrl) return ''
+    const blob = await fetchBackendFileBlob(fileUrl)
+    return await blobToDataUrl(blob)
+  } catch (err) {
+    console.warn(`[adhesionPdfService] Falha ao baixar anexo ${filename} para data-URL:`, err)
+    return ''
+  }
+}
+
+export interface AdhesionDataUrls {
+  assinaturaDataUrl?: string
+  documentoFotoDataUrl?: string
+  selfieDocumentoDataUrl?: string
+}
 
 /**
  * Escapa strings para inserção segura em HTML
@@ -26,7 +65,7 @@ function escapeHtml(s?: string | null): string {
 /**
  * Gera o HTML institucional da Ficha de Adesão ou Recadastramento para renderização em A4
  */
-export function getAdhesionFormHtml(request: AdhesionRequest): string {
+export function getAdhesionFormHtml(request: AdhesionRequest, dataUrls?: AdhesionDataUrls): string {
   const isAdesao = request.modo === 'adesao'
   const tipoTitulo = isAdesao ? 'FICHA DE ADESÃO' : 'FICHA DE ATUALIZAÇÃO CADASTRAL'
   const modoBadge = isAdesao ? 'NOVA ADESÃO' : 'ATUALIZAÇÃO CADASTRAL'
@@ -88,7 +127,20 @@ export function getAdhesionFormHtml(request: AdhesionRequest): string {
           )
           .join('')
 
-  const assinaturaUrl = getAdhesionFileUrl(request, request.assinatura_arquivo)
+  // Assinatura: data-URL autenticada preferencial, fallback para URL pública
+  const assinaturaSrc =
+    dataUrls?.assinaturaDataUrl ||
+    (request.assinatura_arquivo ? getAdhesionFileUrl(request, request.assinatura_arquivo) : '')
+
+  const documentoFotoSrc =
+    dataUrls?.documentoFotoDataUrl ||
+    (request.documento_foto ? getAdhesionFileUrl(request, request.documento_foto) : '')
+
+  const selfieDocumentoSrc =
+    dataUrls?.selfieDocumentoDataUrl ||
+    (request.selfie_documento ? getAdhesionFileUrl(request, request.selfie_documento) : '')
+
+  const hasDocImages = Boolean(documentoFotoSrc || selfieDocumentoSrc)
 
   return `
     <div style="width: 794px; min-height: 1120px; box-sizing: border-box; padding: 24px 28px; font-family: Arial, Helvetica, sans-serif; color: #0f172a; background-color: #ffffff; line-height: 1.35;">
@@ -193,19 +245,72 @@ export function getAdhesionFormHtml(request: AdhesionRequest): string {
           <div>✓ Declara ter conhecimento do Estatuto Social e Regimento Interno, acatando todos os termos.</div>
         </div>
         ${
-          assinaturaUrl
+          assinaturaSrc
             ? `
           <div style="text-align: center; margin-top: 6px;">
-            <img src="${assinaturaUrl}" alt="Assinatura" style="max-height: 48px; max-width: 180px; object-fit: contain;" />
+            <img src="${assinaturaSrc}" alt="Assinatura Virtual" style="max-height: 48px; max-width: 180px; object-fit: contain; display: inline-block;" />
             <div style="border-top: 1px solid #64748b; width: 220px; margin: 2px auto 0; font-size: 7.5pt; font-weight: bold; color: #0f172a;">
               ${escapeHtml(request.nome)}
             </div>
             <div style="font-size: 6.8pt; color: #64748b;">Assinatura Virtual Registrada no Formulário</div>
           </div>
         `
-            : ''
+            : `
+          <div style="text-align: center; margin-top: 6px;">
+            <div style="border-top: 1px solid #64748b; width: 220px; margin: 20px auto 0; font-size: 7.5pt; font-weight: bold; color: #0f172a;">
+              ${escapeHtml(request.nome)}
+            </div>
+            <div style="font-size: 6.8pt; color: #64748b;">Assinatura Virtual Registrada no Formulário</div>
+          </div>
+        `
         }
       </div>
+
+      <!-- Bloco: Documentos Apresentados (Foto do Documento e Selfie) -->
+      ${
+        hasDocImages
+          ? `
+      <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; background: #fafafa;">
+        <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; margin-bottom: 6px;">
+          <h3 style="font-size: 8pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #0f3a4d; margin: 0;">Documentos Apresentados</h3>
+          <span style="font-size: 7pt; color: #065f46; font-weight: 600;">Validação Biométrica e Cadastral</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; text-align: center;">
+          ${
+            documentoFotoSrc
+              ? `
+            <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 4px; padding: 6px;">
+              <div style="font-size: 7.2pt; font-weight: 700; color: #0f3a4d; text-transform: uppercase; margin-bottom: 4px;">Foto do Documento Oficial</div>
+              <img src="${documentoFotoSrc}" alt="Documento Oficial" style="max-height: 140px; max-width: 100%; object-fit: contain; border-radius: 3px; display: inline-block;" />
+              <div style="font-size: 6.5pt; color: #64748b; margin-top: 3px;">Documento de Identificação apresentado</div>
+            </div>
+          `
+              : `
+            <div style="background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 4px; padding: 12px; font-size: 7.5pt; color: #94a3b8;">
+              Documento oficial não anexado
+            </div>
+          `
+          }
+          ${
+            selfieDocumentoSrc
+              ? `
+            <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 4px; padding: 6px;">
+              <div style="font-size: 7.2pt; font-weight: 700; color: #0f3a4d; text-transform: uppercase; margin-bottom: 4px;">Selfie Segurando Documento</div>
+              <img src="${selfieDocumentoSrc}" alt="Selfie com Documento" style="max-height: 140px; max-width: 100%; object-fit: contain; border-radius: 3px; display: inline-block;" />
+              <div style="font-size: 6.5pt; color: #64748b; margin-top: 3px;">Validação biométrica com marca d'água</div>
+            </div>
+          `
+              : `
+            <div style="background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 4px; padding: 12px; font-size: 7.5pt; color: #94a3b8;">
+              Selfie não anexada
+            </div>
+          `
+          }
+        </div>
+      </div>
+      `
+          : ''
+      }
 
       <!-- Bloco 4: Dados da Aprovação e Assinaturas -->
       <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid #cbd5e1;">
@@ -257,13 +362,30 @@ export async function generateAdhesionFormPdfBlob(request: AdhesionRequest): Pro
   const isAdesao = request.modo === 'adesao'
   const tipoTitulo = isAdesao ? 'FICHA DE ADESÃO' : 'FICHA DE ATUALIZAÇÃO CADASTRAL'
 
+  // Baixar os anexos do pedido como data-URLs autenticadas antes da renderização
+  let dataUrls: AdhesionDataUrls = {}
+  try {
+    const [assinaturaDataUrl, documentoFotoDataUrl, selfieDocumentoDataUrl] = await Promise.all([
+      fetchAdhesionAttachmentDataUrl(request, request.assinatura_arquivo),
+      fetchAdhesionAttachmentDataUrl(request, request.documento_foto),
+      fetchAdhesionAttachmentDataUrl(request, request.selfie_documento),
+    ])
+    dataUrls = {
+      assinaturaDataUrl,
+      documentoFotoDataUrl,
+      selfieDocumentoDataUrl,
+    }
+  } catch (dataUrlErr) {
+    console.warn('[adhesionPdfService] Falha ao carregar data-URLs dos anexos:', dataUrlErr)
+  }
+
   // Verificar se estamos no browser com DOM disponível
   if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     try {
       const html2canvas = (await import('html2canvas')).default
       const { jsPDF } = await import('jspdf')
 
-      const html = getAdhesionFormHtml(request)
+      const html = getAdhesionFormHtml(request, dataUrls)
       const container = document.createElement('div')
       container.style.position = 'fixed'
       container.style.left = '-9999px'

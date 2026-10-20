@@ -48,6 +48,7 @@ import { checkCpfAdhesion, submitAdhesionRequest } from '@/services/adhesions'
 import { SignatureCanvas } from '@/components/SignatureCanvas'
 import { DocumentPhotoUpload } from '@/components/DocumentPhotoUpload'
 import { DependentListManager } from '@/components/DependentListManager'
+import { PhotoCaptureGuide } from '@/components/PhotoCaptureGuide'
 import { fetchAddressByCep, formatCep, normalizeCep } from '@/services/viacep'
 
 export default function PublicAdhesionPage() {
@@ -1819,6 +1820,9 @@ export default function PublicAdhesionPage() {
                 </div>
               </CardHeader>
               <CardContent className="pt-4 space-y-5">
+                {/* Guia Visual de Captura com Exemplos Lado a Lado (Correto vs Incorreto) */}
+                <PhotoCaptureGuide currentDateString={currentDateString} />
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* Foto do Documento */}
                   <DocumentPhotoUpload

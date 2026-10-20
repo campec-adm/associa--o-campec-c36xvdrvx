@@ -37,6 +37,11 @@ import {
   approveAdhesionRequest,
   rejectAdhesionRequest,
 } from '@/services/adhesions'
+import {
+  getAdhesionFormHtml,
+  fetchAdhesionAttachmentDataUrl,
+  AdhesionDataUrls,
+} from '@/services/adhesionPdfService'
 import { useAuth } from '@/contexts/AuthContext'
 import { toast } from '@/hooks/use-toast'
 import { printDedicatedHtml } from '@/lib/printHelper'
@@ -98,161 +103,30 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
   const handlePrint = async () => {
     setIsPrinting(true)
     try {
-      const escape = (s?: string | null) =>
-        s
-          ? String(s)
-              .replace(/&/g, '&amp;')
-              .replace(/</g, '&lt;')
-              .replace(/>/g, '&gt;')
-              .replace(/"/g, '&quot;')
-          : '—'
+      let dataUrls: AdhesionDataUrls = {}
+      try {
+        const [assinaturaDataUrl, documentoFotoDataUrl, selfieDocumentoDataUrl] = await Promise.all(
+          [
+            fetchAdhesionAttachmentDataUrl(request, request.assinatura_arquivo),
+            fetchAdhesionAttachmentDataUrl(request, request.documento_foto),
+            fetchAdhesionAttachmentDataUrl(request, request.selfie_documento),
+          ],
+        )
+        dataUrls = {
+          assinaturaDataUrl,
+          documentoFotoDataUrl,
+          selfieDocumentoDataUrl,
+        }
+      } catch (dataUrlErr) {
+        console.warn('Falha ao carregar imagens para impressão da ficha:', dataUrlErr)
+      }
 
-      const currentDate = new Date().toLocaleDateString('pt-BR', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-
-      const endereco = request.endereco
-        ? `${request.endereco}, ${request.numero || 'S/N'}${request.compl ? ` - ${request.compl}` : ''} - ${request.bairro || ''}, ${request.cidade || ''}/${request.estado || ''} - CEP: ${request.cep || ''}`
-        : 'Não informado'
-
-      const dependentesRows =
-        dependentes.length === 0
-          ? '<p style="font-size: 8pt; color: #64748b; font-style: italic; margin: 4px 0;">Nenhum dependente cadastrado.</p>'
-          : dependentes
-              .map(
-                (dep) => `
-            <div style="display: flex; justify-content: space-between; padding: 4px 6px; background: #fff; border: 1px solid #e2e8f0; border-radius: 4px; margin-bottom: 4px; font-size: 7.5pt;">
-              <div>
-                <strong>${escape(dep.nome)}</strong>
-                ${dep.cpf_dep ? `<span style="color: #64748b; font-family: monospace; margin-left: 8px;">CPF: ${escape(formatCpf(dep.cpf_dep))}</span>` : ''}
-                ${dep.dtanasc ? `<span style="color: #64748b; margin-left: 8px;">Nasc: ${escape(new Date(dep.dtanasc).toLocaleDateString('pt-BR'))}</span>` : ''}
-              </div>
-              <div>
-                <span class="badge-pill">Grau: ${escape(getGrauParentescoLabel(dep.grau_parentesco))}</span>
-                <span class="badge-pill badge-pill-success" style="margin-left: 4px;">${escape(getSituacaoLabel(dep.situacao))}</span>
-              </div>
-            </div>
-          `,
-              )
-              .join('')
-
-      const html = `
-        <div class="print-container">
-          <!-- Cabeçalho -->
-          <div class="inst-header">
-            <div class="inst-header-left">
-              <img src="/logo-campec.png" alt="Logo CAMPEC" class="inst-logo" />
-              <div class="inst-titles">
-                <h1>CAMPEC &bull; Associação dos Policiais Militares</h1>
-                <p>Sistema Integrado de Gestão &bull; Ficha de Adesão e Cadastro</p>
-                <h2>FICHA DE ${escape(request.modo === 'adesao' ? 'ADESÃO' : 'ATUALIZAÇÃO CADASTRAL')}</h2>
-              </div>
-            </div>
-
-            <div class="inst-meta">
-              <div>Protocolo: <strong class="font-mono">${escape(request.id)}</strong></div>
-              <div>Status: <strong>${escape(request.status.toUpperCase())}</strong></div>
-              <div>Emissão: <strong>${escape(currentDate)}</strong></div>
-            </div>
-          </div>
-
-          <!-- Bloco 1: Dados Pessoais -->
-          <div class="print-card">
-            <div class="print-card-header">
-              <h3 class="print-card-title">1. Dados Pessoais do Titular</h3>
-              <span class="badge-pill badge-pill-success">${escape(getCategoriaLabel(request.categoria, true))}</span>
-            </div>
-            <div class="data-grid">
-              <div>
-                <span class="data-label">Nome Completo:</span>
-                <span class="data-value">${escape(request.nome)}</span>
-              </div>
-              <div>
-                <span class="data-label">CPF:</span>
-                <span class="data-value mono">${escape(formatCpf(request.cpf))}</span>
-              </div>
-              <div>
-                <span class="data-label">Data de Nascimento:</span>
-                <span class="data-value">${escape(request.dtanasc ? new Date(request.dtanasc).toLocaleDateString('pt-BR') : '—')}</span>
-              </div>
-              <div>
-                <span class="data-label">Telefone / WhatsApp:</span>
-                <span class="data-value">${escape(request.telefone || '—')}</span>
-              </div>
-              <div>
-                <span class="data-label">E-mail:</span>
-                <span class="data-value">${escape(request.email || '—')}</span>
-              </div>
-              <div>
-                <span class="data-label">Forma de Pagamento:</span>
-                <span class="data-value">${escape(getFormaDescontoLabel(request.formadesconto, true))}</span>
-              </div>
-              <div class="col-span-3">
-                <span class="data-label">Endereço Residencial:</span>
-                <span class="data-value">${escape(endereco)}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Bloco 2: Dependentes -->
-          <div class="print-card">
-            <div class="print-card-header">
-              <h3 class="print-card-title">2. Dependentes e Beneficiários (${dependentes.length})</h3>
-            </div>
-            ${dependentesRows}
-          </div>
-
-          <!-- Bloco 3: Declarações e Validação -->
-          <div class="print-card">
-            <div class="print-card-header">
-              <h3 class="print-card-title">3. Declarações e Assinatura</h3>
-            </div>
-            <div style="font-size: 7.5pt; color: #334155; margin-bottom: 8px;">
-              ${request.modo === 'adesao' ? '<div>✓ Ciente da regra de seguro para maiores de 70 anos.</div>' : ''}
-              <div>✓ Declara ter conhecimento do Estatuto Social e Regimento Interno, acatando todos os termos.</div>
-            </div>
-            ${
-              assinaturaUrl
-                ? `
-              <div style="text-align: center; margin-top: 6px;">
-                <img src="${assinaturaUrl}" alt="Assinatura" style="max-height: 45px; max-width: 180px; object-fit: contain;" />
-                <div style="border-top: 1px solid #64748b; width: 220px; margin: 2px auto 0; font-size: 7.5pt; font-weight: bold;">
-                  ${escape(request.nome)}
-                </div>
-                <div style="font-size: 6.8pt; color: #64748b;">Assinatura Virtual Registrada no Cadastro</div>
-              </div>
-            `
-                : ''
-            }
-          </div>
-
-          <!-- Rodapé de Emissão -->
-          <div class="signatures-block" style="margin-top: 8px; padding-top: 6px;">
-            <div class="signatures-grid">
-              <div>
-                <div class="signature-line">${escape(request.nome)}</div>
-                <div class="signature-role">Assinatura do Associado</div>
-              </div>
-              <div>
-                <div class="signature-line">CAMPEC — Diretoria / Secretaria</div>
-                <div class="signature-role">Responsável pelo Cadastro</div>
-              </div>
-            </div>
-            <div class="doc-footer-note">
-              Documento emitido eletronicamente em ${escape(currentDate)} &bull; Protocolo: ${escape(request.id)}
-            </div>
-          </div>
-        </div>
-      `
+      const html = getAdhesionFormHtml(request, dataUrls)
 
       await printDedicatedHtml(html, {
-        title: `Ficha_Adesao_${request.nome.replace(/\s+/g, '_')}`,
+        title: `Ficha_${request.modo === 'adesao' ? 'Adesao' : 'Atualizacao'}_${request.nome.replace(/\s+/g, '_')}`,
         orientation: 'portrait',
-        singlePageA4: true,
+        singlePageA4: false,
         pageMargins: '6mm 10mm',
       })
     } catch (err) {
