@@ -37,6 +37,7 @@ export interface CompetenciaDetailPayment {
   origem: string
   origemLabel: string
   isImportado: boolean
+  isExcluido?: boolean
   codigoRaw?: string
   dataPagamento?: string | null
   observacao?: string
@@ -391,11 +392,21 @@ export async function getCompetenciaPaymentsDetail(
       cartao: 'Cartão de Crédito',
     }
 
+    const obsLower = String(rec.observacao || '').toLowerCase()
+    const isExcluido =
+      !rec.member ||
+      obsLower.includes('associado excluído') ||
+      obsLower.includes('associado excluido')
+
+    const nomeFinal =
+      rec.nome || member.nome || (isExcluido ? 'Associado Excluído' : 'Associado não identificado')
+    const cpfFinal = rec.cpf || member.cpf || ''
+
     return {
       id: rec.id,
       memberId: rec.member || '',
-      nome: member.nome || 'Associado não identificado',
-      cpf: member.cpf || '',
+      nome: nomeFinal,
+      cpf: cpfFinal,
       controle: member.controle,
       valor: Number(rec.valor) || 0,
       status: (rec.status as 'pago' | 'pendente' | 'atrasado') || 'pendente',
@@ -404,6 +415,7 @@ export async function getCompetenciaPaymentsDetail(
       origem: rec.origem || '',
       origemLabel: origInfo.label,
       isImportado,
+      isExcluido,
       codigoRaw: origInfo.code,
       dataPagamento: rec.data_pagamento || null,
       observacao: rec.observacao || '',

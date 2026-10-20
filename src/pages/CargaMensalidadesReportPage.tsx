@@ -973,9 +973,19 @@ export default function CargaMensalidadesReportPage() {
                   paginatedDrillPayments.map((p) => (
                     <tr key={p.id} className="hover:bg-slate-50 transition-colors">
                       <td className="px-4 py-2.5">
-                        <div className="font-semibold text-slate-900">{p.nome}</div>
-                        {p.controle && (
-                          <span className="text-[10px] text-slate-400 font-mono">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-slate-900">{p.nome}</span>
+                          {p.isExcluido && (
+                            <Badge
+                              variant="outline"
+                              className="bg-rose-50 text-rose-700 border-rose-300 font-bold text-[10px] px-1.5 py-0 shadow-2xs"
+                            >
+                              Excluído
+                            </Badge>
+                          )}
+                        </div>
+                        {p.controle && !p.isExcluido && (
+                          <span className="text-[10px] text-slate-400 font-mono block">
                             Controle #{p.controle}
                           </span>
                         )}

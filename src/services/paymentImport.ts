@@ -632,12 +632,14 @@ export async function previewPaymentFile(params: {
         row.rawRow['Nome'] ||
         row.rawRow['associado'] ||
         row.rawRow['ASSOCIADO'] ||
+        row.rawRow['nomeAssociado'] ||
+        row.rawRow['NOME_ASSOCIADO'] ||
         ''
       excecoes.push({
         lineIndex: row.lineIndex,
         tipo: 'cpf_nao_encontrado',
         tipoLabel: EXCEPTION_TYPE_LABELS.cpf_nao_encontrado,
-        motivo: `CPF não localizado nem em associados ativos (members) nem em excluídos (excluidos).`,
+        motivo: `CPF não localizado nem em associados ativos (members) nem em excluídos (excluidos) — Nome: ${rawNome || 'não informado'} | CPF: ${row.cpfClean} | Competência: ${row.mesReferenciaAnoMes} | Valor: R$ ${row.valorPago.toFixed(2)}.`,
         cpf: row.cpfClean,
         nomeAssociado: rawNome,
         mesReferencia: row.mesReferenciaAnoMes,

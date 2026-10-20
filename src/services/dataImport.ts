@@ -1499,6 +1499,8 @@ export async function executeImport(
             }
           }
 
+          let targetMemberId: string | null = null
+
           // REGRA DE EXCLUSÃO: Se encontrado em `excluidos`
           if (!memberRecord && excluidoRecord) {
             const dtFmt = excluidoRecord.data_exclusao
@@ -1520,10 +1522,12 @@ export async function executeImport(
             // REGRA: Não encontrado em members nem em excluidos: classificar como exceção SEM tentar criar
             actionToPerform = 'skip_unfound'
             failed++
+            const mesRefExcecao = String(payload.mes_referencia || '').substring(0, 7)
+            const valorExcecao = Number(payload.valor) || 0
             failures.push({
               lineIndex,
               nameOrKey,
-              reason: `CPF não encontrado nem em associados ativos nem em excluídos (Linha ${lineIndex})`,
+              reason: `CPF não encontrado nem em associados ativos nem em excluídos (Nome: ${nameOrKey} | CPF: ${cleanCpf || rawMemberVal || 'não informado'} | Competência: ${mesRefExcecao || 'não informada'} | Valor: R$ ${valorExcecao.toFixed(2)})`,
               rawRow: row,
             })
             lastProcessedLine = lineIndex
@@ -1531,8 +1535,12 @@ export async function executeImport(
             processedCount++
             continue
           } else {
-            const targetMemberId = memberRecord ? memberRecord.id : rawMemberVal
+            targetMemberId = memberRecord ? memberRecord.id : rawMemberVal
             payload.member = targetMemberId
+            if (memberRecord) {
+              if (!payload.cpf) payload.cpf = memberRecord.cpf
+              if (!payload.nome) payload.nome = memberRecord.nome
+            }
           }
 
           // 2. Extrair mês de referência
