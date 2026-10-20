@@ -27,6 +27,7 @@ import ProfilesPage from '@/pages/ProfilesPage'
 import AdhesionsPage from '@/pages/AdhesionsPage'
 import DataExportPage from '@/pages/DataExportPage'
 import DataImportPage from '@/pages/DataImportPage'
+import CargaMensalidadesReportPage from '@/pages/CargaMensalidadesReportPage'
 import PublicAdhesionPage from '@/pages/PublicAdhesionPage'
 import PublicCheckoutPage from '@/pages/PublicCheckoutPage'
 import NotFound from '@/pages/NotFound'
@@ -176,6 +177,27 @@ const App = () => (
                   <DataImportPage />
                 </ProtectedRoute>
               }
+            />
+            {/* 6.1 Relatórios da Retaguarda */}
+            <Route
+              path="/retaguarda/relatorios/carga-mensalidades"
+              element={
+                <ProtectedRoute allowedPerfis={['admin']}>
+                  <CargaMensalidadesReportPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/relatorios/carga-mensalidades"
+              element={<Navigate to="/retaguarda/relatorios/carga-mensalidades" replace />}
+            />
+            <Route
+              path="/retaguarda/relatorios"
+              element={<Navigate to="/retaguarda/relatorios/carga-mensalidades" replace />}
+            />
+            <Route
+              path="/relatorios"
+              element={<Navigate to="/retaguarda/relatorios/carga-mensalidades" replace />}
             />
           </Route>
 

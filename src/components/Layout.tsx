@@ -27,6 +27,7 @@ import {
   KeyRound,
   Award,
   Briefcase,
+  BarChart3,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { cn } from '@/lib/utils'
@@ -225,6 +226,12 @@ export default function Layout() {
           icon: UploadCloud,
           roles: ['admin'],
         },
+        {
+          to: '/retaguarda/relatorios/carga-mensalidades',
+          label: 'Relatórios',
+          icon: BarChart3,
+          roles: ['admin'],
+        },
       ],
     },
   ]
@@ -276,6 +283,8 @@ export default function Layout() {
     if (path.startsWith('/exportacao')) return 'Exportação de Dados & Backup'
     if (path.startsWith('/retaguarda/importacao') || path.startsWith('/importacao'))
       return 'Importação de Dados & Carga de Bases'
+    if (path.startsWith('/retaguarda/relatorios') || path.startsWith('/relatorios'))
+      return 'Relatórios Administrativos'
     return 'Gestão de Associação'
   }
 
