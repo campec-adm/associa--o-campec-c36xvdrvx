@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-20T15:14:16.364Z",
+  "generatedAt": "2026-10-20T16:40:36.633Z",
   "collections": [
     {
       "name": "users",
@@ -2353,6 +2353,92 @@
           "type": "json",
           "required": false,
           "system": false
+        },
+        {
+          "name": "valor_aprovado",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "assinatura_solicitante",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao1_status",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["pendente", "aprovada", "reprovada"]
+        },
+        {
+          "name": "aprovacao1_diretor_cpf",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao1_diretor_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao1_diretor_cargo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao1_data",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao1_observacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao2_status",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["pendente", "aprovada", "reprovada"]
+        },
+        {
+          "name": "aprovacao2_diretor_cpf",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao2_diretor_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao2_diretor_cargo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao2_data",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao2_observacao",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -2361,7 +2447,9 @@
         "CREATE INDEX idx_benefit_req_status ON benefit_requests (status)",
         "CREATE INDEX idx_benefit_req_data_fato ON benefit_requests (data_fato)",
         "CREATE INDEX idx_benefit_req_created ON benefit_requests (created)",
-        "CREATE INDEX `idx_benefit_req_triagem_status` ON `benefit_requests` (triagem_status)"
+        "CREATE INDEX `idx_benefit_req_triagem_status` ON `benefit_requests` (triagem_status)",
+        "CREATE INDEX `idx_benefit_req_aprov1_status` ON `benefit_requests` (aprovacao1_status)",
+        "CREATE INDEX `idx_benefit_req_aprov2_status` ON `benefit_requests` (aprovacao2_status)"
       ]
     },
     {

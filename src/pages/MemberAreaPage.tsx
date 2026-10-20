@@ -71,6 +71,10 @@ export default function MemberAreaPage() {
   } | null>(null)
   const [loadingDetails, setLoadingDetails] = useState(false)
 
+  // Pedidos de benefício do associado (para acompanhamento do status das aprovações)
+  const [benefitRequests, setBenefitRequests] = useState<BenefitRequest[]>([])
+  const [loadingRequests, setLoadingRequests] = useState(false)
+
   // Modal oficial Icatu para Auxílio Funeral do Titular (Ativo)
   const [icatuModalOpen, setIcatuModalOpen] = useState(false)
 
@@ -246,9 +250,22 @@ export default function MemberAreaPage() {
           console.warn('Erro ao carregar dependentes do titular:', depErr)
         }
 
+        // Carrega histórico de pedidos de benefícios do associado
+        let reqList: BenefitRequest[] = []
+        try {
+          const reqRes = await pb.collection('benefit_requests').getList<BenefitRequest>(1, 50, {
+            filter: `member_cpf = '${clean}' || member_cpf = '${formatted}'`,
+            sort: '-created',
+          })
+          reqList = reqRes.items
+        } catch (reqErr) {
+          console.warn('Erro ao carregar pedidos de benefícios do associado:', reqErr)
+        }
+
         if (currentReqId === searchRequestIdRef.current) {
           setAdimplencia(adimpResult)
           setDependents(depList)
+          setBenefitRequests(reqList)
         }
       } catch (err: unknown) {
         console.error('Erro ao consultar associado na Área do Associado:', err)
@@ -323,6 +340,7 @@ export default function MemberAreaPage() {
     setMember(null)
     setDependents([])
     setAdimplencia(null)
+    setBenefitRequests([])
     setCpfInput('')
     setSearchError(null)
     lastCheckedCpfRef.current = ''
@@ -340,6 +358,24 @@ export default function MemberAreaPage() {
     if (!member) return
     const clean = normalizeCpf(member.cpf)
     navigate(`/agenda?cpf=${clean}`)
+  }
+
+  // Recarrega os pedidos de benefício do membro após novo envio
+  const reloadBenefitRequests = async (memberCpf: string) => {
+    try {
+      setLoadingRequests(true)
+      const clean = normalizeCpf(memberCpf)
+      const formatted = formatCpf(clean)
+      const res = await pb.collection('benefit_requests').getList<BenefitRequest>(1, 50, {
+        filter: `member_cpf = '${clean}' || member_cpf = '${formatted}'`,
+        sort: '-created',
+      })
+      setBenefitRequests(res.items)
+    } catch (err) {
+      console.warn('Falha ao recarregar pedidos de benefícios:', err)
+    } finally {
+      setLoadingRequests(false)
+    }
   }
 
   return (
@@ -1003,6 +1039,202 @@ export default function MemberAreaPage() {
               </Card>
             </div>
           </div>
+
+          {/* PAINEL DE ACOMPANHAMENTO DOS PEDIDOS DE BENEFÍCIO */}
+          {benefitRequests.length > 0 && (
+            <Card className="border-teal-200 bg-white shadow-sm">
+              <CardHeader className="border-b border-slate-100 pb-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                      <FileCheck className="h-5 w-5 text-teal-700" />
+                      Meus Requerimentos de Benefícios e Etapas de Aprovação
+                    </CardTitle>
+                    <CardDescription className="text-xs text-slate-500">
+                      Acompanhe o andamento: Triagem &rarr; 1ª Aprovação (Diretoria) &rarr; 2ª
+                      Aprovação (Diretoria).
+                    </CardDescription>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => member && reloadBenefitRequests(member.cpf)}
+                    disabled={loadingRequests}
+                    className="text-xs gap-1 text-teal-800"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${loadingRequests ? 'animate-spin' : ''}`} />
+                    <span>Atualizar</span>
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="pt-4 divide-y divide-slate-100">
+                {benefitRequests.map((req) => {
+                  // Determina etapa exata
+                  let etapaLabel = 'Em Triagem'
+                  let etapaBadgeVariant: 'default' | 'secondary' | 'destructive' | 'outline' =
+                    'secondary'
+                  let etapaBadgeClass = 'bg-amber-100 text-amber-800 border-amber-300'
+                  let motivoReprovacao: string | null = null
+
+                  if (req.status === 'rejeitada') {
+                    etapaLabel = 'Reprovado'
+                    etapaBadgeVariant = 'destructive'
+                    etapaBadgeClass = 'bg-red-100 text-red-800 border-red-300'
+                    motivoReprovacao =
+                      req.motivo_decisao ||
+                      req.aprovacao2_observacao ||
+                      req.aprovacao1_observacao ||
+                      'Pedido não atendeu aos critérios estatutários.'
+                  } else if (req.status === 'aprovada') {
+                    etapaLabel = 'Aprovado (Concluído)'
+                    etapaBadgeVariant = 'default'
+                    etapaBadgeClass = 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                  } else if (req.triagem_status !== 'aprovada') {
+                    etapaLabel = 'Em Triagem (Atendimento)'
+                    etapaBadgeClass = 'bg-blue-100 text-blue-800 border-blue-300'
+                  } else if (req.aprovacao1_status !== 'aprovada') {
+                    etapaLabel = 'Aguardando 1ª Aprovação (Diretoria)'
+                    etapaBadgeClass = 'bg-purple-100 text-purple-800 border-purple-300'
+                  } else if (req.aprovacao2_status !== 'aprovada') {
+                    etapaLabel = 'Aguardando 2ª Aprovação (Diretoria)'
+                    etapaBadgeClass = 'bg-amber-100 text-amber-800 border-amber-300'
+                  }
+
+                  const tipoFormatado =
+                    req.tipo === 'funeral_conjuge'
+                      ? 'Auxílio Funeral do Cônjuge'
+                      : req.tipo === 'natalidade'
+                        ? 'Auxílio Natalidade'
+                        : req.tipo === 'solidariedade'
+                          ? 'Auxílio Solidariedade'
+                          : 'Auxílio Funeral do Titular'
+
+                  return (
+                    <div key={req.id} className="py-3.5 first:pt-0 last:pb-0 text-xs space-y-2">
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-slate-900">{tipoFormatado}</span>
+                          <span className="text-slate-400">&bull;</span>
+                          <span className="text-slate-500">
+                            Protocolado em {new Date(req.created).toLocaleDateString('pt-BR')}
+                          </span>
+                        </div>
+                        <Badge className={`${etapaBadgeClass} text-[11px] font-semibold`}>
+                          {etapaLabel}
+                        </Badge>
+                      </div>
+
+                      {/* Timeline do fluxo de 2 aprovações */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-slate-50 p-2.5 rounded border border-slate-200">
+                        {/* 1. Triagem */}
+                        <div className="flex items-center gap-2">
+                          {req.triagem_status === 'aprovada' ? (
+                            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                          ) : req.triagem_status === 'reprovada' ? (
+                            <XCircle className="h-4 w-4 text-red-600 shrink-0" />
+                          ) : (
+                            <Clock className="h-4 w-4 text-amber-500 shrink-0" />
+                          )}
+                          <div>
+                            <p className="font-semibold text-slate-700">1. Triagem</p>
+                            <p className="text-[10px] text-slate-500">
+                              {req.triagem_status === 'aprovada'
+                                ? `Conferida em ${req.triagem_data ? new Date(req.triagem_data).toLocaleDateString('pt-BR') : '—'}`
+                                : req.triagem_status === 'reprovada'
+                                  ? 'Reprovada na triagem'
+                                  : 'Aguardando conferência'}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* 2. 1ª Aprovação */}
+                        <div className="flex items-center gap-2">
+                          {req.aprovacao1_status === 'aprovada' ? (
+                            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                          ) : req.aprovacao1_status === 'reprovada' ? (
+                            <XCircle className="h-4 w-4 text-red-600 shrink-0" />
+                          ) : (
+                            <Clock className="h-4 w-4 text-slate-400 shrink-0" />
+                          )}
+                          <div>
+                            <p className="font-semibold text-slate-700">2. 1ª Aprovação</p>
+                            <p className="text-[10px] text-slate-500">
+                              {req.aprovacao1_status === 'aprovada'
+                                ? `Aprovada (${req.aprovacao1_diretor_nome || 'Diretor'})`
+                                : req.aprovacao1_status === 'reprovada'
+                                  ? 'Reprovada'
+                                  : 'Aguardando 1º Diretor'}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* 3. 2ª Aprovação */}
+                        <div className="flex items-center gap-2">
+                          {req.aprovacao2_status === 'aprovada' ? (
+                            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                          ) : req.aprovacao2_status === 'reprovada' ? (
+                            <XCircle className="h-4 w-4 text-red-600 shrink-0" />
+                          ) : (
+                            <Clock className="h-4 w-4 text-slate-400 shrink-0" />
+                          )}
+                          <div>
+                            <p className="font-semibold text-slate-700">3. 2ª Aprovação</p>
+                            <p className="text-[10px] text-slate-500">
+                              {req.aprovacao2_status === 'aprovada'
+                                ? `Aprovada (${req.aprovacao2_diretor_nome || 'Diretor'})`
+                                : req.aprovacao2_status === 'reprovada'
+                                  ? 'Reprovada'
+                                  : 'Aguardando 2º Diretor'}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Detalhes de valores */}
+                      <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-600 pt-1">
+                        {req.valor_solicitado !== undefined && req.valor_solicitado !== null && (
+                          <span>
+                            Valor Solicitado (Referência):{' '}
+                            <strong className="text-slate-800">
+                              R${' '}
+                              {Number(req.valor_solicitado).toLocaleString('pt-BR', {
+                                minimumFractionDigits: 2,
+                              })}
+                            </strong>
+                          </span>
+                        )}
+                        {req.valor_aprovado !== undefined && req.valor_aprovado !== null && (
+                          <span className="text-emerald-700 font-medium">
+                            Valor Definido pela Diretoria:{' '}
+                            <strong className="text-emerald-900 font-bold">
+                              R${' '}
+                              {Number(req.valor_aprovado).toLocaleString('pt-BR', {
+                                minimumFractionDigits: 2,
+                              })}
+                            </strong>
+                          </span>
+                        )}
+                        {req.assinatura_solicitante && (
+                          <span className="text-teal-700 font-medium flex items-center gap-1">
+                            <CheckCircle2 className="h-3 w-3" />
+                            Assinatura do solicitante arquivada
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Motivo em caso de reprovação */}
+                      {motivoReprovacao && (
+                        <div className="bg-red-50 border border-red-200 rounded p-2 text-[11px] text-red-800">
+                          <span className="font-bold">Motivo da Reprovação: </span>
+                          <span>{motivoReprovacao}</span>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </CardContent>
+            </Card>
+          )}
         </>
       )}
 
@@ -1013,6 +1245,7 @@ export default function MemberAreaPage() {
           onClose={() => setBenefitModalOpen(false)}
           member={member}
           initialTipo={activeBenefitTipo}
+          onSuccess={() => member && reloadBenefitRequests(member.cpf)}
         />
       )}
 

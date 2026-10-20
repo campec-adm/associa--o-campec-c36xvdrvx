@@ -654,7 +654,29 @@ export interface BenefitRequest {
   triagem_pendencias?: string
   triagem_checklist_json?: Record<string, boolean | string>
 
-  // Auditoria
+  // Assinatura desenhada do solicitante (obrigatória no pedido)
+  assinatura_solicitante?: string
+
+  // Valor aprovado definido na 1ª Aprovação pelo diretor (o valor_solicitado é a referência inicial)
+  valor_aprovado?: number
+
+  // 1ª Aprovação (qualquer diretor identificado pelo CPF em 'diretoria')
+  aprovacao1_status?: 'pendente' | 'aprovada' | 'reprovada'
+  aprovacao1_diretor_cpf?: string
+  aprovacao1_diretor_nome?: string
+  aprovacao1_diretor_cargo?: string
+  aprovacao1_data?: string
+  aprovacao1_observacao?: string
+
+  // 2ª Aprovação (qualquer diretor, pode ser o mesmo da 1ª)
+  aprovacao2_status?: 'pendente' | 'aprovada' | 'reprovada'
+  aprovacao2_diretor_cpf?: string
+  aprovacao2_diretor_nome?: string
+  aprovacao2_diretor_cargo?: string
+  aprovacao2_data?: string
+  aprovacao2_observacao?: string
+
+  // Auditoria geral / final
   solicitado_por?: string
   decidido_por?: string
   data_decisao?: string

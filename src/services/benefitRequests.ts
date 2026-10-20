@@ -273,6 +273,9 @@ export interface SubmitBenefitRequestInput {
   doc_boletim_ocorrencia?: File
   doc_outros?: File[]
 
+  // Assinatura desenhada do associado solicitante (obrigatória)
+  assinatura_solicitante?: File
+
   solicitado_por?: string
 }
 
@@ -300,6 +303,10 @@ export async function submitBenefitRequest(
       throw new Error(
         'Foto do documento de identificação do solicitante (RG/CPF com foto) é obrigatória.',
       )
+    }
+
+    if (!input.assinatura_solicitante) {
+      throw new Error('A assinatura do solicitante é obrigatória para envio do requerimento.')
     }
 
     if (input.tipo === 'funeral_conjuge') {
@@ -394,6 +401,10 @@ export async function submitBenefitRequest(
     for (const f of input.doc_outros) {
       formData.append('doc_outros', f)
     }
+  }
+
+  if (input.assinatura_solicitante) {
+    formData.append('assinatura_solicitante', input.assinatura_solicitante)
   }
 
   const createdRecord = await pb.collection('benefit_requests').create<BenefitRequest>(formData)
@@ -587,6 +598,220 @@ export async function approveBenefitRequest(
   })
 
   return { success: true, archivedDocsCount: archivedCount }
+}
+
+export interface DiretorAprovadorInput {
+  cpf: string
+  nome: string
+  cargo?: string
+}
+
+export interface Aprovacao1Input {
+  requestId: string
+  resultado: 'aprovada' | 'reprovada'
+  diretor: DiretorAprovadorInput
+  valorAprovado: number
+  observacao?: string
+}
+
+export interface Aprovacao2Input {
+  requestId: string
+  resultado: 'aprovada' | 'reprovada'
+  diretor: DiretorAprovadorInput
+  observacao?: string
+}
+
+/**
+ * Registra a 1ª Aprovação (qualquer diretor):
+ * - Se aprovada: grava status='aprovada', data, diretor, observação e DEFINE/EDITA o valor aprovado.
+ *   O requerimento continua com status global 'pendente', pronto para a 2ª aprovação.
+ * - Se reprovada: encerra o requerimento (status='rejeitada', motivo_decisao=observacao).
+ */
+export async function registrarPrimeiraAprovacao(input: Aprovacao1Input): Promise<BenefitRequest> {
+  const normCpf = normalizeCpf(input.diretor.cpf)
+  const isAprovada = input.resultado === 'aprovada'
+
+  const data: Record<string, unknown> = {
+    aprovacao1_status: input.resultado,
+    aprovacao1_diretor_cpf: normCpf,
+    aprovacao1_diretor_nome: input.diretor.nome,
+    aprovacao1_diretor_cargo: input.diretor.cargo || 'Diretor',
+    aprovacao1_data: new Date().toISOString(),
+    aprovacao1_observacao: input.observacao || '',
+    valor_aprovado: Number(input.valorAprovado) || 0,
+  }
+
+  if (!isAprovada) {
+    // Reprovação na 1ª aprovação encerra o pedido
+    data.status = 'rejeitada'
+    data.motivo_decisao = input.observacao || 'Reprovado na 1ª Aprovação da Diretoria'
+    data.decidido_por = `${input.diretor.nome} (${input.diretor.cargo || 'Diretor'})`
+    data.data_decisao = new Date().toISOString()
+  }
+
+  return await pb.collection('benefit_requests').update<BenefitRequest>(input.requestId, data)
+}
+
+/**
+ * Registra a 2ª Aprovação (qualquer diretor, pode ser o mesmo da 1ª):
+ * - Se aprovada: grava status='aprovada', data, diretor, observação.
+ *   Dispara o arquivamento oficial dos documentos na pasta do associado,
+ *   cria a solicitação de pagamento na collection benefit_payments com o valor_aprovado
+ *   definido na 1ª aprovação, e marca status='aprovada'.
+ * - Se reprovada: encerra o requerimento (status='rejeitada', motivo_decisao=observacao).
+ */
+export async function registrarSegundaAprovacao(
+  request: BenefitRequest,
+  input: Aprovacao2Input,
+): Promise<{ request: BenefitRequest; archivedDocsCount: number; paymentId?: string }> {
+  const normCpf = normalizeCpf(input.diretor.cpf)
+  const isAprovada = input.resultado === 'aprovada'
+  const aprovador2Ident = `${input.diretor.nome} (${input.diretor.cargo || 'Diretor'})`
+
+  if (!isAprovada) {
+    const updated = await pb.collection('benefit_requests').update<BenefitRequest>(request.id, {
+      aprovacao2_status: 'reprovada',
+      aprovacao2_diretor_cpf: normCpf,
+      aprovacao2_diretor_nome: input.diretor.nome,
+      aprovacao2_diretor_cargo: input.diretor.cargo || 'Diretor',
+      aprovacao2_data: new Date().toISOString(),
+      aprovacao2_observacao: input.observacao || '',
+      status: 'rejeitada',
+      motivo_decisao: input.observacao || 'Reprovado na 2ª Aprovação da Diretoria',
+      decidido_por: aprovador2Ident,
+      data_decisao: new Date().toISOString(),
+    })
+    return { request: updated, archivedDocsCount: 0 }
+  }
+
+  // 1. Arquivar documentos na pasta documents do associado
+  let archivedCount = 0
+  try {
+    const docsToArchive: Array<{
+      filename: string
+      descricao: string
+    }> = []
+
+    const labelInfo = BENEFIT_TYPE_LABELS[request.tipo]
+    const ano = new Date(request.data_fato).getFullYear()
+    const prefixo = `Benefício: ${labelInfo.nomeCurto} (${ano})`
+
+    if (request.doc_solicitante) {
+      docsToArchive.push({
+        filename: request.doc_solicitante,
+        descricao: `${prefixo} — Documento de Identificação do Titular`,
+      })
+    }
+    if (request.doc_obito) {
+      docsToArchive.push({
+        filename: request.doc_obito,
+        descricao: `${prefixo} — Certidão de Óbito`,
+      })
+    }
+    if (request.doc_casamento_uniao) {
+      docsToArchive.push({
+        filename: request.doc_casamento_uniao,
+        descricao: `${prefixo} — Certidão de Casamento ou União Estável`,
+      })
+    }
+    if (request.doc_nascimento) {
+      docsToArchive.push({
+        filename: request.doc_nascimento,
+        descricao: `${prefixo} — Certidão de Nascimento`,
+      })
+    }
+    if (request.doc_boletim_ocorrencia) {
+      docsToArchive.push({
+        filename: request.doc_boletim_ocorrencia,
+        descricao: `${prefixo} — Boletim de Ocorrência Policial`,
+      })
+    }
+    if (Array.isArray(request.doc_outros)) {
+      request.doc_outros.forEach((f, idx) => {
+        if (f) {
+          docsToArchive.push({
+            filename: f,
+            descricao: `${prefixo} — Anexo Complementar #${idx + 1}`,
+          })
+        }
+      })
+    }
+
+    for (const item of docsToArchive) {
+      try {
+        const fileUrl = getBenefitRequestFileUrl(request, item.filename, false)
+        if (!fileUrl) continue
+
+        const response = await fetch(fileUrl)
+        if (!response.ok) continue
+        const blob = await response.blob()
+
+        const originalName = item.filename.includes('_')
+          ? item.filename.split('_').slice(1).join('_') || item.filename
+          : item.filename
+        const fileObj = new File([blob], originalName, { type: blob.type })
+
+        const docFormData = new FormData()
+        if (request.member) docFormData.append('member', request.member)
+        docFormData.append('cpf_titular', normalizeCpf(request.member_cpf))
+        docFormData.append('tipo', 'Pedido de Benefício')
+        docFormData.append('arquivo', fileObj)
+        docFormData.append('descricao', item.descricao)
+        docFormData.append('data_documento', request.data_fato)
+        docFormData.append('registrado_por', `Aprovação Diretoria (${aprovador2Ident})`)
+
+        await pb.collection('documents').create<AssociationDocument>(docFormData)
+        archivedCount++
+      } catch (docErr) {
+        console.warn(`Falha ao arquivar anexo ${item.filename} na pasta de documentos:`, docErr)
+      }
+    }
+  } catch (archiveErr) {
+    console.error('Erro durante arquivamento dos documentos na 2ª aprovação:', archiveErr)
+  }
+
+  // 2. Atualizar o requerimento com 2ª aprovação concluída e status='aprovada'
+  const finalUpdated = await pb.collection('benefit_requests').update<BenefitRequest>(request.id, {
+    aprovacao2_status: 'aprovada',
+    aprovacao2_diretor_cpf: normCpf,
+    aprovacao2_diretor_nome: input.diretor.nome,
+    aprovacao2_diretor_cargo: input.diretor.cargo || 'Diretor',
+    aprovacao2_data: new Date().toISOString(),
+    aprovacao2_observacao: input.observacao || '',
+    status: 'aprovada',
+    decidido_por: `1ª: ${request.aprovacao1_diretor_nome || 'Diretor'} | 2ª: ${input.diretor.nome}`,
+    data_decisao: new Date().toISOString(),
+    arquivado_documentos: true,
+    arquivado_em: new Date().toISOString(),
+  })
+
+  // 3. Criar registro de pagamento na Tesouraria com o valor_aprovado
+  let paymentId: string | undefined
+  try {
+    const valorFinal = Number(request.valor_aprovado) || Number(request.valor_solicitado) || 0
+    const paymentRecord = await pb.collection('benefit_payments').create({
+      benefit_request: request.id,
+      member: request.member || undefined,
+      member_cpf: normalizeCpf(request.member_cpf),
+      member_nome: request.member_nome,
+      benefit_type: request.tipo,
+      valor: valorFinal,
+      banco: request.banco || '',
+      agencia: request.agencia || '',
+      conta: request.conta || '',
+      dgconta: request.dgconta || '',
+      chave_pix: request.chave_pix || '',
+      tipo_chave_pix: request.tipo_chave_pix || '',
+      status: 'aguardando',
+      aprovado_por: `1ª: ${request.aprovacao1_diretor_nome || 'Diretor'} | 2ª: ${input.diretor.nome}`,
+      aprovado_em: new Date().toISOString(),
+    })
+    paymentId = paymentRecord.id
+  } catch (payErr) {
+    console.error('Erro ao gerar pagamento da Tesouraria após 2ª aprovação:', payErr)
+  }
+
+  return { request: finalUpdated, archivedDocsCount: archivedCount, paymentId }
 }
 
 /**

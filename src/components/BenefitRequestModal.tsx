@@ -25,6 +25,7 @@ import {
   Lock,
 } from 'lucide-react'
 import { BenefitDocumentPhotoCapture } from '@/components/BenefitDocumentPhotoCapture'
+import { SignatureCanvas } from '@/components/SignatureCanvas'
 import {
   Dialog,
   DialogContent,
@@ -111,6 +112,9 @@ export function BenefitRequestModal({
   const [fileBoletim, setFileBoletim] = useState<File | null>(null)
   const [fileOutrosFoto, setFileOutrosFoto] = useState<File | null>(null)
 
+  // Assinatura desenhada obrigatória do solicitante
+  const [assinaturaDataUrl, setAssinaturaDataUrl] = useState<string | null>(null)
+
   const [showValidationErrors, setShowValidationErrors] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [isPrinting, setIsPrinting] = useState(false)
@@ -145,6 +149,7 @@ export function BenefitRequestModal({
       setFileNascimento(null)
       setFileBoletim(null)
       setFileOutrosFoto(null)
+      setAssinaturaDataUrl(null)
       setShowValidationErrors(false)
     }
   }, [isOpen, initialTipo, member])
@@ -509,6 +514,17 @@ export function BenefitRequestModal({
       return
     }
 
+    // Validação estrita da assinatura desenhada obrigatória
+    if (!assinaturaDataUrl) {
+      toast({
+        title: 'Assinatura Obrigatória',
+        description:
+          'A assinatura do associado solicitante é obrigatória para protocolar o pedido.',
+        variant: 'destructive',
+      })
+      return
+    }
+
     // Valida campos específicos
     if (tipo === 'funeral_conjuge' && !nomeConjuge.trim()) {
       toast({
@@ -539,6 +555,20 @@ export function BenefitRequestModal({
 
     setSubmitting(true)
     try {
+      // Converte a assinatura em base64 DataURL para um arquivo File PNG
+      let assinaturaFile: File | undefined
+      if (assinaturaDataUrl) {
+        const res = await fetch(assinaturaDataUrl)
+        const blob = await res.blob()
+        const cleanNome = member.nome
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, '_')
+          .slice(0, 30)
+        assinaturaFile = new File([blob], `assinatura_${cleanNome}_${Date.now()}.png`, {
+          type: 'image/png',
+        })
+      }
+
       const created = await submitBenefitRequest({
         tipo,
         memberId: member.id,
@@ -581,6 +611,7 @@ export function BenefitRequestModal({
         doc_nascimento: fileNascimento || undefined,
         doc_boletim_ocorrencia: fileBoletim || undefined,
         doc_outros: fileOutrosFoto ? [fileOutrosFoto] : undefined,
+        assinatura_solicitante: assinaturaFile,
 
         solicitado_por: user?.name || user?.email || 'Área do Associado',
       })
@@ -1214,6 +1245,43 @@ export function BenefitRequestModal({
             </div>
           </div>
 
+          {/* SESSÃO 5: ASSINATURA OBRIGATÓRIA DO SOLICITANTE */}
+          <div className="space-y-3">
+            <div className="border-b border-slate-200 pb-1.5 flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                <FileCheck className="h-4 w-4 text-teal-700" />
+                5. Termo de Declaração e Assinatura Obrigatória do Solicitante
+              </h3>
+              <Badge
+                variant={assinaturaDataUrl ? 'default' : 'destructive'}
+                className={
+                  assinaturaDataUrl ? 'bg-emerald-600 text-white text-[10px]' : 'text-[10px]'
+                }
+              >
+                {assinaturaDataUrl ? 'Assinatura Coletada' : 'Assinatura Obrigatória'}
+              </Badge>
+            </div>
+
+            <div className="rounded-lg bg-amber-50/70 border border-amber-200 p-3 text-xs text-amber-900 leading-relaxed">
+              <p className="font-semibold mb-1">Declaração de Veracidade e Responsabilidade:</p>
+              <p className="text-[11px] text-amber-800">
+                Eu, <strong>{member.nome}</strong>, CPF <strong>{formatCpf(member.cpf)}</strong>,
+                declaro para os devidos fins que as informações prestadas e os documentos
+                comprobatórios anexados a este requerimento são autênticos e expressam a verdade,
+                estando ciente das penalidades estatutárias e legais aplicáveis em caso de
+                declaração inverídica.
+              </p>
+            </div>
+
+            <div className="bg-slate-50 p-4 rounded-lg border border-slate-200">
+              <SignatureCanvas
+                value={assinaturaDataUrl}
+                onChange={setAssinaturaDataUrl}
+                disabled={submitting}
+              />
+            </div>
+          </div>
+
           <DialogFooter className="border-t border-slate-200 pt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="text-xs text-slate-500">
               {docStatus.isComplete ? (
@@ -1237,12 +1305,18 @@ export function BenefitRequestModal({
               <Button
                 type="submit"
                 disabled={
-                  submitting || !dataFato || !deadlineCheck.isValid || !docStatus.isComplete
+                  submitting ||
+                  !dataFato ||
+                  !deadlineCheck.isValid ||
+                  !docStatus.isComplete ||
+                  !assinaturaDataUrl
                 }
                 title={
                   !docStatus.isComplete
                     ? `Anexe todos os ${docStatus.total} documentos obrigatórios por foto para liberar o envio.`
-                    : undefined
+                    : !assinaturaDataUrl
+                      ? 'Desenhe sua assinatura no campo acima para liberar o envio.'
+                      : undefined
                 }
                 className="bg-teal-800 text-white hover:bg-teal-900 shadow-sm gap-2 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed"
               >
