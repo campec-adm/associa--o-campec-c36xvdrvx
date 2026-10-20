@@ -126,7 +126,9 @@ export interface Excluido {
 
 export interface Payment {
   id: string
-  member: string
+  member?: string
+  cpf?: string
+  nome?: string
   mes_referencia: string
   valor: number
   desconto?: number

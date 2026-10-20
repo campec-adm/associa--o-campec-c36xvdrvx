@@ -638,13 +638,15 @@ export interface ValidationSummary {
     novasCriadas: number
     relacionadasAtualizadas: number
     jaPagasNaoDuplicadas: number
+    excluidosCriados?: number
+    cpfNaoEncontradoCount?: number
     excecoesInfo: {
       lineIndex: number
       cpfOrId: string
       nomeAssociado?: string
       mesReferencia: string
       motivo: string
-      tipo: 'ja_paga' | 'pendente_atualizar' | 'nova'
+      tipo: 'ja_paga' | 'pendente_atualizar' | 'nova' | 'excluido' | 'cpf_nao_encontrado'
     }[]
   }
 }
@@ -803,6 +805,49 @@ export async function validateImportRows(
       }
     }
 
+    // 2.1 Buscar identificadores não localizados em members na coleção `excluidos`
+    const excluidosMap = new Map<
+      string,
+      { id: string; cpf: string; nome: string; motivo?: string; data_exclusao?: string }
+    >()
+    const missingInMembers = idList.filter(
+      (item) => !memberMap.has(item) && !memberMap.has(normalizeCpf(item)),
+    )
+
+    for (let i = 0; i < missingInMembers.length; i += CHUNK_SIZE) {
+      const chunk = missingInMembers.slice(i, i + CHUNK_SIZE)
+      const orFilters = chunk
+        .map((item) => {
+          const clean = normalizeCpf(item)
+          if (clean && clean.length === 11) {
+            return `cpf = '${clean}' || id = '${item}'`
+          }
+          return `id = '${item}' || cpf = '${item}'`
+        })
+        .join(' || ')
+
+      try {
+        const found = await pb.collection('excluidos').getFullList({
+          filter: orFilters,
+          fields: 'id,cpf,nome,motivo,data_exclusao',
+          requestKey: null,
+        })
+        found.forEach((e) => {
+          const eInfo = {
+            id: e.id,
+            cpf: normalizeCpf(e.cpf),
+            nome: e.nome || '',
+            motivo: e.motivo || '',
+            data_exclusao: e.data_exclusao || '',
+          }
+          excluidosMap.set(e.id, eInfo)
+          if (eInfo.cpf) excluidosMap.set(eInfo.cpf, eInfo)
+        })
+      } catch (err) {
+        console.warn('[validateImportRows] Erro ao buscar excluídos para prévia:', err)
+      }
+    }
+
     // 3. Buscar mensalidades existentes para os membros encontrados
     const uniqueMemberIds = Array.from(new Set(Array.from(memberMap.values()).map((m) => m.id)))
     const existingPaymentsByMember = new Map<
@@ -838,6 +883,8 @@ export async function validateImportRows(
     // 4. Classificar cada linha do CSV
     // Acompanha linhas já consumidas nesta própria rodada para manter integridade
     const matchedPaymentIdsInPreview = new Set<string>()
+    let excluidosCriados = 0
+    let cpfNaoEncontradoCount = 0
 
     rows.forEach((row, idx) => {
       const lineIndex = idx + 2
@@ -847,13 +894,50 @@ export async function validateImportRows(
       const cleanCpf = normalizeCpf(rawMemberVal)
       const memberInfo =
         memberMap.get(rawMemberVal) || (cleanCpf ? memberMap.get(cleanCpf) : undefined)
+      const excluidoInfo = !memberInfo
+        ? excluidosMap.get(rawMemberVal) || (cleanCpf ? excluidosMap.get(cleanCpf) : undefined)
+        : undefined
 
       const rawMesRef = mesRefCol ? String(row[mesRefCol] || '').trim() : ''
       const parsedIso = parseDateToIso(rawMesRef)
       const yearMonth = parsedIso ? parsedIso.substring(0, 7) : ''
 
-      if (!memberInfo || !yearMonth) {
-        // Se não localizou o membro ainda ou competência indefinida, conta como nova
+      // Caso 1: Encontrado em excluidos
+      if (excluidoInfo) {
+        excluidosCriados++
+        const dtFmt = excluidoInfo.data_exclusao
+          ? new Date(excluidoInfo.data_exclusao).toLocaleDateString('pt-BR')
+          : 'data não informada'
+        const motFmt = excluidoInfo.motivo || 'motivo não informado'
+        excecoesInfo.push({
+          lineIndex,
+          cpfOrId: cleanCpf || rawMemberVal,
+          nomeAssociado: excluidoInfo.nome,
+          mesReferencia: yearMonth || rawMesRef,
+          motivo: `Associado excluído (${motFmt} em ${dtFmt}) — será registrado pagamento sem vínculo com status pago`,
+          tipo: 'excluido',
+        })
+        return
+      }
+
+      // Caso 2: Não encontrado em members nem em excluidos
+      if (!memberInfo) {
+        cpfNaoEncontradoCount++
+        const rawNome =
+          row['nome'] || row['NOME'] || row['Nome'] || row['associado'] || row['ASSOCIADO'] || ''
+        excecoesInfo.push({
+          lineIndex,
+          cpfOrId: cleanCpf || rawMemberVal,
+          nomeAssociado: rawNome,
+          mesReferencia: yearMonth || rawMesRef,
+          motivo:
+            'CPF não encontrado nem em associados ativos nem em excluídos — não será criado lançamento',
+          tipo: 'cpf_nao_encontrado',
+        })
+        return
+      }
+
+      if (!yearMonth) {
         novasCriadas++
         return
       }
@@ -929,6 +1013,8 @@ export async function validateImportRows(
       novasCriadas,
       relacionadasAtualizadas,
       jaPagasNaoDuplicadas,
+      excluidosCriados,
+      cpfNaoEncontradoCount,
       excecoesInfo,
     }
   }
@@ -1237,6 +1323,10 @@ export async function executeImport(
   // Cache e acompanhamento para deduplicação da coleção payments
   const isPaymentsCollection = collectionDef.id === 'payments'
   const paymentsMemberCache = new Map<string, { id: string; cpf: string; nome: string }>()
+  const paymentsExcluidosCache = new Map<
+    string,
+    { id: string; cpf: string; nome: string; motivo?: string; data_exclusao?: string }
+  >()
   const paymentsMatchedIds = new Set<string>()
 
   let isCancelled = false
@@ -1333,7 +1423,7 @@ export async function executeImport(
         // ----------------------------------------------------
         // LÓGICA ESPECIAL DE DEDUPLICAÇÃO PARA COLEÇÃO PAYMENTS
         // ----------------------------------------------------
-        let actionToPerform: 'create' | 'update' | 'skip_already_paid' = 'create'
+        let actionToPerform: 'create' | 'update' | 'skip_already_paid' | 'skip_unfound' = 'create'
         let targetPaymentId: string | null = null
         let payloadToSave: Record<string, unknown> = payload
 
@@ -1341,7 +1431,7 @@ export async function executeImport(
           const rawMemberVal = String(payload.member || '').trim()
           const cleanCpf = normalizeCpf(rawMemberVal)
 
-          // 1. Resolver member (usando cache local)
+          // 1. Resolver member ativo em `members` (usando cache local)
           let memberRecord = paymentsMemberCache.get(rawMemberVal)
           if (!memberRecord && cleanCpf) {
             memberRecord = paymentsMemberCache.get(cleanCpf)
@@ -1369,9 +1459,81 @@ export async function executeImport(
             }
           }
 
-          const targetMemberId = memberRecord ? memberRecord.id : rawMemberVal
-          // Ajusta o payload.member para o ID real do membro se localizado
-          payload.member = targetMemberId
+          // Se não encontrou em members, pesquisar na coleção `excluidos`
+          let excluidoRecord:
+            | { id: string; cpf: string; nome: string; motivo?: string; data_exclusao?: string }
+            | undefined
+          if (!memberRecord) {
+            excluidoRecord = paymentsExcluidosCache.get(rawMemberVal)
+            if (!excluidoRecord && cleanCpf) {
+              excluidoRecord = paymentsExcluidosCache.get(cleanCpf)
+            }
+
+            if (!excluidoRecord) {
+              try {
+                const filterCond =
+                  cleanCpf && cleanCpf.length === 11
+                    ? `cpf = '${cleanCpf}' || id = '${rawMemberVal}'`
+                    : `id = '${rawMemberVal}' || cpf = '${rawMemberVal}'`
+                const foundExcluidos = await pb.collection('excluidos').getList(1, 1, {
+                  filter: filterCond,
+                  fields: 'id,cpf,nome,motivo,data_exclusao',
+                  requestKey: null,
+                })
+                if (foundExcluidos.items.length > 0) {
+                  const e = foundExcluidos.items[0]
+                  excluidoRecord = {
+                    id: e.id,
+                    cpf: normalizeCpf(e.cpf),
+                    nome: e.nome || '',
+                    motivo: e.motivo || '',
+                    data_exclusao: e.data_exclusao || '',
+                  }
+                  paymentsExcluidosCache.set(e.id, excluidoRecord)
+                  if (excluidoRecord.cpf)
+                    paymentsExcluidosCache.set(excluidoRecord.cpf, excluidoRecord)
+                }
+              } catch (err) {
+                console.warn(`[Importador] Falha ao consultar excluído ${rawMemberVal}:`, err)
+              }
+            }
+          }
+
+          // REGRA DE EXCLUSÃO: Se encontrado em `excluidos`
+          if (!memberRecord && excluidoRecord) {
+            const dtFmt = excluidoRecord.data_exclusao
+              ? new Date(excluidoRecord.data_exclusao).toLocaleDateString('pt-BR')
+              : 'data não informada'
+            const motFmt = excluidoRecord.motivo || 'motivo não informado'
+            const prevObs = payload.observacao ? `${payload.observacao} | ` : ''
+            const obsPadronizada = `${prevObs}Associado excluído (${motFmt} em ${dtFmt}) — pagamento registrado via arquivo mensal (Linha ${lineIndex})`
+
+            delete payload.member // NÃO vincular member (relação fica vazia)
+            payload.cpf = excluidoRecord.cpf || cleanCpf
+            payload.nome = excluidoRecord.nome
+            payload.status = 'pago' // Status SEMPRE pago
+            payload.observacao = obsPadronizada
+
+            actionToPerform = 'create'
+            payloadToSave = payload
+          } else if (!memberRecord && !excluidoRecord) {
+            // REGRA: Não encontrado em members nem em excluidos: classificar como exceção SEM tentar criar
+            actionToPerform = 'skip_unfound'
+            failed++
+            failures.push({
+              lineIndex,
+              nameOrKey,
+              reason: `CPF não encontrado nem em associados ativos nem em excluídos (Linha ${lineIndex})`,
+              rawRow: row,
+            })
+            lastProcessedLine = lineIndex
+            resumeFromCsvLine = lineIndex + 1
+            processedCount++
+            continue
+          } else {
+            const targetMemberId = memberRecord ? memberRecord.id : rawMemberVal
+            payload.member = targetMemberId
+          }
 
           // 2. Extrair mês de referência
           const mesRefStr = String(payload.mes_referencia || '')

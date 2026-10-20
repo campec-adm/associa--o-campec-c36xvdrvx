@@ -53,10 +53,16 @@ export interface PaymentMatchCandidate {
   lineIndex: number
   cpf: string
   nomeAssociado: string
-  memberId: string
+  memberId?: string
+  isExcluido?: boolean
+  detalheExclusao?: {
+    motivo?: string
+    dataExclusao?: string
+    operador?: string
+  }
   mesReferencia: string
   mesReferenciaIso: string
-  paymentId: string
+  paymentId?: string // undefined quando for inserção de novo pagamento de associado excluído
   valorEsperado: number
   valorPago: number
   diferenca: number
@@ -441,7 +447,7 @@ export async function previewPaymentFile(params: {
     })
   })
 
-  // 2. Buscar associados existentes no PocketBase pelos CPFs limpos
+  // 2. Buscar associados ativos em `members` pelos CPFs limpos
   const cpfsToLookup = Array.from(new Set(parsedRows.map((r) => r.cpfClean)))
   const membersByCpf = new Map<
     string,
@@ -479,6 +485,47 @@ export async function previewPaymentFile(params: {
       })
     } catch (err) {
       console.error('[previewPaymentFile] Erro ao buscar membros por CPF:', err)
+    }
+  }
+
+  // 2.1 Para CPFs NÃO localizados em `members`, buscar na coleção `excluidos`
+  const cpfsMissingInMembers = cpfsToLookup.filter((c) => !membersByCpf.has(c))
+  const excluidosByCpf = new Map<
+    string,
+    {
+      id: string
+      cpf: string
+      nome: string
+      motivo?: string
+      data_exclusao?: string
+      operador?: string
+      valormensal?: number
+    }
+  >()
+
+  for (let i = 0; i < cpfsMissingInMembers.length; i += CHUNK_SIZE) {
+    const chunk = cpfsMissingInMembers.slice(i, i + CHUNK_SIZE)
+    const filter = chunk.map((c) => `cpf = '${c}'`).join(' || ')
+    try {
+      const records = await pb.collection('excluidos').getFullList({
+        filter,
+        fields: 'id,cpf,nome,motivo,data_exclusao,operador,valormensal',
+        requestKey: null,
+      })
+      records.forEach((rec) => {
+        const cClean = normalizeCpf(rec.cpf)
+        excluidosByCpf.set(cClean, {
+          id: rec.id,
+          cpf: cClean,
+          nome: rec.nome || '',
+          motivo: rec.motivo || '',
+          data_exclusao: rec.data_exclusao || '',
+          operador: rec.operador || '',
+          valormensal: Number(rec.valormensal) || 105.0,
+        })
+      })
+    } catch (err) {
+      console.error('[previewPaymentFile] Erro ao buscar excluídos por CPF:', err)
     }
   }
 
@@ -573,15 +620,26 @@ export async function previewPaymentFile(params: {
       return
     }
 
-    // Regra 3: Localizar associado pelo CPF
+    // Regra 3: Localizar associado pelo CPF (primeiro em members; se não encontrar, em excluidos)
     const member = membersByCpf.get(row.cpfClean)
-    if (!member) {
+    const excluido = !member ? excluidosByCpf.get(row.cpfClean) : undefined
+
+    // Se NÃO encontrar em members nem em excluidos: classificar como exceção "CPF não encontrado"
+    if (!member && !excluido) {
+      const rawNome =
+        row.rawRow['nome'] ||
+        row.rawRow['NOME'] ||
+        row.rawRow['Nome'] ||
+        row.rawRow['associado'] ||
+        row.rawRow['ASSOCIADO'] ||
+        ''
       excecoes.push({
         lineIndex: row.lineIndex,
         tipo: 'cpf_nao_encontrado',
         tipoLabel: EXCEPTION_TYPE_LABELS.cpf_nao_encontrado,
-        motivo: `CPF não encontrado na base de associados ativos.`,
+        motivo: `CPF não localizado nem em associados ativos (members) nem em excluídos (excluidos).`,
         cpf: row.cpfClean,
+        nomeAssociado: rawNome,
         mesReferencia: row.mesReferenciaAnoMes,
         valorPago: row.valorPago,
         codigo: row.codigoRaw,
@@ -591,7 +649,48 @@ export async function previewPaymentFile(params: {
       return
     }
 
-    // Regra 3: Localizar mensalidade PENDENTE do associado naquele mês de referência
+    // Se ENCONTRAR em excluidos:
+    // Registrar o pagamento com status pago, origem da importação e observação padronizada
+    // citando a exclusão (ex.: "Associado excluído (motivo/data) — pagamento registrado via arquivo mensal"),
+    // gravando também cpf e nome em campos de texto; SEM vincular member (relação fica vazia).
+    if (excluido) {
+      const dataExclFmt = excluido.data_exclusao
+        ? new Date(excluido.data_exclusao).toLocaleDateString('pt-BR')
+        : 'data não informada'
+      const motivoExcl = excluido.motivo || 'motivo não informado'
+      const obsTexto = `Associado excluído (${motivoExcl} em ${dataExclFmt}) — pagamento registrado via arquivo mensal [COD ${row.codigoRaw} - ${row.origemUnificada}] - Arquivo: ${fileName}`
+
+      linhasValidasParaBaixa.push({
+        lineIndex: row.lineIndex,
+        cpf: row.cpfClean,
+        nomeAssociado: excluido.nome,
+        memberId: undefined,
+        isExcluido: true,
+        detalheExclusao: {
+          motivo: excluido.motivo,
+          dataExclusao: excluido.data_exclusao,
+          operador: excluido.operador,
+        },
+        mesReferencia: row.mesReferenciaAnoMes,
+        mesReferenciaIso: row.mesReferenciaIso,
+        paymentId: undefined, // Criação de novo pagamento órfão com status pago
+        valorEsperado: row.valorPago,
+        valorPago: row.valorPago,
+        diferenca: 0,
+        temDiferencaTolerada: false,
+        codigo: row.codigoRaw,
+        formaCobranca: row.formaCobranca,
+        formaCobrancaLabel: row.formaCobrancaLabel,
+        origemUnificada: row.origemUnificada,
+        dataPagamentoIso: row.dataPagamentoIso,
+        dataPagamentoCompact: row.dataPagamentoCompact,
+        observacaoGerada: obsTexto,
+        rawRow: row.rawRow,
+      })
+      return
+    }
+
+    // Regra 3 (associado ativo em members): Localizar mensalidade PENDENTE do associado naquele mês de referência
     const memberPayments = paymentsByMemberAndMonth.get(member.id) || []
     const refYearMonth = row.mesReferenciaAnoMes // ex "2026-09"
 
@@ -734,7 +833,9 @@ export async function executePaymentFileBatch(
   const { fileName, operadorNome, baixarComDivergenciaValor, onProgress, signal } = options
 
   const itemsToProcess: Array<{
-    paymentId: string
+    action: 'create_excluido' | 'update_payment'
+    paymentId?: string
+    mesReferenciaIso?: string
     valor: number
     dataPagamento: string
     formaCobranca: PaymentMethod
@@ -749,18 +850,38 @@ export async function executePaymentFileBatch(
   // 1. Linhas válidas diretas
   preview.linhasValidasParaBaixa.forEach((item) => {
     const obsComOperador = `${item.observacaoGerada} - Operador: ${operadorNome}`
-    itemsToProcess.push({
-      paymentId: item.paymentId,
-      valor: item.valorPago,
-      dataPagamento: item.dataPagamentoIso,
-      formaCobranca: item.formaCobranca,
-      origem: item.origemUnificada,
-      observacao: obsComOperador,
-      lineIndex: item.lineIndex,
-      isDivergencia: false,
-      cpf: item.cpf,
-      nome: item.nomeAssociado,
-    })
+    if (item.isExcluido || !item.paymentId) {
+      // Associado excluído: criar pagamento novo sem vincular member (relação vazia),
+      // gravando cpf e nome em texto, status pago, origem e observação padronizada
+      itemsToProcess.push({
+        action: 'create_excluido',
+        mesReferenciaIso: item.mesReferenciaIso,
+        valor: item.valorPago,
+        dataPagamento: item.dataPagamentoIso,
+        formaCobranca: item.formaCobranca,
+        origem: item.origemUnificada,
+        observacao: obsComOperador,
+        lineIndex: item.lineIndex,
+        isDivergencia: false,
+        cpf: item.cpf,
+        nome: item.nomeAssociado,
+      })
+    } else {
+      // Associado ativo: atualizar pagamento pendente existente
+      itemsToProcess.push({
+        action: 'update_payment',
+        paymentId: item.paymentId,
+        valor: item.valorPago,
+        dataPagamento: item.dataPagamentoIso,
+        formaCobranca: item.formaCobranca,
+        origem: item.origemUnificada,
+        observacao: obsComOperador,
+        lineIndex: item.lineIndex,
+        isDivergencia: false,
+        cpf: item.cpf,
+        nome: item.nomeAssociado,
+      })
+    }
   })
 
   // 2. Se a opção de aceitar divergência estiver marcada, inclui as exceções de valor_divergente que possuem paymentIdPendente
@@ -778,6 +899,7 @@ export async function executePaymentFileBatch(
         const obs = `Baixa parcial/divergente via arquivo [COD ${codeNorm} - ${origemLabel}] - Arquivo: ${fileName} - Valor original R$ ${exc.valorEsperado?.toFixed(2)}, pago R$ ${exc.valorPago.toFixed(2)} (dif: R$ ${difStr}) - Aceito pelo operador: ${operadorNome}`
 
         itemsToProcess.push({
+          action: 'update_payment',
           paymentId: exc.paymentIdPendente,
           valor: exc.valorPago,
           dataPagamento: exc.dataPagamento
@@ -813,18 +935,38 @@ export async function executePaymentFileBatch(
     await Promise.all(
       chunk.map(async (item) => {
         try {
-          await pb.collection('payments').update(
-            item.paymentId,
-            {
-              status: 'pago', // Regra 1: Status na importação é SEMPRE "pago" (fixo)
-              valor: item.valor,
-              data_pagamento: item.dataPagamento,
-              forma_cobranca: item.formaCobranca,
-              origem: item.origem, // Regra 2: Forma de Cobrança e Origem unificados do CODIGO
-              observacao: item.observacao,
-            },
-            { requestKey: null },
-          )
+          if (item.action === 'create_excluido') {
+            // Pagamento de associado excluído: criar pagamento sem member
+            await pb.collection('payments').create(
+              {
+                status: 'pago',
+                valor: item.valor,
+                data_pagamento: item.dataPagamento,
+                forma_cobranca: item.formaCobranca,
+                origem: item.origem,
+                observacao: item.observacao,
+                mes_referencia: item.mesReferenciaIso || new Date().toISOString(),
+                cpf: item.cpf,
+                nome: item.nome,
+                operador: operadorNome,
+              },
+              { requestKey: null },
+            )
+          } else if (item.paymentId) {
+            await pb.collection('payments').update(
+              item.paymentId,
+              {
+                status: 'pago', // Regra 1: Status na importação é SEMPRE "pago" (fixo)
+                valor: item.valor,
+                data_pagamento: item.dataPagamento,
+                forma_cobranca: item.formaCobranca,
+                origem: item.origem, // Regra 2: Forma de Cobrança e Origem unificados do CODIGO
+                observacao: item.observacao,
+                operador: operadorNome,
+              },
+              { requestKey: null },
+            )
+          }
 
           baixasAplicadas++
           if (item.isDivergencia) {
@@ -833,7 +975,7 @@ export async function executePaymentFileBatch(
           totalValorBaixado += item.valor
         } catch (err) {
           console.error(
-            `[executePaymentFileBatch] Falha ao atualizar pagamento ${item.paymentId}:`,
+            `[executePaymentFileBatch] Falha ao gravar pagamento (linha ${item.lineIndex}):`,
             err,
           )
           falhasAoGravar.push({
@@ -843,7 +985,7 @@ export async function executePaymentFileBatch(
             motivo: err instanceof Error ? err.message : 'Falha na comunicação ao gravar baixa',
             cpf: item.cpf,
             nomeAssociado: item.nome,
-            mesReferencia: '',
+            mesReferencia: item.mesReferenciaIso || '',
             valorPago: item.valor,
             rawRow: {},
           })
