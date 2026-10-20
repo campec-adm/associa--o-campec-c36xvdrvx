@@ -79,7 +79,11 @@ import { DocumentBatchImportModal } from '@/components/DocumentBatchImportModal'
 import { DocumentPreviewModal } from '@/components/DocumentPreviewModal'
 import { getCategoriaLabel } from '@/lib/constants/categories'
 import { getFormaDescontoLabel } from '@/lib/constants/paymentMethods'
-import { formatCompetenciaExtenso } from '@/lib/competencia'
+import {
+  formatCompetenciaExtenso,
+  isCompetenciaVencida,
+  isCompetenciaMesCorrente,
+} from '@/lib/competencia'
 
 import {
   AlertDialog,
@@ -259,6 +263,16 @@ export default function MemberDetailPage() {
     : ''
   const motivoExclusaoFormatado = excluidoRecord?.motivo || 'motivo não informado'
   const operadorExclusao = excluidoRecord?.operador || 'Operador não informado'
+
+  // Regra de adimplência do associado:
+  // Mensalidade pendente do mês corrente NÃO é atraso. Atraso somente com mês vencido.
+  const atrasados = payments.filter(
+    (p) => p.status !== 'pago' && isCompetenciaVencida(p.mes_referencia),
+  )
+  const pendentesMesCorrente = payments.filter(
+    (p) => p.status !== 'pago' && isCompetenciaMesCorrente(p.mes_referencia),
+  )
+  const isAdimplente = atrasados.length === 0
 
   const handleConfirmExclusao = async () => {
     if (!member) return
@@ -497,6 +511,31 @@ export default function MemberDetailPage() {
                     {isIsento ? 'R$ 0,00 (Isento)' : `R$ ${(member.valormensal || 0).toFixed(2)}`}
                   </strong>
                 </span>
+                {!isIsento && !isExcluido && (
+                  <span>
+                    Situação:{' '}
+                    <span
+                      className={`inline-flex items-center gap-1 font-semibold px-2 py-0.5 rounded-full text-[11px] ${
+                        isAdimplente
+                          ? pendentesMesCorrente.length > 0
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-amber-50 text-amber-800 border border-amber-300'
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          isAdimplente ? 'bg-emerald-500' : 'bg-amber-500'
+                        }`}
+                      />
+                      {isAdimplente
+                        ? pendentesMesCorrente.length > 0
+                          ? 'Adimplente (Mês corrente a compensar)'
+                          : 'Adimplente'
+                        : `Inadimplente (${atrasados.length} mês vencido)`}
+                    </span>
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -1199,13 +1238,23 @@ export default function MemberDetailPage() {
                             <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100">
                               Pago
                             </Badge>
-                          ) : p.status === 'atrasado' ? (
-                            <Badge className="bg-red-100 text-red-800 hover:bg-red-100">
-                              Atrasado
+                          ) : isCompetenciaVencida(p.mes_referencia) ? (
+                            <Badge
+                              title="Competência de mês anterior vencida em aberto"
+                              className="bg-red-100 text-red-800 hover:bg-red-100"
+                            >
+                              Atrasado (Mês Vencido)
+                            </Badge>
+                          ) : isCompetenciaMesCorrente(p.mes_referencia) ? (
+                            <Badge
+                              title="Competência do mês corrente — não é atraso (aguarda arquivo de compensação)"
+                              className="bg-blue-100 text-blue-800 hover:bg-blue-100"
+                            >
+                              Mês Corrente (Pendente)
                             </Badge>
                           ) : (
                             <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">
-                              Pendente
+                              Pendente (Futuro)
                             </Badge>
                           )}
                         </td>

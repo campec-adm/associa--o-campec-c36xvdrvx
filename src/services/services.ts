@@ -7,6 +7,7 @@ import {
   Member,
   Payment,
 } from '@/types/association'
+import { isCompetenciaVencida, isCompetenciaMesCorrente } from '@/lib/competencia'
 
 // =================== SERVIÇOS / PROFISSIONAIS ===================
 export async function getServices() {
@@ -461,35 +462,51 @@ export async function unblockDaySlots(params: {
 
 // =================== VERIFICAÇÃO DE ADIMPLÊNCIA ===================
 /**
- * Retorna se o associado está inadimplente (tem mensalidades com status 'atrasado' ou 'pendente' com mes_referencia já vencido)
+ * Retorna se o associado está inadimplente.
+ *
+ * REGRA DO NEGÓCIO (decisão da administração):
+ * - Mensalidade pendente do MÊS CORRENTE NÃO é atraso / NÃO acende inadimplência.
+ * - Inadimplência ocorre SOMENTE com MÊS VENCIDO: competência de mês ANTERIOR ao atual.
+ * - Compara o mês de competência (mes_referencia) com o mês atual via helpers de competencia.ts,
+ *   sem conversão indevida de fuso UTC vs Brasil.
+ *
  * 🟢 verde = adimplente
- * 🟡 amarelo = inadimplente
+ * 🟡 amarelo = inadimplente (possui mês anterior vencido em aberto)
  */
-export async function checkMemberAdimplencia(memberId: string): Promise<{
+export async function checkMemberAdimplencia(
+  memberId: string,
+  referenceDate = new Date(),
+): Promise<{
   isAdimplente: boolean
   atrasadosCount: number
   pendentesCount: number
+  mesCorrentePendente: boolean
 }> {
   try {
     const payments = await pb.collection('payments').getFullList<Payment>({
       filter: `member = '${memberId}' && (status = 'atrasado' || status = 'pendente')`,
     })
 
-    const now = new Date()
     let atrasadosCount = 0
     let pendentesCount = 0
+    let mesCorrentePendente = false
 
     for (const p of payments) {
-      if (p.status === 'atrasado') {
+      if (p.status === 'pago') continue
+
+      const isVencido = isCompetenciaVencida(p.mes_referencia, referenceDate)
+      const isCorrente = isCompetenciaMesCorrente(p.mes_referencia, referenceDate)
+
+      if (isVencido) {
+        // Competência de mês anterior não paga = atraso real que gera inadimplência
         atrasadosCount++
-      } else if (p.status === 'pendente') {
-        // Se a data de referência já passou do mês corrente, considera em atraso
-        const refDate = new Date(p.mes_referencia)
-        if (refDate < now) {
-          atrasadosCount++
-        } else {
-          pendentesCount++
-        }
+      } else if (isCorrente) {
+        // Competência do mês corrente não é atraso; apenas pendente
+        pendentesCount++
+        mesCorrentePendente = true
+      } else {
+        // Competência futura pendente
+        pendentesCount++
       }
     }
 
@@ -498,10 +515,16 @@ export async function checkMemberAdimplencia(memberId: string): Promise<{
       isAdimplente,
       atrasadosCount,
       pendentesCount,
+      mesCorrentePendente,
     }
   } catch (err) {
     console.warn('Erro ao checar adimplência:', err)
-    return { isAdimplente: true, atrasadosCount: 0, pendentesCount: 0 }
+    return {
+      isAdimplente: true,
+      atrasadosCount: 0,
+      pendentesCount: 0,
+      mesCorrentePendente: false,
+    }
   }
 }
 

@@ -129,3 +129,73 @@ export function formatCompetenciaAbrev(raw?: string | null, fallback = '-'): str
   const nomeMes = MESES_ABREV[parsed.month - 1]
   return `${nomeMes} de ${parsed.year}`
 }
+
+/**
+ * Retorna ano e mês correntes (1 a 12) a partir de uma data de referência (padrão: agora).
+ */
+export function getCurrentCompetencia(referenceDate = new Date()): ParsedCompetencia {
+  const year = referenceDate.getFullYear()
+  const month = referenceDate.getMonth() + 1
+  return {
+    year,
+    month,
+    yearMonth: `${year}-${String(month).padStart(2, '0')}`,
+  }
+}
+
+/**
+ * Retorna se a competência informada é de um MÊS ANTERIOR ao mês atual (mês vencido).
+ *
+ * REGRA DO NEGÓCIO:
+ * - Mês corrente (ex: outubro/2026 em outubro/2026) -> NÃO é vencido (retorna false).
+ * - Mês futuro (ex: novembro/2026) -> NÃO é vencido (retorna false).
+ * - Mês anterior (ex: setembro/2026 ou anterior) -> É vencido (retorna true).
+ *
+ * Utiliza parseCompetenciaParts para extrair o ano e o mês diretamente da string
+ * (ex: "2026-10-01 00:00:00.000Z"), SEM aplicar conversão de fuso horário UTC vs Brasil.
+ */
+export function isCompetenciaVencida(
+  rawCompetencia?: string | null,
+  referenceDate = new Date(),
+): boolean {
+  const parsed = parseCompetenciaParts(rawCompetencia)
+  if (!parsed) return false
+
+  const currentYear = referenceDate.getFullYear()
+  const currentMonth = referenceDate.getMonth() + 1
+
+  if (parsed.year < currentYear) return true
+  if (parsed.year > currentYear) return false
+  return parsed.month < currentMonth
+}
+
+/**
+ * Retorna se a competência informada coincide com o mês corrente.
+ */
+export function isCompetenciaMesCorrente(
+  rawCompetencia?: string | null,
+  referenceDate = new Date(),
+): boolean {
+  const parsed = parseCompetenciaParts(rawCompetencia)
+  if (!parsed) return false
+
+  const currentYear = referenceDate.getFullYear()
+  const currentMonth = referenceDate.getMonth() + 1
+
+  return parsed.year === currentYear && parsed.month === currentMonth
+}
+
+/**
+ * Avalia se uma mensalidade é considerada em atraso (inadimplente).
+ *
+ * Uma mensalidade só é atraso se NÃO estiver paga E sua competência for de mês vencido
+ * (anterior ao mês corrente). Mensalidade do mês corrente pendente NÃO é atraso.
+ */
+export function isMensalidadeAtrasada(
+  payment?: { status?: string | null; mes_referencia?: string | null } | null,
+  referenceDate = new Date(),
+): boolean {
+  if (!payment) return false
+  if (payment.status === 'pago') return false
+  return isCompetenciaVencida(payment.mes_referencia, referenceDate)
+}
