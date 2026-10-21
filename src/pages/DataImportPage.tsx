@@ -24,6 +24,7 @@ import {
 import { PaymentFileImportSection } from '@/components/PaymentFileImportSection'
 import pb from '@/lib/pocketbase/client'
 import { useToast } from '@/hooks/use-toast'
+import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -63,6 +64,7 @@ import {
 
 export function DataImportPage() {
   const { toast } = useToast()
+  const { user } = useAuth()
 
   // Suporte a aba via query param: por padrão abre em 'collections' (Importação de Bases & Associados - Opção B).
   // Suporta ?aba=baixa / ?aba=payments_file para abrir direto na Baixa de Mensalidades por Arquivo.
@@ -121,6 +123,9 @@ export function DataImportPage() {
   const [previewExceptionsFilter, setPreviewExceptionsFilter] = useState<
     'all' | 'ja_paga' | 'pendente_atualizar'
   >('all')
+  const [previewMembersExceptionsFilter, setPreviewMembersExceptionsFilter] = useState<
+    'all' | 'atualizacao' | 'novo'
+  >('all')
 
   // 7. Execução e Progresso
   const [isExecuting, setIsExecuting] = useState(false)
@@ -130,6 +135,7 @@ export function DataImportPage() {
     inserted: number
     updated?: number
     alreadyPaidSkipped?: number
+    membersUpdatedCount?: number
     failed: number
     ignored: number
     percent: number
@@ -146,6 +152,7 @@ export function DataImportPage() {
     inserted: 0,
     updated: 0,
     alreadyPaidSkipped: 0,
+    membersUpdatedCount: 0,
     failed: 0,
     ignored: 0,
     percent: 0,
@@ -360,6 +367,7 @@ export function DataImportPage() {
       }
 
       // 2. Executa a carga em lotes adaptativos
+      const operatorName = user?.name || user?.nome_completo || user?.email || 'Importador CSV'
       const result = await executeImport({
         collectionDef: activeCollection,
         rows: csvRows,
@@ -367,6 +375,7 @@ export function DataImportPage() {
         ignoreErrors: ignoreValidationErrors,
         batchSize: 500,
         startRowIndex: startIndex,
+        operatorName,
         onProgress: (p) => setProgressState(p),
         signal: abortController.signal,
       })
@@ -389,7 +398,9 @@ export function DataImportPage() {
         const customDescription =
           activeCollection.id === 'payments'
             ? `${result.inserted.toLocaleString('pt-BR')} criadas, ${result.updated.toLocaleString('pt-BR')} relacionadas/atualizadas e ${result.alreadyPaidSkipped.toLocaleString('pt-BR')} já pagas (não duplicadas).`
-            : `${result.inserted.toLocaleString('pt-BR')} registros importados na coleção ${activeCollection.title}.`
+            : activeCollection.id === 'members'
+              ? `${result.inserted.toLocaleString('pt-BR')} novos associados incluídos, ${(result.membersUpdatedCount ?? result.updated ?? 0).toLocaleString('pt-BR')} já cadastrados atualizados.`
+              : `${result.inserted.toLocaleString('pt-BR')} registros importados na coleção ${activeCollection.title}.`
 
         toast({
           title: 'Importação Finalizada!',
@@ -1039,6 +1050,166 @@ export function DataImportPage() {
                 </div>
               )}
 
+              {/* Card Especial de Atualização de Associados Já Cadastrados (members) */}
+              {activeCollection.id === 'members' && validation.membersPreview && (
+                <Card className="border-blue-300 bg-blue-50/30 shadow-sm">
+                  <CardHeader className="pb-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <CardTitle className="text-sm font-bold text-blue-950 flex items-center gap-2">
+                          <Users className="h-4 w-4 text-blue-700" />
+                          Prévia de Atualização de Associados Existentes
+                        </CardTitle>
+                        <CardDescription className="text-xs text-blue-800">
+                          Identificação prévia por CPF ou Código/Controle. Registros já cadastrados
+                          serão atualizados com os novos dados mapeados sem gerar duplicidade.
+                        </CardDescription>
+                      </div>
+                      <Badge className="bg-blue-700 text-white text-[10px] w-fit font-semibold">
+                        Atualização Automática Ativa
+                      </Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    {/* Contadores da prévia de associados */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="p-3 rounded-lg bg-white border border-teal-200 shadow-2xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold text-teal-800 uppercase">
+                            Novos Associados a Criar
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className="border-teal-300 text-teal-700 text-[10px]"
+                          >
+                            novos
+                          </Badge>
+                        </div>
+                        <div className="text-2xl font-bold text-teal-950 mt-1">
+                          {validation.membersPreview.novosCriados.toLocaleString('pt-BR')}
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          CPF ou controle não localizados na base; serão inseridos como novos
+                          registros.
+                        </p>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-white border border-blue-200 shadow-2xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold text-blue-800 uppercase">
+                            Já Cadastrados — Serão Atualizados
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className="border-blue-300 text-blue-700 text-[10px]"
+                          >
+                            atualização
+                          </Badge>
+                        </div>
+                        <div className="text-2xl font-bold text-blue-950 mt-1">
+                          {validation.membersPreview.jaCadastradosAtualizados.toLocaleString(
+                            'pt-BR',
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Localizados por CPF ou Controle; campos mapeados do CSV serão atualizados.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Tabela de Exceções Informativas de Associados */}
+                    {validation.membersPreview.excecoesInfo.length > 0 && (
+                      <div className="border border-blue-200/80 rounded-lg bg-white overflow-hidden">
+                        <div className="p-3 bg-blue-50/70 border-b border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
+                            <Info className="h-3.5 w-3.5 text-blue-700" />
+                            Associados que serão Atualizados (
+                            {validation.membersPreview.excecoesInfo.length})
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <Button
+                              size="sm"
+                              variant={
+                                previewMembersExceptionsFilter === 'all' ? 'default' : 'outline'
+                              }
+                              onClick={() => setPreviewMembersExceptionsFilter('all')}
+                              className="h-6 text-[10px] px-2"
+                            >
+                              Todos ({validation.membersPreview.excecoesInfo.length})
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant={
+                                previewMembersExceptionsFilter === 'atualizacao'
+                                  ? 'default'
+                                  : 'outline'
+                              }
+                              onClick={() => setPreviewMembersExceptionsFilter('atualizacao')}
+                              className="h-6 text-[10px] px-2"
+                            >
+                              Atualizados ({validation.membersPreview.jaCadastradosAtualizados})
+                            </Button>
+                          </div>
+                        </div>
+
+                        <div className="max-h-60 overflow-y-auto">
+                          <table className="w-full text-left text-xs">
+                            <thead className="sticky top-0 bg-slate-50 text-slate-600 border-b border-slate-200">
+                              <tr>
+                                <th className="py-2 px-3 font-semibold w-16">Linha</th>
+                                <th className="py-2 px-3 font-semibold w-28">CPF</th>
+                                <th className="py-2 px-3 font-semibold w-20">Controle</th>
+                                <th className="py-2 px-3 font-semibold">Nome</th>
+                                <th className="py-2 px-3 font-semibold">Ação Prevista</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {validation.membersPreview.excecoesInfo
+                                .filter((exc) =>
+                                  previewMembersExceptionsFilter === 'all'
+                                    ? true
+                                    : exc.tipo === previewMembersExceptionsFilter,
+                                )
+                                .slice(0, 100)
+                                .map((exc, idx) => (
+                                  <tr key={idx} className="hover:bg-slate-50/70">
+                                    <td className="py-2 px-3 font-mono font-medium text-slate-700">
+                                      #{exc.lineIndex}
+                                    </td>
+                                    <td className="py-2 px-3 font-mono text-slate-800">
+                                      {exc.cpf || '-'}
+                                    </td>
+                                    <td className="py-2 px-3 font-mono text-slate-700">
+                                      {exc.controle ?? '-'}
+                                    </td>
+                                    <td className="py-2 px-3 text-slate-800 truncate max-w-[200px]">
+                                      {exc.nomeAssociado || '-'}
+                                    </td>
+                                    <td className="py-2 px-3">
+                                      <Badge
+                                        variant="outline"
+                                        className="text-[10px] font-medium border-blue-300 bg-blue-50 text-blue-800"
+                                      >
+                                        {exc.motivo}
+                                      </Badge>
+                                    </td>
+                                  </tr>
+                                ))}
+                            </tbody>
+                          </table>
+                          {validation.membersPreview.excecoesInfo.length > 100 && (
+                            <div className="p-2 text-center text-xs text-slate-500 bg-slate-50 border-t border-slate-200">
+                              Exibindo as primeiras 100 de{' '}
+                              {validation.membersPreview.excecoesInfo.length} exceções informativas.
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
               {/* Card Especial de Deduplicação de Mensalidades (payments) */}
               {activeCollection.id === 'payments' && validation.paymentsPreview && (
                 <Card className="border-teal-300 bg-teal-50/30 shadow-sm">
@@ -1547,6 +1718,64 @@ export function DataImportPage() {
                         </div>
                       </div>
                     </div>
+                  ) : activeCollection.id === 'members' ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                      <div className="p-3 rounded-lg bg-teal-50 border border-teal-200">
+                        <div className="text-[10px] font-semibold text-teal-700 uppercase">
+                          Novos Inseridos
+                        </div>
+                        <div className="text-lg font-bold text-teal-900 mt-1">
+                          {progressState.inserted.toLocaleString('pt-BR')}
+                        </div>
+                        <div className="text-[10px] text-teal-700 font-mono">inserted</div>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-blue-50 border border-blue-200">
+                        <div className="text-[10px] font-semibold text-blue-700 uppercase">
+                          Já Existentes — Atualizados
+                        </div>
+                        <div className="text-lg font-bold text-blue-900 mt-1">
+                          {(
+                            progressState.membersUpdatedCount ??
+                            progressState.updated ??
+                            0
+                          ).toLocaleString('pt-BR')}
+                        </div>
+                        <div className="text-[10px] text-blue-700 font-mono">updated</div>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-red-50 border border-red-200">
+                        <div className="text-[10px] font-semibold text-red-700 uppercase">
+                          Linhas com Erro
+                        </div>
+                        <div className="text-lg font-bold text-red-900 mt-1">
+                          {progressState.failed.toLocaleString('pt-BR')}
+                        </div>
+                        <div className="text-[10px] text-red-700 font-mono">failed</div>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                        <div className="text-[10px] font-semibold text-slate-600 uppercase">
+                          Linhas Ignoradas
+                        </div>
+                        <div className="text-lg font-bold text-slate-800 mt-1">
+                          {progressState.ignored.toLocaleString('pt-BR')}
+                        </div>
+                        <div className="text-[10px] text-slate-500 font-mono">ignored</div>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-amber-50 border border-amber-200">
+                        <div className="text-[10px] font-semibold text-amber-700 uppercase">
+                          Registros Zerados
+                        </div>
+                        <div className="text-lg font-bold text-amber-900 mt-1">
+                          {truncateExecutionLog.executed
+                            ? truncateExecutionLog.deletedCount.toLocaleString('pt-BR')
+                            : '0'}
+                        </div>
+                        <div className="text-[10px] text-amber-700 font-mono">truncate</div>
+                      </div>
+                    </div>
                   ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       <div className="p-3 rounded-lg bg-teal-50 border border-teal-200">
@@ -1668,6 +1897,20 @@ export function DataImportPage() {
                             </span>
                           </div>
                         )}
+                        {activeCollection.id === 'members' && (
+                          <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
+                            <Users className="h-3.5 w-3.5 text-blue-700 shrink-0" />
+                            <span>
+                              Resumo de Associados: <strong>{importResult.inserted}</strong> novos
+                              cadastrados,{' '}
+                              <strong>
+                                {importResult.membersUpdatedCount ?? importResult.updated ?? 0}
+                              </strong>{' '}
+                              já existentes — atualizados, <strong>{importResult.failed}</strong>{' '}
+                              erros.
+                            </span>
+                          </div>
+                        )}
                         {importResult.failures.length > 0 && (
                           <Button
                             variant="outline"
@@ -1700,6 +1943,67 @@ export function DataImportPage() {
                   )}
                 </CardContent>
               </Card>
+
+              {/* Tabela de Exceções Informativas na Execução de Associados (se houver registros atualizados) */}
+              {!isExecuting &&
+                importResult &&
+                activeCollection.id === 'members' &&
+                importResult.informativeExceptions &&
+                importResult.informativeExceptions.length > 0 && (
+                  <Card className="border-blue-200 shadow-sm">
+                    <CardHeader className="pb-3 bg-blue-50/40 rounded-t-xl">
+                      <CardTitle className="text-sm font-bold text-blue-900 flex items-center gap-2">
+                        <CheckCircle2 className="h-4 w-4 text-blue-600" />
+                        Associados Já Cadastrados — Atualizados com Sucesso (
+                        {importResult.informativeExceptions.length})
+                      </CardTitle>
+                      <CardDescription className="text-xs text-blue-700">
+                        Os seguintes associados foram localizados na base de dados por CPF ou Código
+                        e tiveram seus campos atualizados conforme o arquivo CSV (fora da lista de
+                        erros).
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="p-0">
+                      <div className="max-h-72 overflow-y-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className="sticky top-0 bg-slate-50 text-slate-600 border-b border-slate-200">
+                            <tr>
+                              <th className="py-2 px-3 font-semibold w-16">Linha</th>
+                              <th className="py-2 px-3 font-semibold w-64">Identificador</th>
+                              <th className="py-2 px-3 font-semibold">Status / Ação</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {importResult.informativeExceptions.slice(0, 100).map((exc, idx) => (
+                              <tr key={idx} className="hover:bg-slate-50/80">
+                                <td className="py-2 px-3 font-mono font-medium text-slate-700">
+                                  #{exc.lineIndex}
+                                </td>
+                                <td className="py-2 px-3 font-semibold text-slate-900 truncate max-w-[240px]">
+                                  {exc.nameOrKey}
+                                </td>
+                                <td className="py-2 px-3">
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px] font-medium border-blue-300 bg-blue-50 text-blue-800"
+                                  >
+                                    {exc.reason}
+                                  </Badge>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                        {importResult.informativeExceptions.length > 100 && (
+                          <div className="p-2 text-center text-xs text-slate-500 bg-slate-50 border-t border-slate-200">
+                            Exibindo os primeiros 100 de {importResult.informativeExceptions.length}{' '}
+                            associados atualizados.
+                          </div>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
 
               {/* Tabela de Falhas na Execução (se houver) */}
               {!isExecuting && importResult && importResult.failures.length > 0 && (

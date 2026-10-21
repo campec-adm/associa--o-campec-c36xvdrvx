@@ -649,6 +649,21 @@ export interface ValidationSummary {
       tipo: 'ja_paga' | 'pendente_atualizar' | 'nova' | 'excluido' | 'cpf_nao_encontrado'
     }[]
   }
+  /**
+   * Estatísticas exclusivas para a coleção members (Associados Ativos)
+   */
+  membersPreview?: {
+    novosCriados: number
+    jaCadastradosAtualizados: number
+    excecoesInfo: {
+      lineIndex: number
+      cpf: string
+      controle?: number
+      nomeAssociado: string
+      motivo: string
+      tipo: 'atualizacao' | 'novo'
+    }[]
+  }
 }
 
 export async function validateImportRows(
@@ -1019,6 +1034,142 @@ export async function validateImportRows(
     }
   }
 
+  // Se for a coleção members (Associados Ativos), realiza pré-análise de duplicidade
+  // para identificar registros que serão atualizados vs novos que serão criados
+  let membersPreview: ValidationSummary['membersPreview'] = undefined
+
+  if (collectionDef.id === 'members') {
+    let novosCriados = 0
+    let jaCadastradosAtualizados = 0
+    const excecoesInfo: NonNullable<ValidationSummary['membersPreview']>['excecoesInfo'] = []
+
+    const cpfCol = mappings['cpf']
+    const controleCol = mappings['controle']
+    const nomeCol = mappings['nome']
+
+    // 1. Extrair CPFs e Controles válidos das linhas sem erros bloqueantes
+    const allCpfs = new Set<string>()
+    const allControles = new Set<number>()
+
+    rows.forEach((r, idx) => {
+      const lineIndex = idx + 2
+      if (errorRowIndices.has(lineIndex)) return
+
+      const rawCpf = cpfCol ? String(r[cpfCol] || '').trim() : ''
+      const cleanCpf = normalizeCpf(rawCpf)
+      if (cleanCpf && isValidCpf(cleanCpf)) {
+        allCpfs.add(cleanCpf)
+      }
+
+      const rawControle = controleCol ? String(r[controleCol] || '').trim() : ''
+      const cleanCtrl = normalizeControle(rawControle)
+      if (cleanCtrl !== undefined && cleanCtrl > 0) {
+        allControles.add(cleanCtrl)
+      }
+    })
+
+    // 2. Buscar members no banco por CPF e por Controle
+    const existingByCpf = new Map<
+      string,
+      { id: string; cpf: string; controle?: number; nome: string }
+    >()
+    const existingByControle = new Map<
+      number,
+      { id: string; cpf: string; controle?: number; nome: string }
+    >()
+
+    const cpfList = Array.from(allCpfs)
+    const controleList = Array.from(allControles)
+    const CHUNK_SIZE = 40
+
+    for (let i = 0; i < cpfList.length; i += CHUNK_SIZE) {
+      const chunk = cpfList.slice(i, i + CHUNK_SIZE)
+      const orFilter = chunk.map((c) => `cpf = '${c}'`).join(' || ')
+      try {
+        const found = await pb.collection('members').getFullList({
+          filter: orFilter,
+          fields: 'id,cpf,controle,nome',
+          requestKey: null,
+        })
+        found.forEach((m) => {
+          const norm = normalizeCpf(m.cpf)
+          const info = {
+            id: m.id,
+            cpf: norm,
+            controle: normalizeControle(m.controle),
+            nome: m.nome || '',
+          }
+          if (norm) existingByCpf.set(norm, info)
+        })
+      } catch (err) {
+        console.warn('[validateImportRows] Erro ao buscar membros por CPF:', err)
+      }
+    }
+
+    for (let i = 0; i < controleList.length; i += CHUNK_SIZE) {
+      const chunk = controleList.slice(i, i + CHUNK_SIZE)
+      const orFilter = chunk.map((c) => `controle = ${c}`).join(' || ')
+      try {
+        const found = await pb.collection('members').getFullList({
+          filter: orFilter,
+          fields: 'id,cpf,controle,nome',
+          requestKey: null,
+        })
+        found.forEach((m) => {
+          const ctrl = normalizeControle(m.controle)
+          const norm = normalizeCpf(m.cpf)
+          const info = {
+            id: m.id,
+            cpf: norm,
+            controle: ctrl,
+            nome: m.nome || '',
+          }
+          if (ctrl) existingByControle.set(ctrl, info)
+        })
+      } catch (err) {
+        console.warn('[validateImportRows] Erro ao buscar membros por Controle:', err)
+      }
+    }
+
+    // 3. Classificar cada linha como 'novo' ou 'atualizacao'
+    rows.forEach((row, idx) => {
+      const lineIndex = idx + 2
+      if (errorRowIndices.has(lineIndex)) return
+
+      const rawCpf = cpfCol ? String(row[cpfCol] || '').trim() : ''
+      const cleanCpf = normalizeCpf(rawCpf)
+      const rawControle = controleCol ? String(row[controleCol] || '').trim() : ''
+      const cleanCtrl = normalizeControle(rawControle)
+      const rawNome = (nomeCol ? row[nomeCol] : '') || row['nome'] || row['NOME'] || ''
+
+      const existingRecord =
+        (cleanCpf ? existingByCpf.get(cleanCpf) : undefined) ||
+        (cleanCtrl ? existingByControle.get(cleanCtrl) : undefined)
+
+      if (existingRecord) {
+        jaCadastradosAtualizados++
+        const matchedByKey =
+          cleanCpf && existingByCpf.has(cleanCpf) ? `CPF ${cleanCpf}` : `Controle ${cleanCtrl}`
+        excecoesInfo.push({
+          lineIndex,
+          cpf: cleanCpf || existingRecord.cpf,
+          controle: cleanCtrl ?? existingRecord.controle,
+          nomeAssociado: existingRecord.nome || rawNome,
+          motivo: `Associado já cadastrado (${matchedByKey}) — será atualizado`,
+          tipo: 'atualizacao',
+        })
+      } else {
+        novosCriados++
+      }
+    })
+
+    membersPreview = {
+      novosCriados,
+      jaCadastradosAtualizados,
+      excecoesInfo,
+    }
+  }
+
   return {
     totalRows: rows.length,
     validRowsCount: rows.length - errorRowIndices.size,
@@ -1026,6 +1177,7 @@ export async function validateImportRows(
     warningRowsCount: warningRowIndices.size,
     errors,
     paymentsPreview,
+    membersPreview,
   }
 }
 
@@ -1079,6 +1231,10 @@ export interface ImportExecutionOptions {
   onProgress?: (progress: ImportExecutionProgress) => void
   signal?: AbortSignal
   /**
+   * Nome ou identificação do operador que está executando a importação (para usuario_alteracao/usuario_inclusao)
+   */
+  operatorName?: string
+  /**
    * Índice inicial baseado em 0 (opcional, para retomar a partir de uma linha específica do CSV)
    */
   startRowIndex?: number
@@ -1089,6 +1245,10 @@ export interface ImportExecutionResult {
   inserted: number
   updated: number
   alreadyPaidSkipped: number
+  /**
+   * Quantidade de associados já cadastrados que foram atualizados (exclusivo para members)
+   */
+  membersUpdatedCount?: number
   failed: number
   ignored: number
   failures: {
@@ -1096,6 +1256,15 @@ export interface ImportExecutionResult {
     nameOrKey: string
     reason: string
     rawRow: Record<string, string>
+  }[]
+  /**
+   * Exceções informativas (associados atualizados, pagamentos já quitados, etc.) que não são erros
+   */
+  informativeExceptions?: {
+    lineIndex: number
+    nameOrKey: string
+    reason: string
+    tipo: 'member_updated' | 'payment_already_paid' | 'payment_updated'
   }[]
   isCancelled: boolean
   /**
@@ -1329,6 +1498,34 @@ export async function executeImport(
   >()
   const paymentsMatchedIds = new Set<string>()
 
+  // Cache e acompanhamento para atualização de registros existentes na coleção members
+  const isMembersCollection = collectionDef.id === 'members'
+  let membersUpdatedCount = 0
+  const membersCpfCache = new Map<
+    string,
+    { id: string; cpf: string; controle?: number; nome: string }
+  >()
+  const membersControleCache = new Map<
+    number,
+    { id: string; cpf: string; controle?: number; nome: string }
+  >()
+  const informativeExceptions: {
+    lineIndex: number
+    nameOrKey: string
+    reason: string
+    tipo: 'member_updated' | 'payment_already_paid' | 'payment_updated'
+  }[] = []
+
+  // Operador padrão caso não tenha sido passado explicitamente
+  const effectiveOperator =
+    options.operatorName ||
+    (pb.authStore.record as { nome_completo?: string; name?: string; email?: string } | null)
+      ?.nome_completo ||
+    (pb.authStore.record as { nome_completo?: string; name?: string; email?: string } | null)
+      ?.name ||
+    pb.authStore.record?.email ||
+    'Importador CSV'
+
   let isCancelled = false
   let abortedByRateLimit = false
   let lastProcessedLine: number | undefined = undefined
@@ -1421,11 +1618,102 @@ export async function executeImport(
         }
 
         // ----------------------------------------------------
-        // LÓGICA ESPECIAL DE DEDUPLICAÇÃO PARA COLEÇÃO PAYMENTS
+        // LÓGICA ESPECIAL DE DEDUPLICAÇÃO / ATUALIZAÇÃO
         // ----------------------------------------------------
         let actionToPerform: 'create' | 'update' | 'skip_already_paid' | 'skip_unfound' = 'create'
-        let targetPaymentId: string | null = null
+        let targetUpdateId: string | null = null
         let payloadToSave: Record<string, unknown> = payload
+
+        // ====================================================
+        // COLEÇÃO MEMBERS: ATUALIZAR SE JÁ EXISTE POR CPF OU CONTROLE
+        // ====================================================
+        if (isMembersCollection) {
+          const cleanCpf = payload.cpf ? normalizeCpf(String(payload.cpf)) : ''
+          const cleanCtrl =
+            payload.controle !== undefined && payload.controle !== null
+              ? normalizeControle(payload.controle as string | number)
+              : undefined
+
+          let existingMember:
+            | { id: string; cpf: string; controle?: number; nome: string }
+            | undefined = undefined
+
+          if (cleanCpf && membersCpfCache.has(cleanCpf)) {
+            existingMember = membersCpfCache.get(cleanCpf)
+          } else if (
+            cleanCtrl !== undefined &&
+            cleanCtrl > 0 &&
+            membersControleCache.has(cleanCtrl)
+          ) {
+            existingMember = membersControleCache.get(cleanCtrl)
+          }
+
+          if (!existingMember) {
+            const filterParts: string[] = []
+            if (cleanCpf && cleanCpf.length === 11) {
+              filterParts.push(`cpf = '${cleanCpf}'`)
+            }
+            if (cleanCtrl !== undefined && cleanCtrl > 0) {
+              filterParts.push(`controle = ${cleanCtrl}`)
+            }
+
+            if (filterParts.length > 0) {
+              try {
+                const found = await pb.collection('members').getList(1, 1, {
+                  filter: filterParts.join(' || '),
+                  fields: 'id,cpf,controle,nome,data_inclusao,usuario_inclusao',
+                  requestKey: null,
+                })
+                if (found.items.length > 0) {
+                  const m = found.items[0]
+                  existingMember = {
+                    id: m.id,
+                    cpf: normalizeCpf(m.cpf),
+                    controle: normalizeControle(m.controle),
+                    nome: m.nome || '',
+                  }
+                  if (existingMember.cpf) membersCpfCache.set(existingMember.cpf, existingMember)
+                  if (existingMember.controle)
+                    membersControleCache.set(existingMember.controle, existingMember)
+                }
+              } catch (err) {
+                console.warn(
+                  `[Importador] Falha ao verificar existência do membro CPF=${cleanCpf}:`,
+                  err,
+                )
+              }
+            }
+          }
+
+          if (existingMember) {
+            // REGRA: Associado já existe no banco -> ATUALIZAR registro existente
+            actionToPerform = 'update'
+            targetUpdateId = existingMember.id
+
+            // Prepara payload de atualização:
+            // 1. Somente campos mapeados no CSV (payload já contém apenas campos que vieram no CSV)
+            // 2. Preservar usuario_inclusao e data_inclusao originais (remover se vieram mapeados)
+            const updatePayload: Record<string, unknown> = { ...payload }
+            delete updatePayload.usuario_inclusao
+            delete updatePayload.data_inclusao
+
+            // 3. Gravar usuario_alteracao e data_alteracao com o operador e data da importação
+            updatePayload.usuario_alteracao = effectiveOperator
+            updatePayload.data_alteracao = new Date().toISOString()
+
+            payloadToSave = updatePayload
+          } else {
+            // REGRA: Associado novo -> CRIAR normalmente
+            actionToPerform = 'create'
+            if (!payload.usuario_inclusao) {
+              payload.usuario_inclusao = effectiveOperator
+            }
+            if (!payload.data_inclusao) {
+              payload.data_inclusao = new Date().toISOString()
+            }
+            payloadToSave = payload
+          }
+        }
 
         if (isPaymentsCollection) {
           const rawMemberVal = String(payload.member || '').trim()
@@ -1571,7 +1859,7 @@ export async function executeImport(
                 if (pendingPayment) {
                   // REGRA 2.1: Se existe e está pendente -> NÃO criar outra; atualizar/relacionar o lançamento existente
                   actionToPerform = 'update'
-                  targetPaymentId = pendingPayment.id
+                  targetUpdateId = pendingPayment.id
                   paymentsMatchedIds.add(pendingPayment.id)
 
                   const prevObs = pendingPayment.observacao ? `${pendingPayment.observacao} | ` : ''
@@ -1639,11 +1927,27 @@ export async function executeImport(
 
           attempts++
           try {
-            if (actionToPerform === 'update' && targetPaymentId) {
+            if (actionToPerform === 'update' && targetUpdateId) {
               await pb
                 .collection(collectionDef.collectionName)
-                .update(targetPaymentId, payloadToSave, { requestKey: null })
+                .update(targetUpdateId, payloadToSave, { requestKey: null })
               updated++
+              if (isMembersCollection) {
+                membersUpdatedCount++
+                informativeExceptions.push({
+                  lineIndex,
+                  nameOrKey,
+                  reason: 'Associado já cadastrado — atualizado',
+                  tipo: 'member_updated',
+                })
+              } else if (isPaymentsCollection) {
+                informativeExceptions.push({
+                  lineIndex,
+                  nameOrKey,
+                  reason: 'Mensalidade pendente localizada — atualizada/relacionada',
+                  tipo: 'payment_updated',
+                })
+              }
             } else {
               await pb
                 .collection(collectionDef.collectionName)
@@ -1651,6 +1955,22 @@ export async function executeImport(
               inserted++
             }
             success = true
+            // Se foi membro criado novo, alimenta cache
+            if (isMembersCollection && actionToPerform === 'create') {
+              const cleanCpf = payloadToSave.cpf ? normalizeCpf(String(payloadToSave.cpf)) : ''
+              const cleanCtrl =
+                payloadToSave.controle !== undefined && payloadToSave.controle !== null
+                  ? normalizeControle(payloadToSave.controle as string | number)
+                  : undefined
+              const newMInfo = {
+                id: '',
+                cpf: cleanCpf,
+                controle: cleanCtrl,
+                nome: String(payloadToSave.nome || ''),
+              }
+              if (cleanCpf) membersCpfCache.set(cleanCpf, newMInfo)
+              if (cleanCtrl) membersControleCache.set(cleanCtrl, newMInfo)
+            }
             lastProcessedLine = lineIndex
             resumeFromCsvLine = lineIndex + 1
           } catch (err) {
@@ -1829,9 +2149,11 @@ export async function executeImport(
     inserted,
     updated,
     alreadyPaidSkipped,
+    membersUpdatedCount,
     failed,
     ignored,
     failures,
+    informativeExceptions,
     isCancelled,
     lastLineProcessed: lastProcessedLine,
     resumeFromCsvLine,
