@@ -376,6 +376,7 @@ export function DataImportPage() {
         batchSize: 500,
         startRowIndex: startIndex,
         operatorName,
+        fileName: fileName || `${activeCollection.id}_import.csv`,
         onProgress: (p) => setProgressState(p),
         signal: abortController.signal,
       })

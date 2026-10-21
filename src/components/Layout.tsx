@@ -28,6 +28,7 @@ import {
   Award,
   Briefcase,
   BarChart3,
+  FileSpreadsheet,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { cn } from '@/lib/utils'
@@ -228,8 +229,14 @@ export default function Layout() {
         },
         {
           to: '/retaguarda/relatorios/carga-mensalidades',
-          label: 'Relatórios',
+          label: 'Carga de Mensalidades',
           icon: BarChart3,
+          roles: ['admin'],
+        },
+        {
+          to: '/retaguarda/relatorios/historico-importacoes',
+          label: 'Histórico de Importações',
+          icon: FileSpreadsheet,
           roles: ['admin'],
         },
       ],

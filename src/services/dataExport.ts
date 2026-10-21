@@ -591,6 +591,38 @@ export const EXPORT_COLLECTIONS: ExportCollectionConfig[] = [
       { field: 'updated', label: 'Atualizado em', formatter: formatDateTime },
     ],
   },
+  {
+    id: 'import_logs',
+    collectionName: 'import_logs',
+    title: 'Histórico de Importações',
+    description: 'Auditoria de cargas e importações de associados, excluídos e mensalidades.',
+    filters: [
+      {
+        id: 'tipo',
+        label: 'Tipo de Carga',
+        type: 'select',
+        options: [
+          { value: 'members', label: 'Associados Ativos' },
+          { value: 'excluidos', label: 'Excluídos' },
+          { value: 'payments', label: 'Mensalidades' },
+        ],
+      },
+    ],
+    columns: [
+      { field: 'id', label: 'ID' },
+      { field: 'tipo', label: 'Tipo' },
+      { field: 'arquivo', label: 'Arquivo' },
+      { field: 'operador', label: 'Operador' },
+      { field: 'data_importacao', label: 'Data Importação', formatter: formatDateTime },
+      { field: 'linhas_lidas', label: 'Linhas Lidas' },
+      { field: 'criados', label: 'Criados' },
+      { field: 'atualizados', label: 'Atualizados' },
+      { field: 'ignorados', label: 'Ignorados' },
+      { field: 'erros', label: 'Erros' },
+      { field: 'excecoes', label: 'Exceções' },
+      { field: 'created', label: 'Criado em', formatter: formatDateTime },
+    ],
+  },
 ]
 
 // Monta expressão de filtro PocketBase a partir do mapa de filtros ativos

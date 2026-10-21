@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-21T01:51:11.327Z",
+  "generatedAt": "2026-10-21T11:21:32.011Z",
   "collections": [
     {
       "name": "users",
@@ -2693,6 +2693,106 @@
         "CREATE INDEX idx_sysnotif_tipo ON system_notifications (tipo)",
         "CREATE INDEX idx_sysnotif_created ON system_notifications (created)",
         "CREATE INDEX idx_sysnotif_dest ON system_notifications (destinatario_perfil)"
+      ]
+    },
+    {
+      "name": "import_logs",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
+        "view": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
+        "delete": "@request.auth.id != '' && @request.auth.perfil = 'admin'"
+      },
+      "fields": [
+        {
+          "name": "tipo",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["members", "excluidos", "payments"]
+        },
+        {
+          "name": "arquivo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "operador",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_importacao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "linhas_lidas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "criados",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "atualizados",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ignorados",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "erros",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "excecoes",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "detalhes",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_import_logs_tipo ON import_logs (tipo)",
+        "CREATE INDEX idx_import_logs_data ON import_logs (data_importacao DESC)",
+        "CREATE INDEX idx_import_logs_created ON import_logs (created DESC)",
+        "CREATE INDEX idx_import_logs_operador ON import_logs (operador)"
       ]
     }
   ]

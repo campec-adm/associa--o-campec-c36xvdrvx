@@ -1238,6 +1238,10 @@ export interface ImportExecutionOptions {
    * Índice inicial baseado em 0 (opcional, para retomar a partir de uma linha específica do CSV)
    */
   startRowIndex?: number
+  /**
+   * Nome do arquivo CSV importado (para registro persistente em import_logs)
+   */
+  fileName?: string
 }
 
 export interface ImportExecutionResult {
@@ -2143,6 +2147,67 @@ export async function executeImport(
         : 'Importação interrompida.'
       : 'Importação concluída com sucesso.',
   )
+
+  // PARTE 2: Gravação automática em import_logs para members e excluidos (e outros se aplicável)
+  // A gravação NUNCA interrompe ou falha a importação
+  if (collectionDef.id === 'members' || collectionDef.id === 'excluidos') {
+    try {
+      const tipoLog = collectionDef.id as 'members' | 'excluidos'
+      const updatedFinal = isMembersCollection ? membersUpdatedCount : updated
+      const excecoesCount = informativeExceptions.length
+
+      // Detalhes compilando falhas/erros e exceções informativas
+      const detalhesList: Array<{
+        linha?: number
+        identificador?: string
+        motivo: string
+        tipo?: string
+      }> = []
+
+      // 1. Erros/falhas
+      failures.forEach((f) => {
+        detalhesList.push({
+          linha: f.lineIndex,
+          identificador: f.nameOrKey,
+          motivo: f.reason,
+          tipo: 'erro',
+        })
+      })
+
+      // 2. Exceções informativas (associados atualizados, etc)
+      informativeExceptions.forEach((exc) => {
+        detalhesList.push({
+          linha: exc.lineIndex,
+          identificador: exc.nameOrKey,
+          motivo: exc.reason,
+          tipo: exc.tipo,
+        })
+      })
+
+      // Gravação assíncrona protegida
+      await pb.collection('import_logs').create(
+        {
+          tipo: tipoLog,
+          arquivo: options.fileName || `${collectionDef.id}_import.csv`,
+          operador: effectiveOperator,
+          data_importacao: new Date().toISOString(),
+          linhas_lidas: total,
+          criados: inserted,
+          atualizados: updatedFinal,
+          ignorados: ignored,
+          erros: failed,
+          excecoes: excecoesCount,
+          detalhes: detalhesList,
+        },
+        { requestKey: null },
+      )
+    } catch (logErr) {
+      console.warn(
+        `[executeImport] Falha ao gravar log em import_logs para ${collectionDef.id} (não fatal):`,
+        logErr,
+      )
+    }
+  }
 
   return {
     total,

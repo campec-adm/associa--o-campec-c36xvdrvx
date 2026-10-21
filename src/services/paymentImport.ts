@@ -1047,6 +1047,54 @@ export async function executePaymentFileBatch(
     )
   }
 
+  // 6. PARTE 2: Gravação automática em import_logs para pagamentos (tipo: 'payments')
+  // Nunca deve interromper ou falhar a execução do fluxo
+  try {
+    const criadosCount = itemsToProcess.filter((i) => i.action === 'create_excluido').length
+    const atualizadosCount = baixasAplicadas - criadosCount
+    const errosCount = falhasAoGravar.length
+    // Exceções informativas ou operacionais não baixadas (ex: já pago, não encontrado, etc)
+    const excecoesCount = excecoesNaoBaixadas.length
+
+    const detalhesList: Array<{
+      linha?: number
+      identificador?: string
+      motivo: string
+      tipo?: string
+    }> = []
+
+    excecoesNaoBaixadas.forEach((exc) => {
+      detalhesList.push({
+        linha: exc.lineIndex,
+        identificador: exc.nomeAssociado || exc.cpf || `Linha ${exc.lineIndex}`,
+        motivo: `${exc.tipoLabel}: ${exc.motivo}`,
+        tipo: exc.tipo,
+      })
+    })
+
+    await pb.collection('import_logs').create(
+      {
+        tipo: 'payments',
+        arquivo: fileName || 'mensalidades_import.csv',
+        operador: operadorNome || 'Sistema',
+        data_importacao: new Date().toISOString(),
+        linhas_lidas: preview.totalLinhas,
+        criados: criadosCount,
+        atualizados: atualizadosCount >= 0 ? atualizadosCount : baixasAplicadas,
+        ignorados: 0,
+        erros: errosCount,
+        excecoes: excecoesCount,
+        detalhes: detalhesList,
+      },
+      { requestKey: null },
+    )
+  } catch (logErr) {
+    console.warn(
+      '[executePaymentFileBatch] Falha ao gravar log em import_logs para payments (não fatal):',
+      logErr,
+    )
+  }
+
   return {
     fileName,
     totalLinhas: preview.totalLinhas,
