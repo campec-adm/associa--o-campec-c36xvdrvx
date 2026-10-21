@@ -1,6 +1,6 @@
 import pb from '@/lib/pocketbase/client'
 
-export type ImportLogTipo = 'members' | 'excluidos' | 'payments'
+export type ImportLogTipo = 'members' | 'excluidos' | 'payments' | 'dependents'
 
 export interface ImportLogDetailItem {
   linha?: number
@@ -173,9 +173,11 @@ export function getImportTipoLabel(tipo: ImportLogTipo): string {
     case 'members':
       return 'Associados Ativos'
     case 'excluidos':
-      return 'Excluídos'
+      return 'Associados Excluídos'
     case 'payments':
       return 'Mensalidades'
+    case 'dependents':
+      return 'Dependentes'
     default:
       return tipo
   }

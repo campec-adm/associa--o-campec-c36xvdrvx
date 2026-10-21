@@ -347,6 +347,16 @@ export default function ImportHistoryReportPage() {
             Mensalidades
           </Badge>
         )
+      case 'dependents':
+        return (
+          <Badge
+            variant="outline"
+            className="bg-indigo-50 text-indigo-800 border-indigo-300 font-semibold text-xs flex items-center gap-1.5"
+          >
+            <Users className="h-3 w-3 text-indigo-600" />
+            Dependentes
+          </Badge>
+        )
       default:
         return <Badge variant="outline">{tipo}</Badge>
     }
@@ -511,6 +521,7 @@ export default function ImportHistoryReportPage() {
                 <SelectContent>
                   <SelectItem value="todos">Todos os tipos</SelectItem>
                   <SelectItem value="members">Associados Ativos</SelectItem>
+                  <SelectItem value="dependents">Dependentes</SelectItem>
                   <SelectItem value="excluidos">Excluídos</SelectItem>
                   <SelectItem value="payments">Mensalidades</SelectItem>
                 </SelectContent>

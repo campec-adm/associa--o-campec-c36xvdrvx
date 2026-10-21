@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-21T11:21:32.011Z",
+  "generatedAt": "2026-10-21T22:02:09.138Z",
   "collections": [
     {
       "name": "users",
@@ -2711,7 +2711,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["members", "excluidos", "payments"]
+          "selectValues": ["members", "excluidos", "payments", "dependents"]
         },
         {
           "name": "arquivo",

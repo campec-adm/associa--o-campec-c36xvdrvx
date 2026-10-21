@@ -126,6 +126,9 @@ export function DataImportPage() {
   const [previewMembersExceptionsFilter, setPreviewMembersExceptionsFilter] = useState<
     'all' | 'atualizacao' | 'novo'
   >('all')
+  const [previewDependentsExceptionsFilter, setPreviewDependentsExceptionsFilter] = useState<
+    'all' | 'atualizacao' | 'novo'
+  >('all')
 
   // 7. Execução e Progresso
   const [isExecuting, setIsExecuting] = useState(false)
@@ -136,6 +139,7 @@ export function DataImportPage() {
     updated?: number
     alreadyPaidSkipped?: number
     membersUpdatedCount?: number
+    dependentsUpdatedCount?: number
     failed: number
     ignored: number
     percent: number
@@ -153,6 +157,7 @@ export function DataImportPage() {
     updated: 0,
     alreadyPaidSkipped: 0,
     membersUpdatedCount: 0,
+    dependentsUpdatedCount: 0,
     failed: 0,
     ignored: 0,
     percent: 0,
@@ -399,9 +404,11 @@ export function DataImportPage() {
         const customDescription =
           activeCollection.id === 'payments'
             ? `${result.inserted.toLocaleString('pt-BR')} criadas, ${result.updated.toLocaleString('pt-BR')} relacionadas/atualizadas e ${result.alreadyPaidSkipped.toLocaleString('pt-BR')} já pagas (não duplicadas).`
-            : activeCollection.id === 'members'
-              ? `${result.inserted.toLocaleString('pt-BR')} novos associados incluídos, ${(result.membersUpdatedCount ?? result.updated ?? 0).toLocaleString('pt-BR')} já cadastrados atualizados.`
-              : `${result.inserted.toLocaleString('pt-BR')} registros importados na coleção ${activeCollection.title}.`
+            : activeCollection.id === 'dependents'
+              ? `${result.inserted.toLocaleString('pt-BR')} novos dependentes incluídos, ${(result.dependentsUpdatedCount ?? result.updated ?? 0).toLocaleString('pt-BR')} já cadastrados atualizados.`
+              : activeCollection.id === 'members'
+                ? `${result.inserted.toLocaleString('pt-BR')} novos associados incluídos, ${(result.membersUpdatedCount ?? result.updated ?? 0).toLocaleString('pt-BR')} já cadastrados atualizados.`
+                : `${result.inserted.toLocaleString('pt-BR')} registros importados na coleção ${activeCollection.title}.`
 
         toast({
           title: 'Importação Finalizada!',
@@ -1049,6 +1056,172 @@ export function DataImportPage() {
                     </p>
                   </div>
                 </div>
+              )}
+
+              {/* Card Especial de Atualização de Dependentes Já Cadastrados (dependents) */}
+              {activeCollection.id === 'dependents' && validation.dependentsPreview && (
+                <Card className="border-indigo-300 bg-indigo-50/30 shadow-sm">
+                  <CardHeader className="pb-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <CardTitle className="text-sm font-bold text-indigo-950 flex items-center gap-2">
+                          <Users className="h-4 w-4 text-indigo-700" />
+                          Prévia de Atualização de Dependentes Existentes
+                        </CardTitle>
+                        <CardDescription className="text-xs text-indigo-800">
+                          Identificação em cascata: 1º CPF do dependente + CPF titular; 2º Controle
+                          + CPF titular; 3º Nome exato + CPF titular. Registros já existentes serão
+                          atualizados sem duplicar.
+                        </CardDescription>
+                      </div>
+                      <Badge className="bg-indigo-700 text-white text-[10px] w-fit font-semibold">
+                        Atualização Automática Ativa
+                      </Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    {/* Contadores da prévia de dependentes */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="p-3 rounded-lg bg-white border border-teal-200 shadow-2xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold text-teal-800 uppercase">
+                            Novos Dependentes a Criar
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className="border-teal-300 text-teal-700 text-[10px]"
+                          >
+                            novos
+                          </Badge>
+                        </div>
+                        <div className="text-2xl font-bold text-teal-950 mt-1">
+                          {validation.dependentsPreview.novosCriados.toLocaleString('pt-BR')}
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Não encontrados para o titular; serão inseridos como novos dependentes.
+                        </p>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-white border border-indigo-200 shadow-2xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold text-indigo-800 uppercase">
+                            Já Cadastrados — Serão Atualizados
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className="border-indigo-300 text-indigo-700 text-[10px]"
+                          >
+                            atualização
+                          </Badge>
+                        </div>
+                        <div className="text-2xl font-bold text-indigo-950 mt-1">
+                          {validation.dependentsPreview.jaCadastradosAtualizados.toLocaleString(
+                            'pt-BR',
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Localizados por CPF, Controle ou Nome no mesmo titular; dados serão
+                          atualizados.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Tabela de Exceções Informativas de Dependentes */}
+                    {validation.dependentsPreview.excecoesInfo.length > 0 && (
+                      <div className="border border-indigo-200/80 rounded-lg bg-white overflow-hidden">
+                        <div className="p-3 bg-indigo-50/70 border-b border-indigo-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
+                            <Info className="h-3.5 w-3.5 text-indigo-700" />
+                            Dependentes que serão Atualizados (
+                            {validation.dependentsPreview.excecoesInfo.length})
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <Button
+                              size="sm"
+                              variant={
+                                previewDependentsExceptionsFilter === 'all' ? 'default' : 'outline'
+                              }
+                              onClick={() => setPreviewDependentsExceptionsFilter('all')}
+                              className="h-6 text-[10px] px-2"
+                            >
+                              Todos ({validation.dependentsPreview.excecoesInfo.length})
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant={
+                                previewDependentsExceptionsFilter === 'atualizacao'
+                                  ? 'default'
+                                  : 'outline'
+                              }
+                              onClick={() => setPreviewDependentsExceptionsFilter('atualizacao')}
+                              className="h-6 text-[10px] px-2"
+                            >
+                              Atualizados ({validation.dependentsPreview.jaCadastradosAtualizados})
+                            </Button>
+                          </div>
+                        </div>
+
+                        <div className="max-h-60 overflow-y-auto">
+                          <table className="w-full text-left text-xs">
+                            <thead className="sticky top-0 bg-slate-50 text-slate-600 border-b border-slate-200">
+                              <tr>
+                                <th className="py-2 px-3 font-semibold w-16">Linha</th>
+                                <th className="py-2 px-3 font-semibold w-28">CPF Titular</th>
+                                <th className="py-2 px-3 font-semibold w-28">CPF Dep.</th>
+                                <th className="py-2 px-3 font-semibold w-20">Controle</th>
+                                <th className="py-2 px-3 font-semibold">Nome Dependente</th>
+                                <th className="py-2 px-3 font-semibold">Ação Prevista</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {validation.dependentsPreview.excecoesInfo
+                                .filter((exc) =>
+                                  previewDependentsExceptionsFilter === 'all'
+                                    ? true
+                                    : exc.tipo === previewDependentsExceptionsFilter,
+                                )
+                                .slice(0, 100)
+                                .map((exc, idx) => (
+                                  <tr key={idx} className="hover:bg-slate-50/70">
+                                    <td className="py-2 px-3 font-mono font-medium text-slate-700">
+                                      #{exc.lineIndex}
+                                    </td>
+                                    <td className="py-2 px-3 font-mono text-slate-800">
+                                      {exc.cpfTitular || '-'}
+                                    </td>
+                                    <td className="py-2 px-3 font-mono text-slate-800">
+                                      {exc.cpfDep || '-'}
+                                    </td>
+                                    <td className="py-2 px-3 font-mono text-slate-700">
+                                      {exc.controle ?? '-'}
+                                    </td>
+                                    <td className="py-2 px-3 text-slate-800 truncate max-w-[200px]">
+                                      {exc.nomeDependente || '-'}
+                                    </td>
+                                    <td className="py-2 px-3">
+                                      <Badge
+                                        variant="outline"
+                                        className="text-[10px] font-medium border-indigo-300 bg-indigo-50 text-indigo-800"
+                                      >
+                                        {exc.motivo}
+                                      </Badge>
+                                    </td>
+                                  </tr>
+                                ))}
+                            </tbody>
+                          </table>
+                          {validation.dependentsPreview.excecoesInfo.length > 100 && (
+                            <div className="p-2 text-center text-xs text-slate-500 bg-slate-50 border-t border-slate-200">
+                              Exibindo os primeiros 100 de{' '}
+                              {validation.dependentsPreview.excecoesInfo.length} dependentes
+                              atualizados.
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
               )}
 
               {/* Card Especial de Atualização de Associados Já Cadastrados (members) */}
@@ -1719,7 +1892,7 @@ export function DataImportPage() {
                         </div>
                       </div>
                     </div>
-                  ) : activeCollection.id === 'members' ? (
+                  ) : activeCollection.id === 'members' || activeCollection.id === 'dependents' ? (
                     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
                       <div className="p-3 rounded-lg bg-teal-50 border border-teal-200">
                         <div className="text-[10px] font-semibold text-teal-700 uppercase">
@@ -1736,10 +1909,9 @@ export function DataImportPage() {
                           Já Existentes — Atualizados
                         </div>
                         <div className="text-lg font-bold text-blue-900 mt-1">
-                          {(
-                            progressState.membersUpdatedCount ??
-                            progressState.updated ??
-                            0
+                          {(activeCollection.id === 'dependents'
+                            ? (progressState.dependentsUpdatedCount ?? progressState.updated ?? 0)
+                            : (progressState.membersUpdatedCount ?? progressState.updated ?? 0)
                           ).toLocaleString('pt-BR')}
                         </div>
                         <div className="text-[10px] text-blue-700 font-mono">updated</div>
@@ -1912,6 +2084,20 @@ export function DataImportPage() {
                             </span>
                           </div>
                         )}
+                        {activeCollection.id === 'dependents' && (
+                          <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
+                            <Users className="h-3.5 w-3.5 text-indigo-700 shrink-0" />
+                            <span>
+                              Resumo de Dependentes: <strong>{importResult.inserted}</strong> novos
+                              cadastrados,{' '}
+                              <strong>
+                                {importResult.dependentsUpdatedCount ?? importResult.updated ?? 0}
+                              </strong>{' '}
+                              já existentes — atualizados, <strong>{importResult.failed}</strong>{' '}
+                              erros.
+                            </span>
+                          </div>
+                        )}
                         {importResult.failures.length > 0 && (
                           <Button
                             variant="outline"
@@ -1945,23 +2131,25 @@ export function DataImportPage() {
                 </CardContent>
               </Card>
 
-              {/* Tabela de Exceções Informativas na Execução de Associados (se houver registros atualizados) */}
+              {/* Tabela de Exceções Informativas na Execução de Associados e Dependentes (se houver registros atualizados) */}
               {!isExecuting &&
                 importResult &&
-                activeCollection.id === 'members' &&
+                (activeCollection.id === 'members' || activeCollection.id === 'dependents') &&
                 importResult.informativeExceptions &&
                 importResult.informativeExceptions.length > 0 && (
                   <Card className="border-blue-200 shadow-sm">
                     <CardHeader className="pb-3 bg-blue-50/40 rounded-t-xl">
                       <CardTitle className="text-sm font-bold text-blue-900 flex items-center gap-2">
                         <CheckCircle2 className="h-4 w-4 text-blue-600" />
-                        Associados Já Cadastrados — Atualizados com Sucesso (
-                        {importResult.informativeExceptions.length})
+                        {activeCollection.id === 'dependents'
+                          ? 'Dependentes Já Cadastrados — Atualizados com Sucesso'
+                          : 'Associados Já Cadastrados — Atualizados com Sucesso'}{' '}
+                        ({importResult.informativeExceptions.length})
                       </CardTitle>
                       <CardDescription className="text-xs text-blue-700">
-                        Os seguintes associados foram localizados na base de dados por CPF ou Código
-                        e tiveram seus campos atualizados conforme o arquivo CSV (fora da lista de
-                        erros).
+                        {activeCollection.id === 'dependents'
+                          ? 'Os seguintes dependentes foram localizados na base de dados (CPF dependente, controle ou nome dentro do titular) e tiveram seus campos atualizados conforme o CSV (fora da lista de erros).'
+                          : 'Os seguintes associados foram localizados na base de dados por CPF ou Código e tiveram seus campos atualizados conforme o arquivo CSV (fora da lista de erros).'}
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="p-0">
@@ -1998,7 +2186,7 @@ export function DataImportPage() {
                         {importResult.informativeExceptions.length > 100 && (
                           <div className="p-2 text-center text-xs text-slate-500 bg-slate-50 border-t border-slate-200">
                             Exibindo os primeiros 100 de {importResult.informativeExceptions.length}{' '}
-                            associados atualizados.
+                            registros atualizados.
                           </div>
                         )}
                       </div>

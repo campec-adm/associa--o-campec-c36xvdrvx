@@ -664,6 +664,22 @@ export interface ValidationSummary {
       tipo: 'atualizacao' | 'novo'
     }[]
   }
+  /**
+   * Estatísticas exclusivas para a coleção dependents (Dependentes)
+   */
+  dependentsPreview?: {
+    novosCriados: number
+    jaCadastradosAtualizados: number
+    excecoesInfo: {
+      lineIndex: number
+      cpfDep?: string
+      cpfTitular: string
+      controle?: number
+      nomeDependente: string
+      motivo: string
+      tipo: 'atualizacao' | 'novo'
+    }[]
+  }
 }
 
 export async function validateImportRows(
@@ -1170,6 +1186,138 @@ export async function validateImportRows(
     }
   }
 
+  // Se for a coleção dependents (Dependentes), realiza pré-análise de duplicidade
+  // Cascata: 1) cpf_dep + cpf_titular; 2) controle + cpf_titular; 3) nome exato + cpf_titular
+  let dependentsPreview: ValidationSummary['dependentsPreview'] = undefined
+
+  if (collectionDef.id === 'dependents') {
+    let novosCriados = 0
+    let jaCadastradosAtualizados = 0
+    const excecoesInfo: NonNullable<ValidationSummary['dependentsPreview']>['excecoesInfo'] = []
+
+    const cpfTitularCol = mappings['cpf_titular']
+    const cpfDepCol = mappings['cpf_dep']
+    const controleCol = mappings['controle']
+    const nomeCol = mappings['nome']
+
+    // 1. Coletar CPFs de titulares para carregar todos os dependentes deles em lote
+    const titularCpfs = new Set<string>()
+
+    rows.forEach((r, idx) => {
+      const lineIndex = idx + 2
+      if (errorRowIndices.has(lineIndex)) return
+
+      const rawTitular = cpfTitularCol ? String(r[cpfTitularCol] || '').trim() : ''
+      const cleanTitular = normalizeCpf(rawTitular)
+      if (cleanTitular) {
+        titularCpfs.add(cleanTitular)
+      }
+    })
+
+    // 2. Buscar dependentes existentes no banco em lote indexados por cpf_titular
+    const titularList = Array.from(titularCpfs)
+    const existingDepsByTitular = new Map<
+      string,
+      Array<{
+        id: string
+        cpf_titular: string
+        cpf_dep?: string
+        controle?: number
+        nome: string
+      }>
+    >()
+
+    const CHUNK_SIZE = 40
+    for (let i = 0; i < titularList.length; i += CHUNK_SIZE) {
+      const chunk = titularList.slice(i, i + CHUNK_SIZE)
+      const orFilter = chunk.map((c) => `cpf_titular = '${c}'`).join(' || ')
+      try {
+        const found = await pb.collection('dependents').getFullList({
+          filter: orFilter,
+          fields: 'id,cpf_titular,cpf_dep,controle,nome',
+          requestKey: null,
+        })
+        found.forEach((dep) => {
+          const normTitular = normalizeCpf(dep.cpf_titular)
+          if (!normTitular) return
+          const list = existingDepsByTitular.get(normTitular) || []
+          list.push({
+            id: dep.id,
+            cpf_titular: normTitular,
+            cpf_dep: dep.cpf_dep ? normalizeCpf(dep.cpf_dep) : undefined,
+            controle: normalizeControle(dep.controle),
+            nome: dep.nome ? String(dep.nome).trim().toUpperCase() : '',
+          })
+          existingDepsByTitular.set(normTitular, list)
+        })
+      } catch (err) {
+        console.warn('[validateImportRows] Erro ao buscar dependentes para prévia:', err)
+      }
+    }
+
+    // 3. Classificar cada linha do CSV pela cascata dentro do titular
+    rows.forEach((row, idx) => {
+      const lineIndex = idx + 2
+      if (errorRowIndices.has(lineIndex)) return
+
+      const rawTitular = cpfTitularCol ? String(row[cpfTitularCol] || '').trim() : ''
+      const cleanTitular = normalizeCpf(rawTitular)
+
+      const rawCpfDep = cpfDepCol ? String(row[cpfDepCol] || '').trim() : ''
+      const cleanCpfDep = normalizeCpf(rawCpfDep)
+      const isCpfDepValid = cleanCpfDep && isValidCpf(cleanCpfDep)
+
+      const rawControle = controleCol ? String(row[controleCol] || '').trim() : ''
+      const cleanCtrl = normalizeControle(rawControle)
+
+      const rawNome = (nomeCol ? row[nomeCol] : '') || row['nome'] || row['NOME'] || ''
+      const upperNome = String(rawNome).trim().toUpperCase()
+
+      const depsOfTitular = cleanTitular ? existingDepsByTitular.get(cleanTitular) || [] : []
+
+      // Cascata:
+      // 1º: cpf_dep preenchido e válido dentro do mesmo cpf_titular
+      let match = isCpfDepValid
+        ? depsOfTitular.find((d) => d.cpf_dep && d.cpf_dep === cleanCpfDep)
+        : undefined
+
+      let matchedBy = match ? `CPF Dependente ${cleanCpfDep}` : ''
+
+      // 2º: controle mapeado e > 0 dentro do mesmo cpf_titular
+      if (!match && cleanCtrl !== undefined && cleanCtrl > 0) {
+        match = depsOfTitular.find((d) => d.controle !== undefined && d.controle === cleanCtrl)
+        if (match) matchedBy = `Controle ${cleanCtrl}`
+      }
+
+      // 3º: nome do dependente dentro do mesmo cpf_titular (comparação exata)
+      if (!match && upperNome) {
+        match = depsOfTitular.find((d) => d.nome && d.nome === upperNome)
+        if (match) matchedBy = `Nome "${upperNome}"`
+      }
+
+      if (match) {
+        jaCadastradosAtualizados++
+        excecoesInfo.push({
+          lineIndex,
+          cpfDep: cleanCpfDep || match.cpf_dep,
+          cpfTitular: cleanTitular,
+          controle: cleanCtrl ?? match.controle,
+          nomeDependente: match.nome || upperNome,
+          motivo: `Dependente já cadastrado (${matchedBy}) — será atualizado`,
+          tipo: 'atualizacao',
+        })
+      } else {
+        novosCriados++
+      }
+    })
+
+    dependentsPreview = {
+      novosCriados,
+      jaCadastradosAtualizados,
+      excecoesInfo,
+    }
+  }
+
   return {
     totalRows: rows.length,
     validRowsCount: rows.length - errorRowIndices.size,
@@ -1178,6 +1326,7 @@ export async function validateImportRows(
     errors,
     paymentsPreview,
     membersPreview,
+    dependentsPreview,
   }
 }
 
@@ -1253,6 +1402,10 @@ export interface ImportExecutionResult {
    * Quantidade de associados já cadastrados que foram atualizados (exclusivo para members)
    */
   membersUpdatedCount?: number
+  /**
+   * Quantidade de dependentes já cadastrados que foram atualizados (exclusivo para dependents)
+   */
+  dependentsUpdatedCount?: number
   failed: number
   ignored: number
   failures: {
@@ -1262,13 +1415,13 @@ export interface ImportExecutionResult {
     rawRow: Record<string, string>
   }[]
   /**
-   * Exceções informativas (associados atualizados, pagamentos já quitados, etc.) que não são erros
+   * Exceções informativas (associados/dependentes atualizados, pagamentos já quitados, etc.) que não são erros
    */
   informativeExceptions?: {
     lineIndex: number
     nameOrKey: string
     reason: string
-    tipo: 'member_updated' | 'payment_already_paid' | 'payment_updated'
+    tipo: 'member_updated' | 'dependent_updated' | 'payment_already_paid' | 'payment_updated'
   }[]
   isCancelled: boolean
   /**
@@ -1513,11 +1666,29 @@ export async function executeImport(
     number,
     { id: string; cpf: string; controle?: number; nome: string }
   >()
+
+  // Cache e acompanhamento para atualização de registros existentes na coleção dependents
+  const isDependentsCollection = collectionDef.id === 'dependents'
+  let dependentsUpdatedCount = 0
+  // Cache em memória indexado por cpf_titular contendo a lista de dependentes daquele titular
+  const dependentsByTitularCache = new Map<
+    string,
+    Array<{
+      id: string
+      cpf_titular: string
+      cpf_dep?: string
+      controle?: number
+      nome: string
+    }>
+  >()
+  // Guarda quais CPFs de titulares já tiveram sua lista carregada do banco
+  const loadedTitularsSet = new Set<string>()
+
   const informativeExceptions: {
     lineIndex: number
     nameOrKey: string
     reason: string
-    tipo: 'member_updated' | 'payment_already_paid' | 'payment_updated'
+    tipo: 'member_updated' | 'dependent_updated' | 'payment_already_paid' | 'payment_updated'
   }[] = []
 
   // Operador padrão caso não tenha sido passado explicitamente
@@ -1627,6 +1798,106 @@ export async function executeImport(
         let actionToPerform: 'create' | 'update' | 'skip_already_paid' | 'skip_unfound' = 'create'
         let targetUpdateId: string | null = null
         let payloadToSave: Record<string, unknown> = payload
+
+        // ====================================================
+        // COLEÇÃO DEPENDENTS: CASCATA CPF_DEP -> CONTROLE -> NOME DENTRO DO MESMO TITULAR
+        // ====================================================
+        if (isDependentsCollection) {
+          const rawTitular = payload.cpf_titular ? String(payload.cpf_titular).trim() : ''
+          const cleanTitular = normalizeCpf(rawTitular)
+
+          const rawCpfDep = payload.cpf_dep ? String(payload.cpf_dep).trim() : ''
+          const cleanCpfDep = normalizeCpf(rawCpfDep)
+          const isCpfDepValid = cleanCpfDep && isValidCpf(cleanCpfDep)
+
+          const rawCtrl = payload.controle
+          const cleanCtrl =
+            rawCtrl !== undefined && rawCtrl !== null
+              ? normalizeControle(rawCtrl as string | number)
+              : undefined
+
+          const rawNome = payload.nome ? String(payload.nome).trim() : ''
+          const upperNome = rawNome.toUpperCase()
+
+          // 4. Linha sem nenhuma chave identificável (sem cpf_dep, sem controle e sem nome) continua como erro real
+          if (!isCpfDepValid && (cleanCtrl === undefined || cleanCtrl <= 0) && !upperNome) {
+            throw new Error(
+              'Faltam chaves de identificação do dependente (informe ao menos CPF do dependente, Controle ou Nome)',
+            )
+          }
+
+          // Se tiver titular, assegura que o cache dos dependentes deste titular está carregado
+          if (cleanTitular && !loadedTitularsSet.has(cleanTitular)) {
+            try {
+              const existingList = await pb.collection('dependents').getFullList({
+                filter: `cpf_titular = '${cleanTitular}'`,
+                fields: 'id,cpf_titular,cpf_dep,controle,nome',
+                requestKey: null,
+              })
+              const mapped = existingList.map((d) => ({
+                id: d.id,
+                cpf_titular: cleanTitular,
+                cpf_dep: d.cpf_dep ? normalizeCpf(d.cpf_dep) : undefined,
+                controle: normalizeControle(d.controle),
+                nome: d.nome ? String(d.nome).trim().toUpperCase() : '',
+              }))
+              dependentsByTitularCache.set(cleanTitular, mapped)
+              loadedTitularsSet.add(cleanTitular)
+            } catch (err) {
+              console.warn(
+                `[Importador] Falha ao carregar dependentes do titular ${cleanTitular}:`,
+                err,
+              )
+            }
+          }
+
+          const depsOfTitular = cleanTitular ? dependentsByTitularCache.get(cleanTitular) || [] : []
+
+          // CASCATA DE IDENTIFICAÇÃO DE EXISTÊNCIA (DENTRO DO MESMO cpf_titular):
+          // 1º: cpf_dep preenchido e válido -> procura por ele dentro do mesmo cpf_titular
+          let match = isCpfDepValid
+            ? depsOfTitular.find((d) => d.cpf_dep && d.cpf_dep === cleanCpfDep)
+            : undefined
+          let matchedBy = match ? `CPF Dependente ${cleanCpfDep}` : ''
+
+          // 2º: controle mapeado e > 0 -> procura por controle + cpf_titular
+          if (!match && cleanCtrl !== undefined && cleanCtrl > 0) {
+            match = depsOfTitular.find((d) => d.controle !== undefined && d.controle === cleanCtrl)
+            if (match) matchedBy = `Controle ${cleanCtrl}`
+          }
+
+          // 3º: nome do dependente + cpf_titular (comparação exata)
+          if (!match && upperNome) {
+            match = depsOfTitular.find((d) => d.nome && d.nome === upperNome)
+            if (match) matchedBy = `Nome "${upperNome}"`
+          }
+
+          if (match) {
+            // REGRA: Dependente já existe -> ATUALIZAR registro existente
+            actionToPerform = 'update'
+            targetUpdateId = match.id
+
+            const updatePayload: Record<string, unknown> = { ...payload }
+            // Preserva usuario_inclusao e data_inclusao originais
+            delete updatePayload.usuario_inclusao
+            delete updatePayload.data_inclusao
+
+            updatePayload.usuario_alteracao = effectiveOperator
+            updatePayload.data_alteracao = new Date().toISOString()
+
+            payloadToSave = updatePayload
+          } else {
+            // REGRA: Dependente novo -> CRIAR normalmente
+            actionToPerform = 'create'
+            if (!payload.usuario_inclusao) {
+              payload.usuario_inclusao = effectiveOperator
+            }
+            if (!payload.data_inclusao) {
+              payload.data_inclusao = new Date().toISOString()
+            }
+            payloadToSave = payload
+          }
+        }
 
         // ====================================================
         // COLEÇÃO MEMBERS: ATUALIZAR SE JÁ EXISTE POR CPF OU CONTROLE
@@ -1944,6 +2215,38 @@ export async function executeImport(
                   reason: 'Associado já cadastrado — atualizado',
                   tipo: 'member_updated',
                 })
+              } else if (isDependentsCollection) {
+                dependentsUpdatedCount++
+                const rawTitular = payloadToSave.cpf_titular
+                  ? String(payloadToSave.cpf_titular)
+                  : ''
+                const cleanTit = normalizeCpf(rawTitular)
+                const descTitular = cleanTit ? ` | Titular: ${cleanTit}` : ''
+                informativeExceptions.push({
+                  lineIndex,
+                  nameOrKey,
+                  reason: `Dependente já cadastrado — atualizado${descTitular}`,
+                  tipo: 'dependent_updated',
+                })
+
+                // Atualiza o item no cache em memória
+                if (cleanTit && dependentsByTitularCache.has(cleanTit)) {
+                  const list = dependentsByTitularCache.get(cleanTit)!
+                  const targetItem = list.find((d) => d.id === targetUpdateId)
+                  if (targetItem) {
+                    if (payloadToSave.cpf_dep) {
+                      targetItem.cpf_dep = normalizeCpf(String(payloadToSave.cpf_dep))
+                    }
+                    if (payloadToSave.controle !== undefined) {
+                      targetItem.controle = normalizeControle(
+                        payloadToSave.controle as string | number,
+                      )
+                    }
+                    if (payloadToSave.nome) {
+                      targetItem.nome = String(payloadToSave.nome).trim().toUpperCase()
+                    }
+                  }
+                }
               } else if (isPaymentsCollection) {
                 informativeExceptions.push({
                   lineIndex,
@@ -1953,10 +2256,35 @@ export async function executeImport(
                 })
               }
             } else {
-              await pb
+              const createdRecord = await pb
                 .collection(collectionDef.collectionName)
                 .create(payloadToSave, { requestKey: null })
               inserted++
+
+              // Se foi dependente criado novo, alimenta cache em memória para próximas linhas
+              if (isDependentsCollection) {
+                const rawTitular = payloadToSave.cpf_titular
+                  ? String(payloadToSave.cpf_titular)
+                  : ''
+                const cleanTit = normalizeCpf(rawTitular)
+                if (cleanTit) {
+                  const list = dependentsByTitularCache.get(cleanTit) || []
+                  list.push({
+                    id: createdRecord.id,
+                    cpf_titular: cleanTit,
+                    cpf_dep: payloadToSave.cpf_dep
+                      ? normalizeCpf(String(payloadToSave.cpf_dep))
+                      : undefined,
+                    controle:
+                      payloadToSave.controle !== undefined
+                        ? normalizeControle(payloadToSave.controle as string | number)
+                        : undefined,
+                    nome: payloadToSave.nome ? String(payloadToSave.nome).trim().toUpperCase() : '',
+                  })
+                  dependentsByTitularCache.set(cleanTit, list)
+                  loadedTitularsSet.add(cleanTit)
+                }
+              }
             }
             success = true
             // Se foi membro criado novo, alimenta cache
@@ -2148,12 +2476,20 @@ export async function executeImport(
       : 'Importação concluída com sucesso.',
   )
 
-  // PARTE 2: Gravação automática em import_logs para members e excluidos (e outros se aplicável)
+  // PARTE 2: Gravação automática em import_logs para members, excluidos e dependents
   // A gravação NUNCA interrompe ou falha a importação
-  if (collectionDef.id === 'members' || collectionDef.id === 'excluidos') {
+  if (
+    collectionDef.id === 'members' ||
+    collectionDef.id === 'excluidos' ||
+    collectionDef.id === 'dependents'
+  ) {
     try {
-      const tipoLog = collectionDef.id as 'members' | 'excluidos'
-      const updatedFinal = isMembersCollection ? membersUpdatedCount : updated
+      const tipoLog = collectionDef.id as 'members' | 'excluidos' | 'dependents'
+      const updatedFinal = isMembersCollection
+        ? membersUpdatedCount
+        : isDependentsCollection
+          ? dependentsUpdatedCount
+          : updated
       const excecoesCount = informativeExceptions.length
 
       // Detalhes compilando falhas/erros e exceções informativas
@@ -2215,6 +2551,7 @@ export async function executeImport(
     updated,
     alreadyPaidSkipped,
     membersUpdatedCount,
+    dependentsUpdatedCount,
     failed,
     ignored,
     failures,
