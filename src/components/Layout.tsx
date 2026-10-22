@@ -103,8 +103,8 @@ export default function Layout() {
     },
     {
       type: 'group',
-      id: 'associados',
-      label: 'Associados',
+      id: 'geral',
+      label: 'Geral',
       icon: Users,
       items: [
         {
@@ -120,22 +120,22 @@ export default function Layout() {
           roles: ['admin', 'analista', 'atendente'],
         },
         {
-          to: '/dependentes',
-          label: 'Dependentes',
-          icon: Users2,
-          roles: ['admin', 'analista', 'atendente'],
-        },
-        {
-          to: '/documentos',
-          label: 'Documentos',
-          icon: FileText,
-          roles: ['admin', 'analista', 'atendente'],
-        },
-        {
           to: '/excluidos',
           label: 'Excluídos',
           icon: UserX,
           roles: ['admin', 'analista', 'atendente'],
+        },
+        {
+          to: '/agenda',
+          label: 'Agendar Serviços',
+          icon: CalendarDays,
+          roles: ['admin', 'analista', 'atendente', 'profissional'],
+        },
+        {
+          to: '/servicos',
+          label: 'Gestão da Agenda',
+          icon: CalendarDays,
+          roles: ['admin', 'analista', 'atendente', 'profissional'],
         },
       ],
     },
@@ -164,6 +164,18 @@ export default function Layout() {
           roles: ['admin', 'analista'],
         },
         {
+          to: '/dependentes',
+          label: 'Dependentes',
+          icon: Users2,
+          roles: ['admin', 'analista', 'atendente'],
+        },
+        {
+          to: '/documentos',
+          label: 'Documentos',
+          icon: FileText,
+          roles: ['admin', 'analista', 'atendente'],
+        },
+        {
           to: '/diretoria',
           label: 'Diretoria Executiva',
           icon: Award,
@@ -176,20 +188,6 @@ export default function Layout() {
           roles: ['admin', 'analista'],
         },
       ],
-    },
-    {
-      type: 'single',
-      to: '/agenda',
-      label: 'Agendar Serviços',
-      icon: CalendarDays,
-      roles: ['admin', 'analista', 'atendente', 'profissional'],
-    },
-    {
-      type: 'single',
-      to: '/servicos',
-      label: 'Gestão da Agenda',
-      icon: CalendarDays,
-      roles: ['admin', 'analista', 'atendente', 'profissional'],
     },
     {
       type: 'group',
@@ -671,7 +669,7 @@ export default function Layout() {
         {/* Footer */}
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.114</span>
+            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.115</span>
             <div className="flex items-center gap-4">
               <span className="text-[#2E9E6B] font-medium">● Base conectada</span>
               <a href="#" className="hover:text-slate-700 hover:underline">
