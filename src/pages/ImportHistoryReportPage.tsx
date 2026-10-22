@@ -24,6 +24,7 @@ import {
   CreditCard,
   ShieldAlert,
 } from 'lucide-react'
+import { Trash2, AlertCircle, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -41,6 +42,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
+  DialogFooter,
 } from '@/components/ui/dialog'
 import {
   Table,
@@ -52,6 +54,7 @@ import {
 } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useToast } from '@/hooks/use-toast'
+import { useAuth } from '@/contexts/AuthContext'
 import {
   getImportLogs,
   getAllImportLogsForExport,
@@ -60,10 +63,20 @@ import {
   ImportLogTipo,
   ImportLogDetailItem,
 } from '@/services/importLogs'
+import {
+  getCorruptedPaymentsPreview,
+  executeCorruptedPaymentsCleanup,
+  CorruptedPaymentRecord,
+  CleanupProgress,
+} from '@/services/corruptedPaymentsCleanup'
+import { formatCompetenciaExtenso } from '@/lib/competencia'
+import { formatCpf } from '@/lib/cpf'
 import { cn } from '@/lib/utils'
 
 export default function ImportHistoryReportPage() {
   const { toast } = useToast()
+  const { user, perfil } = useAuth()
+  const isAdmin = perfil === 'admin'
 
   const [loading, setLoading] = useState(true)
   const [logs, setLogs] = useState<ImportLogRecord[]>([])
@@ -87,6 +100,17 @@ export default function ImportHistoryReportPage() {
   const drillPageSize = 20
 
   const [exportingCsv, setExportingCsv] = useState(false)
+
+  // Estado da ferramenta de Limpeza de Lançamentos Corrompidos (22/10/2026)
+  const [cleanupModalOpen, setCleanupModalOpen] = useState(false)
+  const [loadingPreview, setLoadingPreview] = useState(false)
+  const [previewTotalCount, setPreviewTotalCount] = useState<number | null>(null)
+  const [previewSamples, setPreviewSamples] = useState<CorruptedPaymentRecord[]>([])
+  const [previewFilterDesc, setPreviewFilterDesc] = useState('')
+  const [isCleaning, setIsCleaning] = useState(false)
+  const [cleanupProgress, setCleanupProgress] = useState<CleanupProgress | null>(null)
+  const [cleanupSuccessSummary, setCleanupSuccessSummary] = useState<string | null>(null)
+  const cleanupAbortControllerRef = React.useRef<AbortController | null>(null)
 
   const loadData = useCallback(async () => {
     try {
@@ -116,6 +140,99 @@ export default function ImportHistoryReportPage() {
   useEffect(() => {
     loadData()
   }, [loadData])
+
+  // Abre o modal e busca a prévia dos registros corrompidos
+  const handleOpenCleanupDialog = async () => {
+    setCleanupSuccessSummary(null)
+    setCleanupProgress(null)
+    setIsCleaning(false)
+    setCleanupModalOpen(true)
+    setLoadingPreview(true)
+
+    try {
+      const preview = await getCorruptedPaymentsPreview(20)
+      setPreviewTotalCount(preview.totalCount)
+      setPreviewSamples(preview.sampleRecords)
+      setPreviewFilterDesc(preview.filterDescription)
+    } catch (err) {
+      console.error('[ImportHistory] Erro ao carregar prévia da carga corrompida:', err)
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao carregar prévia',
+        description: 'Não foi possível verificar os lançamentos corrompidos no banco.',
+      })
+      setPreviewTotalCount(0)
+      setPreviewSamples([])
+    } finally {
+      setLoadingPreview(false)
+    }
+  }
+
+  // Executa a exclusão em lote
+  const handleConfirmCleanup = async () => {
+    if (!previewTotalCount || previewTotalCount === 0) return
+
+    const controller = new AbortController()
+    cleanupAbortControllerRef.current = controller
+
+    setIsCleaning(true)
+    setCleanupProgress({
+      deletedCount: 0,
+      totalCount: previewTotalCount,
+      failedCount: 0,
+      percent: 0,
+      statusText: 'Iniciando limpeza...',
+    })
+
+    try {
+      const operadorNome = user?.nome_completo || user?.name || user?.email || 'Administrador'
+      const result = await executeCorruptedPaymentsCleanup({
+        operadorNome,
+        batchSize: 25,
+        batchPauseMs: 250,
+        abortSignal: controller.signal,
+        onProgress: (p) => setCleanupProgress(p),
+      })
+
+      if (result.success) {
+        setCleanupSuccessSummary(
+          `Limpeza concluída com sucesso! ${result.deletedCount.toLocaleString('pt-BR')} lançamentos corrompidos foram removidos.`,
+        )
+        toast({
+          title: 'Limpeza de Carga Realizada',
+          description: `${result.deletedCount} lançamentos corrompidos foram excluídos do banco de dados.`,
+        })
+        // Recarrega os dados do relatório para refletir o log de importação gravado
+        await loadData()
+      } else {
+        toast({
+          variant: 'destructive',
+          title: 'Aviso na limpeza',
+          description: `Removidos ${result.deletedCount} de ${result.totalTarget}. Falhas: ${result.failedCount}.`,
+        })
+      }
+    } catch (err: unknown) {
+      console.error('[ImportHistory] Falha na execução da limpeza:', err)
+      toast({
+        variant: 'destructive',
+        title: 'Erro na limpeza',
+        description: 'Ocorreu um erro durante a exclusão dos registros.',
+      })
+    } finally {
+      setIsCleaning(false)
+      cleanupAbortControllerRef.current = null
+    }
+  }
+
+  const handleCancelRunningCleanup = () => {
+    if (cleanupAbortControllerRef.current) {
+      cleanupAbortControllerRef.current.abort()
+      toast({
+        title: 'Cancelamento solicitado',
+        description: 'Interrompendo a limpeza com segurança ao término do item atual...',
+      })
+    }
+  }
 
   // Filtragem local por termo de busca no nome do arquivo ou operador
   const filteredLogs = useMemo(() => {
@@ -385,6 +502,21 @@ export default function ImportHistoryReportPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {/* Botão de Limpeza exclusivo para administradores */}
+          {isAdmin && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleOpenCleanupDialog}
+              className="h-9 text-xs font-semibold bg-rose-50 text-rose-800 border-rose-300 hover:bg-rose-100 hover:text-rose-900 gap-1.5 shadow-xs"
+              title="Limpar lançamentos corrompidos com valor R$ 2026,09 da carga de 22/10/2026"
+            >
+              <Trash2 className="h-4 w-4 text-rose-600" />
+              <span>Limpar lançamentos de carga corrompida</span>
+            </Button>
+          )}
+
           <Button
             type="button"
             variant="outline"
@@ -1018,6 +1150,264 @@ export default function ImportHistoryReportPage() {
               )}
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* DIÁLOGO DE CONFIRMAÇÃO E EXECUÇÃO DA LIMPEZA DE CARGA CORROMPIDA (EXCLUSIVO ADMIN) */}
+      <Dialog
+        open={cleanupModalOpen}
+        onOpenChange={(open) => {
+          if (!isCleaning) {
+            setCleanupModalOpen(open)
+          }
+        }}
+      >
+        <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col p-6">
+          <DialogHeader className="border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2 text-rose-700">
+              <Trash2 className="h-5 w-5" />
+              <DialogTitle className="text-lg font-bold text-slate-900">
+                Limpeza de Carga Corrompida (22/10/2026)
+              </DialogTitle>
+            </div>
+            <DialogDescription className="text-xs text-slate-500 mt-1">
+              Remoção dos lançamentos com valor indevido (R$ 2026,09) gravados na competência de
+              setembro/2026. A carga legítima de agosto/2026 (22:17–22:21) não é afetada.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 flex-1 overflow-y-auto py-2">
+            {/* Estado de Sucesso */}
+            {cleanupSuccessSummary ? (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-3">
+                <div className="flex items-center gap-2.5 text-emerald-900 font-bold text-sm">
+                  <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                  <span>{cleanupSuccessSummary}</span>
+                </div>
+                <p className="text-xs text-emerald-800 leading-relaxed">
+                  Um registro de auditoria foi gravado automaticamente no Histórico de Importações
+                  (tipo: Mensalidades, arquivo: &quot;LIMPEZA — carga corrompida 22/10/2026&quot;).
+                </p>
+                <div className="pt-2">
+                  <Button
+                    type="button"
+                    onClick={() => setCleanupModalOpen(false)}
+                    className="w-full bg-emerald-700 hover:bg-emerald-800 text-white text-xs h-9 font-semibold"
+                  >
+                    Fechar e Atualizar
+                  </Button>
+                </div>
+              </div>
+            ) : isCleaning ? (
+              /* Estado de Execução em Progresso */
+              <div className="space-y-4 py-4">
+                <div className="rounded-lg bg-slate-50 p-4 border border-slate-200 space-y-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-700 flex items-center gap-2">
+                      <RefreshCw className="h-4 w-4 animate-spin text-rose-600" />
+                      <span>{cleanupProgress?.statusText || 'Excluindo registros...'}</span>
+                    </span>
+                    <span className="font-bold text-rose-700">
+                      {cleanupProgress?.percent ?? 0}%
+                    </span>
+                  </div>
+
+                  {/* Barra de Progresso */}
+                  <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className="h-full bg-rose-600 transition-all duration-200"
+                      style={{ width: `${cleanupProgress?.percent ?? 0}%` }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] text-slate-500">
+                    <span>
+                      Removidos: <strong>{cleanupProgress?.deletedCount ?? 0}</strong> de{' '}
+                      <strong>{cleanupProgress?.totalCount ?? 0}</strong>
+                    </span>
+                    {cleanupProgress && cleanupProgress.failedCount > 0 && (
+                      <span className="text-rose-600 font-semibold">
+                        Falhas: {cleanupProgress.failedCount}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleCancelRunningCleanup}
+                    className="text-xs border-slate-300 text-slate-700 hover:bg-slate-100"
+                  >
+                    Cancelar Limpeza
+                  </Button>
+                </div>
+              </div>
+            ) : loadingPreview ? (
+              /* Carregando prévia */
+              <div className="flex flex-col items-center justify-center py-12 gap-2 text-slate-500 text-xs">
+                <RefreshCw className="h-6 w-6 animate-spin text-rose-600" />
+                <span>Consultando lançamentos corrompidos no banco de dados...</span>
+              </div>
+            ) : previewTotalCount === 0 ? (
+              /* Nenhum registro corrompido encontrado */
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-5 text-center space-y-2">
+                <div className="flex justify-center">
+                  <div className="rounded-full bg-emerald-100 p-2 text-emerald-600">
+                    <CheckCircle2 className="h-6 w-6" />
+                  </div>
+                </div>
+                <h4 className="text-sm font-bold text-emerald-950">
+                  Nenhum lançamento com valor 2026,09 encontrado — nada a limpar
+                </h4>
+                <p className="text-xs text-emerald-800/90 max-w-md mx-auto">
+                  A base de dados não contém pagamentos com valor R$ 2026,09 na competência de
+                  setembro/2026 dentro da janela de 22/10/2026. A base já está limpa.
+                </p>
+                <div className="pt-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setCleanupModalOpen(false)}
+                    className="h-8 text-xs font-semibold"
+                  >
+                    Fechar
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              /* Prévia dos registros encontrados e diálogo de confirmação */
+              <div className="space-y-3">
+                {/* Alerta de confirmação */}
+                <div className="rounded-lg border-2 border-rose-300 bg-rose-50/80 p-3.5 space-y-1.5">
+                  <div className="flex items-center gap-2 text-rose-900 font-bold text-xs sm:text-sm">
+                    <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+                    <span>Atenção: Ação Irreversível de Exclusão</span>
+                  </div>
+                  <p className="text-xs text-rose-800 leading-relaxed">
+                    Isto removerá <strong>{previewTotalCount?.toLocaleString('pt-BR')}</strong>{' '}
+                    lançamentos da carga de 22/10/2026 com valor inválido (
+                    <strong>R$ 2026,09</strong>). Esta ação não pode ser desfeita.
+                  </p>
+                </div>
+
+                {/* Filtro de Segurança Exibido com Clareza */}
+                <div className="rounded-md bg-slate-50 border border-slate-200 p-2.5 text-[11px] text-slate-600 font-mono space-y-1">
+                  <div className="font-semibold text-slate-700 font-sans text-xs">
+                    Filtro estrito de segurança aplicado:
+                  </div>
+                  <div className="bg-white p-1.5 rounded border border-slate-200 text-slate-800">
+                    valor = 2026.09 AND mes_referencia = &apos;2026-09-01&apos; AND created &gt;=
+                    &apos;2026-10-22 22:24:00&apos; AND created &lt;= &apos;2026-10-23
+                    00:00:00&apos;
+                  </div>
+                </div>
+
+                {/* Prévia dos Primeiros Registros */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs text-slate-600">
+                    <span className="font-semibold">
+                      Prévia dos primeiros {previewSamples.length} registros (de{' '}
+                      {previewTotalCount?.toLocaleString('pt-BR')}):
+                    </span>
+                    <span className="text-[11px] text-slate-400">Ordem cronológica</span>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-200 overflow-hidden max-h-56 overflow-y-auto">
+                    <Table>
+                      <TableHeader className="bg-slate-50 sticky top-0">
+                        <TableRow>
+                          <TableHead className="text-[11px] py-1.5 font-semibold text-slate-700">
+                            Nome
+                          </TableHead>
+                          <TableHead className="text-[11px] py-1.5 font-semibold text-slate-700">
+                            CPF
+                          </TableHead>
+                          <TableHead className="text-[11px] py-1.5 text-right font-semibold text-rose-700">
+                            Valor
+                          </TableHead>
+                          <TableHead className="text-[11px] py-1.5 font-semibold text-slate-700">
+                            Competência
+                          </TableHead>
+                          <TableHead className="text-[11px] py-1.5 font-semibold text-slate-700">
+                            Status
+                          </TableHead>
+                          <TableHead className="text-[11px] py-1.5 font-semibold text-slate-700">
+                            Criação
+                          </TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {previewSamples.map((p) => (
+                          <TableRow key={p.id} className="text-[11px] hover:bg-slate-50/50">
+                            <TableCell className="font-medium text-slate-800 py-1.5 max-w-[150px] truncate">
+                              {p.nome || '-'}
+                            </TableCell>
+                            <TableCell className="font-mono text-slate-600 py-1.5 whitespace-nowrap">
+                              {p.cpf ? formatCpf(p.cpf) : '-'}
+                            </TableCell>
+                            <TableCell className="font-mono font-bold text-rose-700 py-1.5 text-right whitespace-nowrap">
+                              R$ {Number(p.valor).toFixed(2)}
+                            </TableCell>
+                            <TableCell className="py-1.5 whitespace-nowrap text-slate-600">
+                              {formatCompetenciaExtenso(p.mes_referencia)}
+                            </TableCell>
+                            <TableCell className="py-1.5 whitespace-nowrap">
+                              <Badge
+                                variant="outline"
+                                className="bg-emerald-50 text-emerald-800 border-emerald-300 text-[10px] px-1.5 py-0"
+                              >
+                                {p.status}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="font-mono text-[10px] text-slate-500 py-1.5 whitespace-nowrap">
+                              {new Date(p.created).toLocaleTimeString('pt-BR', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                second: '2-digit',
+                              })}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Rodapé com botões de ação */}
+          {!cleanupSuccessSummary &&
+            !isCleaning &&
+            previewTotalCount !== null &&
+            previewTotalCount > 0 && (
+              <DialogFooter className="border-t border-slate-100 pt-3 gap-2 sm:gap-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCleanupModalOpen(false)}
+                  className="h-9 text-xs"
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={handleConfirmCleanup}
+                  className="h-9 text-xs font-semibold gap-1.5 bg-rose-700 hover:bg-rose-800"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>
+                    Confirmar e Excluir {previewTotalCount.toLocaleString('pt-BR')} Lançamento(s)
+                  </span>
+                </Button>
+              </DialogFooter>
+            )}
         </DialogContent>
       </Dialog>
     </div>
