@@ -2,6 +2,7 @@ import pb from '@/lib/pocketbase/client'
 import { isValidCpf, normalizeCpf, normalizeControle } from '@/lib/cpf'
 import { CATEGORIAS_OFICIAIS } from '@/lib/constants/categories'
 import { isRateLimitError, formatImportErrorReason, delay } from '@/services/batchImport'
+import { isCompetenciaVencida } from '@/lib/competencia'
 
 export interface ImportTargetField {
   key: string
@@ -350,7 +351,16 @@ export function parseCurrencyToNumber(raw: unknown): number | undefined {
   if (isNaN(num)) return undefined
 
   // Detecção heurística de centavos inteiros (ex: mensalidade histórica 10500 => 105)
-  if (num > 5000 && !s.includes('.')) {
+  // Proteção: NÃO aplicar a números no padrão de competência AAAAMM (ex: 202609)
+  const isAaaamm =
+    /^\d{6}$/.test(s) &&
+    (() => {
+      const ano = parseInt(s.substring(0, 4), 10)
+      const mes = parseInt(s.substring(4, 6), 10)
+      return ano >= 1990 && ano <= 2100 && mes >= 1 && mes <= 12
+    })()
+
+  if (num > 5000 && !s.includes('.') && !isAaaamm) {
     return Math.round((num / 100) * 100) / 100
   }
 
@@ -780,6 +790,24 @@ export async function validateImportRows(
   })
 
   // Se for a coleção payments (Mensalidades), realiza pré-análise de deduplicação
+  // Proteção contra mapeamento acidental da mesma coluna para 'valor' e 'mes_referencia'
+  if (collectionDef.id === 'payments') {
+    const valorCol = mappings['valor']
+    const mesRefCol = mappings['mes_referencia']
+    if (valorCol && mesRefCol && valorCol === mesRefCol) {
+      errors.push({
+        lineIndex: 1,
+        fieldKey: 'valor',
+        fieldLabel: 'Valor / Mês de Referência',
+        severity: 'warning',
+        message: `Aviso de mapeamento: A mesma coluna "${valorCol}" foi mapeada tanto para "Valor" quanto para "Mês de Referência". Verifique o mapeamento das colunas para evitar gravar competências como valores.`,
+        value: valorCol,
+        rawRow: rows[0] || {},
+      })
+      warningRowIndices.add(1)
+    }
+  }
+
   let paymentsPreview: ValidationSummary['paymentsPreview'] = undefined
 
   if (collectionDef.id === 'payments') {
@@ -1004,26 +1032,16 @@ export async function validateImportRows(
         matchedPaymentIdsInPreview.add(pendingPayment.id)
         relacionadasAtualizadas++
 
-        // Verifica se a linha do CSV tem data_pagamento ou CODIGO para informar na prévia que será baixada como paga
+        // Regra do projeto: CODIGO indica a FORMA de cobrança, não quitação — só data_pagamento presente define status 'pago'
         const dataPagCol = mappings['data_pagamento']
-        const origemCol = mappings['origem'] || mappings['codigo']
         const hasDataPag = dataPagCol && Boolean(String(row[dataPagCol] || '').trim())
-        const rawCod = origemCol
-          ? String(row[origemCol] || '')
-              .trim()
-              .padStart(2, '0')
-          : ''
-        const hasKnownCode =
-          rawCod === '02' ||
-          rawCod === '06' ||
-          rawCod === '11' ||
-          rawCod === '88' ||
-          rawCod === '99'
 
-        const willBePaid = hasDataPag || hasKnownCode
+        const willBePaid = Boolean(hasDataPag)
         const motivo = willBePaid
-          ? 'Mensalidade pendente localizada — será atualizada e quitada (pago)'
-          : 'Mensalidade pendente localizada — será atualizada/relacionada'
+          ? 'Mensalidade pendente localizada — será quitada (pago, data informada)'
+          : isCompetenciaVencida(parsedIso || rawMesRef)
+            ? 'Mensalidade pendente localizada — será atualizada como atrasado (sem data de pagamento)'
+            : 'Mensalidade pendente localizada — será atualizada como pendente (sem data de pagamento)'
 
         excecoesInfo.push({
           lineIndex,
@@ -1493,37 +1511,23 @@ export function buildRecordPayload(
 
   // Regras de negócio para payments (Mensalidades)
   if (collectionDef.id === 'payments') {
-    // 1. Status: se ausente do CSV, inferir:
-    // data_pagamento presente OU CODIGO de pagamento mapeado (02/06/11/88/99 em origem ou código) -> 'pago';
-    // caso contrário -> 'pendente'.
+    // 1. Status:
+    // Regra do projeto: CODIGO indica a FORMA de cobrança, não quitação — só data_pagamento presente define status 'pago'.
+    // Status 'pago' APENAS quando a linha tem data_pagamento.
+    // Sem data_pagamento: 'pendente' — ou 'atrasado' se a competência (mes_referencia) for anterior ao mês corrente.
     // Quando o CSV trouxer status explícito, manter normalização (pago/pendente/atrasado).
     const rawStatus = payload.status ? String(payload.status).trim() : ''
+    const hasDataPagamento = Boolean(
+      payload.data_pagamento && String(payload.data_pagamento).trim() !== '',
+    )
+    const mesRefVal = payload.mes_referencia ? String(payload.mes_referencia) : undefined
+    const isVencida = isCompetenciaVencida(mesRefVal)
+
     if (!rawStatus) {
-      const hasDataPagamento = Boolean(
-        payload.data_pagamento && String(payload.data_pagamento).trim() !== '',
-      )
-
-      // Identifica se há código de pagamento mapeado na linha (02/06/11/88/99)
-      const rawOrigem = payload.origem !== undefined ? String(payload.origem).trim() : ''
-      const mappedCodigo = (
-        mappings['origem'] && row[mappings['origem']] !== undefined
-          ? String(row[mappings['origem']]).trim()
-          : mappings['codigo'] && row[mappings['codigo']] !== undefined
-            ? String(row[mappings['codigo']]).trim()
-            : rawOrigem
-      ).padStart(2, '0')
-
-      const isKnownPaymentCode =
-        mappedCodigo === '02' ||
-        mappedCodigo === '06' ||
-        mappedCodigo === '11' ||
-        mappedCodigo === '88' ||
-        mappedCodigo === '99'
-
-      if (hasDataPagamento || isKnownPaymentCode) {
+      if (hasDataPagamento) {
         payload.status = 'pago'
       } else {
-        payload.status = 'pendente'
+        payload.status = isVencida ? 'atrasado' : 'pendente'
       }
     } else {
       const stNorm = rawStatus.toLowerCase()
@@ -1537,21 +1541,31 @@ export function buildRecordPayload(
       } else if (stNorm === 'atrasado' || stNorm === 'vencido') {
         payload.status = 'atrasado'
       } else {
-        payload.status = 'pendente'
+        // Se explícito como pendente mas vencido, ou vice-versa
+        payload.status = isVencida ? 'atrasado' : 'pendente'
       }
     }
 
-    // 2. Forma de Cobrança: se ausente do CSV, inferir pelo CODIGO se houver (02/06->debito, 99->boleto, 11/88->holerite)
-    if (!payload.forma_cobranca || String(payload.forma_cobranca).trim() === '') {
-      const rawOrigem = payload.origem !== undefined ? String(payload.origem).trim() : ''
-      const mappedCodigo = (
-        mappings['origem'] && row[mappings['origem']] !== undefined
-          ? String(row[mappings['origem']]).trim()
-          : mappings['codigo'] && row[mappings['codigo']] !== undefined
-            ? String(row[mappings['codigo']]).trim()
-            : rawOrigem
-      ).padStart(2, '0')
+    // 2. Forma de Cobrança: inferir pelo CODIGO (02/06->debito, 99->boleto, 11/88->holerite)
+    // Se ausente ou informada no CSV, CODIGO define forma_cobranca:
+    // 02=Pago na Sede (debito), 06=Débito (debito), 11=Funcionário (holerite), 88=Holerite (holerite), 99=Boleto (boleto)
+    const rawOrigem = payload.origem !== undefined ? String(payload.origem).trim() : ''
+    const mappedCodigo = (
+      mappings['origem'] && row[mappings['origem']] !== undefined
+        ? String(row[mappings['origem']]).trim()
+        : mappings['codigo'] && row[mappings['codigo']] !== undefined
+          ? String(row[mappings['codigo']]).trim()
+          : rawOrigem
+    ).padStart(2, '0')
 
+    const hasSpecificCode =
+      mappedCodigo === '02' ||
+      mappedCodigo === '06' ||
+      mappedCodigo === '11' ||
+      mappedCodigo === '88' ||
+      mappedCodigo === '99'
+
+    if (hasSpecificCode) {
       if (mappedCodigo === '02' || mappedCodigo === '06') {
         payload.forma_cobranca = 'debito'
       } else if (mappedCodigo === '99') {
@@ -1559,6 +1573,8 @@ export function buildRecordPayload(
       } else {
         payload.forma_cobranca = 'holerite'
       }
+    } else if (!payload.forma_cobranca || String(payload.forma_cobranca).trim() === '') {
+      payload.forma_cobranca = 'holerite'
     } else {
       const fcNorm = String(payload.forma_cobranca).trim().toLowerCase()
       if (fcNorm.includes('boleto')) {
@@ -2173,9 +2189,18 @@ export async function executeImport(
           }
         }
 
-        // Se já está paga, pula a gravação e contabiliza como exceção informativa
+        // Se já está paga, registra exceção informativa com nome/CPF/competência/valor e pula a gravação
         if (actionToPerform === 'skip_already_paid') {
           alreadyPaidSkipped++
+          const rawCpfLinha = payload.cpf ? String(payload.cpf) : cleanCpf
+          const mesRefFmt = String(payload.mes_referencia || '').substring(0, 7)
+          const valFmt = Number(payload.valor) || 0
+          informativeExceptions.push({
+            lineIndex,
+            nameOrKey,
+            reason: `Mensalidade já paga — não duplicada (CPF: ${rawCpfLinha || 'não informado'} | Competência: ${mesRefFmt || 'não informada'} | Valor: R$ ${valFmt.toFixed(2)})`,
+            tipo: 'payment_already_paid',
+          })
           lastProcessedLine = lineIndex
           resumeFromCsvLine = lineIndex + 1
           processedCount++
@@ -2248,10 +2273,13 @@ export async function executeImport(
                   }
                 }
               } else if (isPaymentsCollection) {
+                const rawCpfLinha = payloadToSave.cpf ? String(payloadToSave.cpf) : cleanCpf
+                const mesRefFmt = String(payloadToSave.mes_referencia || '').substring(0, 7)
+                const valFmt = Number(payloadToSave.valor) || 0
                 informativeExceptions.push({
                   lineIndex,
                   nameOrKey,
-                  reason: 'Mensalidade pendente localizada — atualizada/relacionada',
+                  reason: `Mensalidade pendente localizada — atualizada/relacionada (CPF: ${rawCpfLinha || 'não informado'} | Competência: ${mesRefFmt || 'não informada'} | Valor: R$ ${valFmt.toFixed(2)})`,
                   tipo: 'payment_updated',
                 })
               }
@@ -2476,15 +2504,16 @@ export async function executeImport(
       : 'Importação concluída com sucesso.',
   )
 
-  // PARTE 2: Gravação automática em import_logs para members, excluidos e dependents
+  // PARTE 2: Gravação automática em import_logs para members, excluidos, dependents e payments
   // A gravação NUNCA interrompe ou falha a importação
   if (
     collectionDef.id === 'members' ||
     collectionDef.id === 'excluidos' ||
-    collectionDef.id === 'dependents'
+    collectionDef.id === 'dependents' ||
+    collectionDef.id === 'payments'
   ) {
     try {
-      const tipoLog = collectionDef.id as 'members' | 'excluidos' | 'dependents'
+      const tipoLog = collectionDef.id as 'members' | 'excluidos' | 'dependents' | 'payments'
       const updatedFinal = isMembersCollection
         ? membersUpdatedCount
         : isDependentsCollection
@@ -2510,7 +2539,7 @@ export async function executeImport(
         })
       })
 
-      // 2. Exceções informativas (associados atualizados, etc)
+      // 2. Exceções informativas (associados atualizados, mensalidades já pagas / atualizadas, etc)
       informativeExceptions.forEach((exc) => {
         detalhesList.push({
           linha: exc.lineIndex,
@@ -2608,6 +2637,53 @@ export function downloadImportFailuresCsv(
   const dateStr = new Date().toISOString().slice(0, 10)
   a.href = url
   a.download = `falhas_importacao_${collectionName}_${dateStr}.csv`
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
+
+/**
+ * Faz o download do arquivo CSV contendo as exceções informativas da importação
+ * (ex: mensalidades já pagas não duplicadas, registros atualizados)
+ */
+export function downloadImportInformativeExceptionsCsv(
+  exceptions: {
+    lineIndex: number
+    nameOrKey: string
+    reason: string
+    tipo: 'member_updated' | 'dependent_updated' | 'payment_already_paid' | 'payment_updated'
+  }[],
+  collectionName: string,
+): void {
+  if (exceptions.length === 0) return
+
+  const headers = ['Linha', 'Identificador', 'Tipo', 'Descricao_Status']
+  const escapeCol = (val: unknown) => {
+    if (val === undefined || val === null) return '""'
+    const s = String(val).replace(/"/g, '""')
+    return `"${s}"`
+  }
+
+  const lines: string[] = ['\uFEFF' + headers.map(escapeCol).join(';')]
+
+  for (const exc of exceptions) {
+    const rowValues = [
+      escapeCol(exc.lineIndex),
+      escapeCol(exc.nameOrKey),
+      escapeCol(exc.tipo),
+      escapeCol(exc.reason),
+    ]
+    lines.push(rowValues.join(';'))
+  }
+
+  const csv = lines.join('\r\n')
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  const dateStr = new Date().toISOString().slice(0, 10)
+  a.href = url
+  a.download = `excecoes_informativas_${collectionName}_${dateStr}.csv`
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)

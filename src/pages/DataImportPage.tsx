@@ -58,6 +58,7 @@ import {
   executeImport,
   truncateCollectionApi,
   downloadImportFailuresCsv,
+  downloadImportInformativeExceptionsCsv,
   ValidationSummary,
   ImportExecutionResult,
 } from '@/services/dataImport'
@@ -2114,6 +2115,24 @@ export function DataImportPage() {
                             Baixar Relatório de Falhas CSV ({importResult.failures.length})
                           </Button>
                         )}
+                        {importResult.informativeExceptions &&
+                          importResult.informativeExceptions.length > 0 && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                downloadImportInformativeExceptionsCsv(
+                                  importResult.informativeExceptions,
+                                  activeCollection.collectionName,
+                                )
+                              }
+                              className="text-xs border-blue-300 text-blue-800 hover:bg-blue-50"
+                            >
+                              <Download className="mr-1.5 h-3.5 w-3.5" />
+                              Baixar Exceções Informativas CSV (
+                              {importResult.informativeExceptions.length})
+                            </Button>
+                          )}
                       </div>
 
                       <div className="flex items-center gap-2">
@@ -2131,10 +2150,12 @@ export function DataImportPage() {
                 </CardContent>
               </Card>
 
-              {/* Tabela de Exceções Informativas na Execução de Associados e Dependentes (se houver registros atualizados) */}
+              {/* Tabela de Exceções Informativas na Execução (Associados, Dependentes e Mensalidades) */}
               {!isExecuting &&
                 importResult &&
-                (activeCollection.id === 'members' || activeCollection.id === 'dependents') &&
+                (activeCollection.id === 'members' ||
+                  activeCollection.id === 'dependents' ||
+                  activeCollection.id === 'payments') &&
                 importResult.informativeExceptions &&
                 importResult.informativeExceptions.length > 0 && (
                   <Card className="border-blue-200 shadow-sm">
@@ -2143,13 +2164,17 @@ export function DataImportPage() {
                         <CheckCircle2 className="h-4 w-4 text-blue-600" />
                         {activeCollection.id === 'dependents'
                           ? 'Dependentes Já Cadastrados — Atualizados com Sucesso'
-                          : 'Associados Já Cadastrados — Atualizados com Sucesso'}{' '}
+                          : activeCollection.id === 'members'
+                            ? 'Associados Já Cadastrados — Atualizados com Sucesso'
+                            : 'Mensalidades — Exceções Informativas e Registros Tratados'}{' '}
                         ({importResult.informativeExceptions.length})
                       </CardTitle>
                       <CardDescription className="text-xs text-blue-700">
                         {activeCollection.id === 'dependents'
                           ? 'Os seguintes dependentes foram localizados na base de dados (CPF dependente, controle ou nome dentro do titular) e tiveram seus campos atualizados conforme o CSV (fora da lista de erros).'
-                          : 'Os seguintes associados foram localizados na base de dados por CPF ou Código e tiveram seus campos atualizados conforme o arquivo CSV (fora da lista de erros).'}
+                          : activeCollection.id === 'members'
+                            ? 'Os seguintes associados foram localizados na base de dados por CPF ou Código e tiveram seus campos atualizados conforme o arquivo CSV (fora da lista de erros).'
+                            : 'Mensalidades já pagas anteriormente (não duplicadas) ou mensalidades pendentes localizadas e relacionadas/atualizadas conforme o arquivo CSV (fora da lista de erros).'}
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="p-0">
@@ -2174,7 +2199,11 @@ export function DataImportPage() {
                                 <td className="py-2 px-3">
                                   <Badge
                                     variant="outline"
-                                    className="text-[10px] font-medium border-blue-300 bg-blue-50 text-blue-800"
+                                    className={`text-[10px] font-medium ${
+                                      exc.tipo === 'payment_already_paid'
+                                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                                        : 'border-blue-300 bg-blue-50 text-blue-800'
+                                    }`}
                                   >
                                     {exc.reason}
                                   </Badge>
@@ -2186,7 +2215,7 @@ export function DataImportPage() {
                         {importResult.informativeExceptions.length > 100 && (
                           <div className="p-2 text-center text-xs text-slate-500 bg-slate-50 border-t border-slate-200">
                             Exibindo os primeiros 100 de {importResult.informativeExceptions.length}{' '}
-                            registros atualizados.
+                            registros informativos.
                           </div>
                         )}
                       </div>

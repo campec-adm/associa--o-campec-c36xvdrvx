@@ -952,12 +952,23 @@ export default function ImportHistoryReportPage() {
                                 >
                                   Erro
                                 </Badge>
+                              ) : det.tipo === 'payment_already_paid' ? (
+                                <Badge
+                                  variant="outline"
+                                  className="bg-emerald-50 text-emerald-700 border-emerald-300 text-[10px]"
+                                >
+                                  Já Paga
+                                </Badge>
                               ) : (
                                 <Badge
                                   variant="outline"
                                   className="bg-amber-50 text-amber-700 border-amber-300 text-[10px]"
                                 >
-                                  Exceção
+                                  {det.tipo === 'payment_updated' ||
+                                  det.tipo === 'member_updated' ||
+                                  det.tipo === 'dependent_updated'
+                                    ? 'Atualizado'
+                                    : 'Exceção'}
                                 </Badge>
                               )}
                             </TableCell>
