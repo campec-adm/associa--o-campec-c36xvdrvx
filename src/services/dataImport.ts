@@ -2192,7 +2192,11 @@ export async function executeImport(
         // Se já está paga, registra exceção informativa com nome/CPF/competência/valor e pula a gravação
         if (actionToPerform === 'skip_already_paid') {
           alreadyPaidSkipped++
-          const rawCpfLinha = payload.cpf ? String(payload.cpf) : cleanCpf
+          const rawMemberVal = String(payload.member || '').trim()
+          const cleanMemberCpf = normalizeCpf(rawMemberVal)
+          const rawCpfLinha = payload.cpf
+            ? String(payload.cpf)
+            : cleanMemberCpf || rawMemberVal || ''
           const mesRefFmt = String(payload.mes_referencia || '').substring(0, 7)
           const valFmt = Number(payload.valor) || 0
           informativeExceptions.push({
@@ -2273,9 +2277,17 @@ export async function executeImport(
                   }
                 }
               } else if (isPaymentsCollection) {
-                const rawCpfLinha = payloadToSave.cpf ? String(payloadToSave.cpf) : cleanCpf
-                const mesRefFmt = String(payloadToSave.mes_referencia || '').substring(0, 7)
-                const valFmt = Number(payloadToSave.valor) || 0
+                const rawMemberVal = String(payload.member || payloadToSave.member || '').trim()
+                const cleanMemberCpf = normalizeCpf(rawMemberVal)
+                const rawCpfLinha = payloadToSave.cpf
+                  ? String(payloadToSave.cpf)
+                  : payload.cpf
+                    ? String(payload.cpf)
+                    : cleanMemberCpf || rawMemberVal || ''
+                const mesRefFmt = String(
+                  payloadToSave.mes_referencia || payload.mes_referencia || '',
+                ).substring(0, 7)
+                const valFmt = Number(payloadToSave.valor ?? payload.valor) || 0
                 informativeExceptions.push({
                   lineIndex,
                   nameOrKey,
