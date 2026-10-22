@@ -126,7 +126,7 @@ export async function getPendingNotifications(options?: {
         description: `Ficha de ${req.modo === 'adesao' ? 'adesão' : 'recadastramento'} pendente de aprovação`,
         detail: formattedDate ? `Enviada em ${formattedDate}` : '',
         date: req.created,
-        link: '/adesoes',
+        link: `/adesoes?ficha=${req.id}`,
         badgeLabel: req.modo === 'adesao' ? 'Adesão' : 'Atualização',
         data: req,
       })
@@ -166,7 +166,7 @@ export async function getPendingNotifications(options?: {
         description: triagemDesc,
         detail: formattedDate ? `Solicitado em ${formattedDate}` : '',
         date: req.created,
-        link: '/beneficios',
+        link: `/beneficios?req=${req.id}`,
         badgeLabel:
           req.triagem_status === 'aprovada'
             ? 'Triagem OK'
@@ -229,7 +229,7 @@ export async function getPendingNotifications(options?: {
           description,
           detail: formattedDate ? `Triagem em ${formattedDate}` : '',
           date: dateStr,
-          link: '/beneficios',
+          link: `/beneficios?req=${req.id}`,
           badgeLabel: isAprovada ? 'Pronto p/ Diretor' : 'Com Pendências',
           badgeVariant: isAprovada ? 'default' : 'destructive',
           triagemStatus: triagemResultStatus,

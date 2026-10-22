@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -37,7 +38,7 @@ import { AdhesionRequest } from '@/types/association'
 import { formatCpf } from '@/lib/cpf'
 import { getCategoriaLabel } from '@/lib/constants/categories'
 import { getFormaDescontoLabel } from '@/lib/constants/paymentMethods'
-import { getAdhesionRequests } from '@/services/adhesions'
+import { getAdhesionRequests, getAdhesionRequestById } from '@/services/adhesions'
 import { AdhesionDetailModal } from '@/components/AdhesionDetailModal'
 import {
   archiveAdhesionDocuments,
@@ -55,6 +56,10 @@ import {
 } from '@/components/ui/dialog'
 
 export default function AdhesionsPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const fichaParam = searchParams.get('ficha')
+  const handledFichaRef = useRef<string | null>(null)
+
   const [requests, setRequests] = useState<AdhesionRequest[]>([])
   const [loading, setLoading] = useState(true)
   const [totalCount, setTotalCount] = useState(0)
@@ -160,6 +165,51 @@ export default function AdhesionsPage() {
   useEffect(() => {
     fetchRequests()
   }, [page, statusFilter, modoFilter])
+
+  // Abertura automática de ficha via parâmetro ?ficha=<id> da URL (ex: clique no sino)
+  useEffect(() => {
+    if (!fichaParam) return
+    if (handledFichaRef.current === fichaParam) return
+
+    let active = true
+    handledFichaRef.current = fichaParam
+
+    // 1. Tentar encontrar na lista atual
+    const foundInList = requests.find((r) => r.id === fichaParam)
+    if (foundInList) {
+      setSelectedRequest(foundInList)
+      setIsDetailOpen(true)
+      return
+    }
+
+    // 2. Se ainda não carregou na lista (ou está em outra página/status), buscar direto pelo ID
+    getAdhesionRequestById(fichaParam)
+      .then((req) => {
+        if (!active) return
+        if (req) {
+          setSelectedRequest(req)
+          setIsDetailOpen(true)
+        }
+      })
+      .catch((err) => {
+        console.warn('Ficha indicada no parâmetro de URL não encontrada:', fichaParam, err)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [fichaParam, requests])
+
+  const handleCloseDetail = () => {
+    setIsDetailOpen(false)
+    setSelectedRequest(null)
+    // Limpar o parâmetro da URL de forma limpa sem recarregar a página
+    if (searchParams.has('ficha')) {
+      const nextParams = new URLSearchParams(searchParams)
+      nextParams.delete('ficha')
+      setSearchParams(nextParams, { replace: true })
+    }
+  }
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -637,10 +687,7 @@ export default function AdhesionsPage() {
       <AdhesionDetailModal
         request={selectedRequest}
         isOpen={isDetailOpen}
-        onClose={() => {
-          setIsDetailOpen(false)
-          setSelectedRequest(null)
-        }}
+        onClose={handleCloseDetail}
         onSuccess={() => {
           fetchRequests()
         }}

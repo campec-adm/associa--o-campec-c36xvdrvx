@@ -437,6 +437,15 @@ export async function sendIcatuEmail(
 }
 
 /**
+ * Busca detalhe de uma solicitação de benefício por ID
+ */
+export async function getBenefitRequestById(id: string): Promise<BenefitRequest> {
+  return await pb.collection('benefit_requests').getOne<BenefitRequest>(id, {
+    expand: 'member',
+  })
+}
+
+/**
  * Consulta solicitações de benefício com paginação e filtros
  */
 export async function getBenefitRequests(params?: {

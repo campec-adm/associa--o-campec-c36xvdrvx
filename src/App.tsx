@@ -93,11 +93,11 @@ const App = () => (
             {/* 2.3 Dependentes e Beneficiários */}
             <Route path="/dependentes" element={<DependentsPage />} />
 
-            {/* 2.4 Adesões e Recadastramento (Admin & Analista) */}
+            {/* 2.4 Adesões e Recadastramento (Admin, Analista & Atendente) */}
             <Route
               path="/adesoes"
               element={
-                <ProtectedRoute allowedPerfis={['admin', 'analista']}>
+                <ProtectedRoute allowedPerfis={['admin', 'analista', 'atendente']}>
                   <AdhesionsPage />
                 </ProtectedRoute>
               }
@@ -116,11 +116,11 @@ const App = () => (
               }
             />
 
-            {/* 4. Benefícios (Admin & Analista) */}
+            {/* 4. Benefícios (Admin, Analista & Atendente para Triagem) */}
             <Route
               path="/beneficios"
               element={
-                <ProtectedRoute allowedPerfis={['admin', 'analista']}>
+                <ProtectedRoute allowedPerfis={['admin', 'analista', 'atendente']}>
                   <BenefitsPage />
                 </ProtectedRoute>
               }

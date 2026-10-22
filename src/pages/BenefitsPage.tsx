@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   FileCheck,
@@ -50,6 +50,7 @@ import { printDedicatedHtml } from '@/lib/printHelper'
 import { useAuth } from '@/contexts/AuthContext'
 import {
   getBenefitRequests,
+  getBenefitRequestById,
   approveBenefitRequest,
   rejectBenefitRequest,
   getBenefitRequestFileUrl,
@@ -78,6 +79,8 @@ export default function BenefitsPage() {
   const { toast } = useToast()
   const { user, perfil } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
+  const reqParam = searchParams.get('req')
+  const handledReqRef = useRef<string | null>(null)
 
   // Controle de abas da tela: 'requerimentos' ou 'pagamentos'
   const currentTab = searchParams.get('aba') === 'pagamentos' ? 'pagamentos' : 'requerimentos'
@@ -180,6 +183,52 @@ export default function BenefitsPage() {
   useEffect(() => {
     fetchRequestsList()
   }, [fetchRequestsList])
+
+  // Abertura automática de requerimento via parâmetro ?req=<id> da URL (ex: clique no sino)
+  useEffect(() => {
+    if (!reqParam) return
+    if (handledReqRef.current === reqParam) return
+
+    let active = true
+    handledReqRef.current = reqParam
+
+    // 1. Tentar encontrar na lista atual de requerimentos
+    const foundInList = requests.find((r) => r.id === reqParam)
+    if (foundInList) {
+      setSelectedRequest(foundInList)
+      setDetailModalOpen(true)
+      return
+    }
+
+    // 2. Se ainda não carregou na lista (ou está com filtros restritivos), buscar direto por ID
+    getBenefitRequestById(reqParam)
+      .then((req) => {
+        if (!active) return
+        if (req) {
+          setSelectedRequest(req)
+          setDetailModalOpen(true)
+        }
+      })
+      .catch((err) => {
+        console.warn('Requerimento indicado no parâmetro de URL não encontrado:', reqParam, err)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [reqParam, requests])
+
+  const handleCloseDetailModal = (open: boolean) => {
+    setDetailModalOpen(open)
+    if (!open) {
+      setSelectedRequest(null)
+      if (searchParams.has('req')) {
+        const nextParams = new URLSearchParams(searchParams)
+        nextParams.delete('req')
+        setSearchParams(nextParams, { replace: true })
+      }
+    }
+  }
 
   // Contadores de Requerimentos, Triagem e Aprovações da Diretoria
   const totalCount = requests.length
@@ -1971,7 +2020,7 @@ export default function BenefitsPage() {
       {/* MODAL DETALHES E DECISÃO DO REQUERIMENTO */}
       {/* ============================================================== */}
       {selectedRequest && (
-        <Dialog open={detailModalOpen} onOpenChange={setDetailModalOpen}>
+        <Dialog open={detailModalOpen} onOpenChange={handleCloseDetailModal}>
           <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto p-6">
             <DialogHeader className="border-b border-slate-200 pb-3">
               <div className="flex items-center justify-between gap-3">
