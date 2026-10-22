@@ -187,16 +187,55 @@ export async function getAdhesionRequestById(id: string): Promise<AdhesionReques
 }
 
 /**
- * Aprova uma candidatura:
+ * Estágio 1: Revisão pelo atendente.
+ * Valida documentos e avança para 'revisada', notificando analistas e admins para a 1ª aprovação.
+ * NENHUM registro de member, dependent ou document é criado/modificado nesta etapa.
+ */
+export async function reviewAdhesionRequest(
+  id: string,
+  userName: string,
+  observacao?: string,
+): Promise<AdhesionRequest> {
+  return await pb.collection('adhesion_requests').update<AdhesionRequest>(id, {
+    status: 'revisada',
+    revisado_por: userName,
+    data_revisao: new Date().toISOString(),
+    revisao_observacao: (observacao || '').trim(),
+  })
+}
+
+/**
+ * Estágio 2: 1ª Aprovação por analista ou admin.
+ * Registra a aprovação técnica e avança para 'aprovada_1', notificando admins para homologação.
+ * NENHUM registro de member, dependent ou document é criado/modificado nesta etapa.
+ */
+export async function approveFirstStageAdhesion(
+  id: string,
+  userName: string,
+  observacao?: string,
+): Promise<AdhesionRequest> {
+  return await pb.collection('adhesion_requests').update<AdhesionRequest>(id, {
+    status: 'aprovada_1',
+    aprovacao1_status: 'aprovada',
+    aprovacao1_por: userName,
+    aprovacao1_data: new Date().toISOString(),
+    aprovacao1_observacao: (observacao || '').trim(),
+  })
+}
+
+/**
+ * Estágio 3: 2ª Aprovação / Homologação (EXCLUSIVA de perfil Admin).
+ * ÚNICA etapa que grava no banco:
  * - Se modo === 'adesao': cria novo registro em `members` (ou se reingresso de excluído, remove de `excluidos` e cria/reintegra em `members`)
  * - Se modo === 'recadastramento': atualiza o associado existente (preservando o direito_seguro adquirido)
  * - Cria dependentes/beneficiários na tabela `dependents`
- * - Cria documento digitalizado na coleção `documents` vinculando os anexos
- * - Atualiza o status da candidatura para 'aprovada'
+ * - Gera a Ficha em PDF e arquiva na pasta `documents` do associado
+ * - Atualiza o status da candidatura para 'aprovada' com auditoria da 2ª aprovação
  */
 export async function approveAdhesionRequest(
   request: AdhesionRequest,
   userName: string,
+  observacao?: string,
 ): Promise<{ memberId: string; archiveResult?: ArchiveAdhesionResult }> {
   const cleanCpf = normalizeCpf(request.cpf)
 
@@ -318,7 +357,7 @@ export async function approveAdhesionRequest(
     }
   }
 
-  // 4. Atualizar o registro da solicitação para aprovada
+  // 4. Atualizar o registro da solicitação para aprovada (com auditoria de 2ª aprovação / homologação)
   const decisionDateIso = new Date().toISOString()
   const updatedRequest = await pb
     .collection('adhesion_requests')
@@ -326,6 +365,10 @@ export async function approveAdhesionRequest(
       status: 'aprovada',
       decidido_por: userName,
       data_decisao: decisionDateIso,
+      aprovacao2_status: 'aprovada',
+      aprovacao2_por: userName,
+      aprovacao2_data: decisionDateIso,
+      aprovacao2_observacao: (observacao || '').trim(),
     })
 
   // 5. Gerar PDF da Ficha e arquivar na pasta 'documents' do associado (apenas o PDF, sem anexos avulsos)

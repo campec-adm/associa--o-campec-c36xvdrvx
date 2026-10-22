@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-22T16:16:21.682Z",
+  "generatedAt": "2026-10-22T19:44:30.874Z",
   "collections": [
     {
       "name": "users",
@@ -1207,7 +1207,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["pendente", "aprovada", "rejeitada"]
+          "selectValues": ["pendente", "revisada", "aprovada_1", "aprovada", "rejeitada"]
         },
         {
           "name": "cpf",
@@ -1402,13 +1402,83 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "revisado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_revisao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "revisao_observacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao1_status",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["pendente", "aprovada", "reprovada"]
+        },
+        {
+          "name": "aprovacao1_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao1_data",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao1_observacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao2_status",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["pendente", "aprovada", "reprovada"]
+        },
+        {
+          "name": "aprovacao2_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao2_data",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao2_observacao",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
         "CREATE INDEX idx_adhesion_cpf ON adhesion_requests (cpf)",
         "CREATE INDEX idx_adhesion_status ON adhesion_requests (status)",
         "CREATE INDEX idx_adhesion_modo ON adhesion_requests (modo)",
-        "CREATE INDEX idx_adhesion_created ON adhesion_requests (created)"
+        "CREATE INDEX idx_adhesion_created ON adhesion_requests (created)",
+        "CREATE INDEX `idx_adhesion_aprov1_status` ON `adhesion_requests` (aprovacao1_status)",
+        "CREATE INDEX `idx_adhesion_data_revisao` ON `adhesion_requests` (data_revisao)"
       ]
     },
     {

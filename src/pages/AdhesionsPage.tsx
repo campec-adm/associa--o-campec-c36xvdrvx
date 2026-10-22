@@ -68,7 +68,7 @@ export default function AdhesionsPage() {
 
   // Filtros
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState('pendente') // Começa exibindo as pendentes por conveniência
+  const [statusFilter, setStatusFilter] = useState('pendentes_todas') // Começa exibindo todas em andamento
   const [modoFilter, setModoFilter] = useState('todos')
 
   const { toast } = useToast()
@@ -144,17 +144,38 @@ export default function AdhesionsPage() {
   const fetchRequests = async () => {
     setLoading(true)
     try {
+      // Se for o filtro 'pendentes_todas', passamos 'todos' e tratamos no status ou passamos filtro customizado
+      let queryStatus = statusFilter
+      if (statusFilter === 'pendentes_todas') {
+        // As pendentes englobam: 'pendente', 'revisada', 'aprovada_1'
+        queryStatus = 'todos'
+      }
+
       const res = await getAdhesionRequests({
         page,
         perPage: 15,
         search,
-        status: statusFilter,
+        status: queryStatus,
         modo: modoFilter,
         sort: '-created',
       })
-      setRequests(res.items)
-      setTotalCount(res.totalItems)
-      setTotalPages(res.totalPages)
+
+      if (statusFilter === 'pendentes_todas') {
+        // Filtrar no resultado ou aplicar filtro composto se o backend permitir
+        const activePending = res.items.filter(
+          (item) =>
+            item.status === 'pendente' ||
+            item.status === 'revisada' ||
+            item.status === 'aprovada_1',
+        )
+        setRequests(activePending)
+        setTotalCount(activePending.length)
+        setTotalPages(1)
+      } else {
+        setRequests(res.items)
+        setTotalCount(res.totalItems)
+        setTotalPages(res.totalPages)
+      }
     } catch (err) {
       console.error('Erro ao buscar fichas de adesão:', err)
     } finally {
@@ -321,11 +342,23 @@ export default function AdhesionsPage() {
                   <SelectItem value="todos" className="text-xs">
                     Todos os Status
                   </SelectItem>
+                  <SelectItem
+                    value="pendentes_todas"
+                    className="text-xs font-semibold text-blue-700"
+                  >
+                    Fila de Pendências (Estágios 1, 2 e 3)
+                  </SelectItem>
                   <SelectItem value="pendente" className="text-xs">
-                    Somente Pendentes de Aprovação
+                    1. Aguardando Revisão (Atendente)
+                  </SelectItem>
+                  <SelectItem value="revisada" className="text-xs">
+                    2. Aguardando 1ª Aprovação (Analista/Admin)
+                  </SelectItem>
+                  <SelectItem value="aprovada_1" className="text-xs">
+                    3. Aguardando Homologação (Admin)
                   </SelectItem>
                   <SelectItem value="aprovada" className="text-xs">
-                    Aprovadas
+                    Homologadas / Aprovadas
                   </SelectItem>
                   <SelectItem value="rejeitada" className="text-xs">
                     Rejeitadas
@@ -370,7 +403,10 @@ export default function AdhesionsPage() {
           <span>
             Total de fichas encontradas: <strong>{totalCount}</strong>
           </span>
-          {statusFilter === 'pendente' && (
+          {(statusFilter === 'pendentes_todas' ||
+            statusFilter === 'pendente' ||
+            statusFilter === 'revisada' ||
+            statusFilter === 'aprovada_1') && (
             <Badge className="bg-amber-100 text-amber-800 border-amber-300 text-[11px]">
               Pendências Ativas
             </Badge>
@@ -511,17 +547,27 @@ export default function AdhesionsPage() {
                       {/* Status */}
                       <TableCell>
                         {req.status === 'pendente' && (
-                          <Badge className="bg-blue-100 text-blue-800 border-blue-300 text-[10px] gap-1">
-                            <Clock className="h-3 w-3" /> Pendente
+                          <Badge className="bg-blue-100 text-blue-800 border-blue-300 text-[10px] gap-1 whitespace-nowrap">
+                            <Clock className="h-3 w-3" /> 1. Aguardando Revisão
+                          </Badge>
+                        )}
+                        {req.status === 'revisada' && (
+                          <Badge className="bg-purple-100 text-purple-800 border-purple-300 text-[10px] gap-1 whitespace-nowrap">
+                            <Clock className="h-3 w-3" /> 2. Aguarda 1ª Aprov.
+                          </Badge>
+                        )}
+                        {req.status === 'aprovada_1' && (
+                          <Badge className="bg-amber-100 text-amber-800 border-amber-300 text-[10px] gap-1 whitespace-nowrap">
+                            <Clock className="h-3 w-3" /> 3. Aguarda Homolog.
                           </Badge>
                         )}
                         {req.status === 'aprovada' && (
-                          <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px] gap-1">
-                            <CheckCircle2 className="h-3 w-3" /> Aprovada
+                          <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px] gap-1 whitespace-nowrap">
+                            <CheckCircle2 className="h-3 w-3" /> Homologada
                           </Badge>
                         )}
                         {req.status === 'rejeitada' && (
-                          <Badge className="bg-red-100 text-red-800 border-red-300 text-[10px] gap-1">
+                          <Badge className="bg-red-100 text-red-800 border-red-300 text-[10px] gap-1 whitespace-nowrap">
                             <XCircle className="h-3 w-3" /> Rejeitada
                           </Badge>
                         )}
@@ -552,7 +598,11 @@ export default function AdhesionsPage() {
                             className="h-8 text-xs gap-1 font-semibold text-teal-800 hover:text-teal-900 hover:bg-teal-50 border-teal-200"
                           >
                             <Eye className="h-3.5 w-3.5" />
-                            {req.status === 'pendente' ? 'Analisar' : 'Ver Ficha'}
+                            {req.status === 'pendente' ||
+                            req.status === 'revisada' ||
+                            req.status === 'aprovada_1'
+                              ? 'Analisar'
+                              : 'Ver Ficha'}
                           </Button>
                         </div>
                       </TableCell>

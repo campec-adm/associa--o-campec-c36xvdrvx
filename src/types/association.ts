@@ -370,7 +370,7 @@ export interface EmployeeListItem {
 }
 
 export type AdhesionModo = 'adesao' | 'recadastramento'
-export type AdhesionStatus = 'pendente' | 'aprovada' | 'rejeitada'
+export type AdhesionStatus = 'pendente' | 'revisada' | 'aprovada_1' | 'aprovada' | 'rejeitada'
 
 export interface AdhesionDependentItem {
   id?: string
@@ -445,6 +445,24 @@ export interface AdhesionRequest {
   motivo_rejeicao?: string
   decidido_por?: string
   data_decisao?: string
+
+  // Estágio 1: Revisão (atendente)
+  revisado_por?: string
+  data_revisao?: string
+  revisao_observacao?: string
+
+  // Estágio 2: 1ª Aprovação (analista ou admin)
+  aprovacao1_status?: 'pendente' | 'aprovada' | 'reprovada'
+  aprovacao1_por?: string
+  aprovacao1_data?: string
+  aprovacao1_observacao?: string
+
+  // Estágio 3: 2ª Aprovação / Homologação (somente admin)
+  aprovacao2_status?: 'pendente' | 'aprovada' | 'reprovada'
+  aprovacao2_por?: string
+  aprovacao2_data?: string
+  aprovacao2_observacao?: string
+
   created: string
   updated: string
 }

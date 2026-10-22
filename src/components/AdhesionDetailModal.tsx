@@ -17,15 +17,14 @@ import {
   XCircle,
   FileText,
   CreditCard,
-  Building,
   Users2,
   ShieldCheck,
-  Calendar,
-  ExternalLink,
   Download,
-  AlertTriangle,
   Loader2,
   Printer,
+  Clock,
+  ArrowRight,
+  ShieldAlert,
 } from 'lucide-react'
 import { AdhesionRequest } from '@/types/association'
 import { formatCpf } from '@/lib/cpf'
@@ -34,6 +33,8 @@ import { getFormaDescontoLabel } from '@/lib/constants/paymentMethods'
 import { getSituacaoLabel, getGrauParentescoLabel } from '@/lib/constants/dependents'
 import {
   getAdhesionFileUrl,
+  reviewAdhesionRequest,
+  approveFirstStageAdhesion,
   approveAdhesionRequest,
   rejectAdhesionRequest,
 } from '@/services/adhesions'
@@ -63,16 +64,24 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
   const { user } = useAuth()
   const [isApproving, setIsApproving] = useState(false)
   const [isRejecting, setIsRejecting] = useState(false)
+  const [isReviewing, setIsReviewing] = useState(false)
+  const [isApprovingStage1, setIsApprovingStage1] = useState(false)
   const [rejectMode, setRejectMode] = useState(false)
   const [motivoRejeicao, setMotivoRejeicao] = useState('')
+  const [observacaoEtapa, setObservacaoEtapa] = useState('')
   const [isPrinting, setIsPrinting] = useState(false)
   // Ocupado enquanto anexo é baixado (blob) para abrir em nova aba
   const [attachmentBusy, setAttachmentBusy] = useState<string | null>(null)
 
   if (!request) return null
 
+  const userPerfil = (user?.perfil || '').toLowerCase()
+  const isAdmin = userPerfil === 'admin'
+  const isAnalista = userPerfil === 'analista'
+  const isAtendente = userPerfil === 'atendente'
+
   const userName = user?.nome_completo || user?.name || user?.email || 'Administrador'
-  const isPendente = request.status === 'pendente'
+  const isFinalizado = request.status === 'aprovada' || request.status === 'rejeitada'
 
   // Arquivos
   const assinaturaUrl = getAdhesionFileUrl(request, request.assinatura_arquivo)
@@ -137,10 +146,73 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
     }
   }
 
+  // Ação 1: Atendente revisa documentos e encaminha para 1ª Aprovação
+  const handleReview = async () => {
+    if (
+      !window.confirm(
+        `Confirma a REVISÃO documental da ficha de ${request.nome}? A solicitação será encaminhada para 1ª Aprovação (Analista/Admin).`,
+      )
+    ) {
+      return
+    }
+
+    setIsReviewing(true)
+    try {
+      await reviewAdhesionRequest(request.id, userName, observacaoEtapa)
+      toast({
+        title: 'Ficha Revisada com Sucesso!',
+        description: `A ficha de ${request.nome} foi revisada e enviada para a 1ª Aprovação dos analistas/administradores.`,
+      })
+      setObservacaoEtapa('')
+      onSuccess()
+      onClose()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao revisar ficha',
+        description: err?.message || 'Falha ao atualizar o estágio da ficha.',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsReviewing(false)
+    }
+  }
+
+  // Ação 2: Analista ou Admin emite a 1ª Aprovação
+  const handleFirstApproval = async () => {
+    if (
+      !window.confirm(
+        `Confirma a 1ª APROVAÇÃO técnica da ficha de ${request.nome}? A solicitação será encaminhada para homologação final do Administrador.`,
+      )
+    ) {
+      return
+    }
+
+    setIsApprovingStage1(true)
+    try {
+      await approveFirstStageAdhesion(request.id, userName, observacaoEtapa)
+      toast({
+        title: '1ª Aprovação Realizada!',
+        description: `A ficha de ${request.nome} recebeu a 1ª aprovação e aguarda homologação definitiva pelo Administrador.`,
+      })
+      setObservacaoEtapa('')
+      onSuccess()
+      onClose()
+    } catch (err: any) {
+      toast({
+        title: 'Erro na 1ª aprovação',
+        description: err?.message || 'Falha ao registrar aprovação.',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsApprovingStage1(false)
+    }
+  }
+
+  // Ação 3: Admin homologa definitivamente (ÚNICA que grava member, dependentes e gera PDF)
   const handleApprove = async () => {
     if (
       !window.confirm(
-        `Confirma a APROVAÇÃO desta ficha para ${request.nome}? Os dados serão salvos no sistema.`,
+        `Confirma a 2ª APROVAÇÃO / HOMOLOGAÇÃO desta ficha para ${request.nome}? Os dados serão salvos definitivamente no sistema (associado, dependentes e arquivamento da ficha).`,
       )
     ) {
       return
@@ -148,20 +220,21 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
 
     setIsApproving(true)
     try {
-      const { archiveResult } = await approveAdhesionRequest(request, userName)
+      const { archiveResult } = await approveAdhesionRequest(request, userName, observacaoEtapa)
       const archivedMsg =
         archiveResult && archiveResult.archivedCount > 0
           ? ` Ficha em PDF foi gravada na pasta de documentos do associado.`
           : ''
       toast({
-        title: 'Ficha Aprovada com Sucesso!',
-        description: `O associado ${request.nome} foi devidamente inserido/atualizado na base do sistema.${archivedMsg}`,
+        title: 'Ficha Homologada com Sucesso!',
+        description: `O associado ${request.nome} foi devidamente gravado na base do sistema.${archivedMsg}`,
       })
+      setObservacaoEtapa('')
       onSuccess()
       onClose()
     } catch (err: any) {
       toast({
-        title: 'Erro ao aprovar ficha',
+        title: 'Erro ao homologar ficha',
         description: err?.message || 'Falha ao gravar no banco de dados.',
         variant: 'destructive',
       })
@@ -233,12 +306,24 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
                     className={
                       request.status === 'pendente'
                         ? 'bg-blue-100 text-blue-800 border-blue-300'
-                        : request.status === 'aprovada'
-                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                          : 'bg-red-100 text-red-800 border-red-300'
+                        : request.status === 'revisada'
+                          ? 'bg-purple-100 text-purple-800 border-purple-300'
+                          : request.status === 'aprovada_1'
+                            ? 'bg-amber-100 text-amber-800 border-amber-300'
+                            : request.status === 'aprovada'
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                              : 'bg-red-100 text-red-800 border-red-300'
                     }
                   >
-                    Status: {request.status.toUpperCase()}
+                    {request.status === 'pendente'
+                      ? '1. Aguardando Revisão'
+                      : request.status === 'revisada'
+                        ? '2. Aguardando 1ª Aprovação'
+                        : request.status === 'aprovada_1'
+                          ? '3. Aguardando Homologação'
+                          : request.status === 'aprovada'
+                            ? 'Homologada / Aprovada'
+                            : 'Rejeitada'}
                   </Badge>
                 </div>
                 <DialogDescription className="text-xs text-slate-500 mt-0.5">
@@ -252,6 +337,148 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
         </DialogHeader>
 
         <div className="space-y-5 py-3">
+          {/* Timeline dos 3 Estágios de Aprovação */}
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2 flex items-center gap-1.5">
+              <Clock className="h-4 w-4 text-teal-600" />
+              Fluxo de Aprovação em 3 Estágios
+            </h4>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+              {/* Estágio 1: Revisão Documental */}
+              <div
+                className={`p-2.5 rounded border text-xs ${
+                  request.revisado_por ||
+                  request.status === 'revisada' ||
+                  request.status === 'aprovada_1' ||
+                  request.status === 'aprovada'
+                    ? 'bg-emerald-50/80 border-emerald-300 text-emerald-950'
+                    : request.status === 'pendente'
+                      ? 'bg-blue-50 border-blue-300 text-blue-900 font-medium ring-1 ring-blue-300'
+                      : 'bg-white border-slate-200 text-slate-500'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="font-bold">1. Revisão Documental</span>
+                  {request.revisado_por ||
+                  (request.status !== 'pendente' && request.status !== 'rejeitada') ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                  ) : (
+                    <Badge variant="outline" className="text-[10px] px-1 py-0">
+                      Atendente
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-600">
+                  {request.revisado_por ? (
+                    <>
+                      Revisado por <strong>{request.revisado_por}</strong>
+                      {request.data_revisao && (
+                        <span className="block text-[10px] text-slate-500">
+                          {new Date(request.data_revisao).toLocaleString('pt-BR')}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    'Conferência de anexos e dados pelo perfil Atendente'
+                  )}
+                </p>
+                {request.revisao_observacao && (
+                  <p className="mt-1 text-[11px] italic bg-white/70 p-1 rounded border border-emerald-200">
+                    Obs: {request.revisao_observacao}
+                  </p>
+                )}
+              </div>
+
+              {/* Estágio 2: 1ª Aprovação */}
+              <div
+                className={`p-2.5 rounded border text-xs ${
+                  request.aprovacao1_status === 'aprovada' ||
+                  request.status === 'aprovada_1' ||
+                  request.status === 'aprovada'
+                    ? 'bg-emerald-50/80 border-emerald-300 text-emerald-950'
+                    : request.status === 'revisada'
+                      ? 'bg-purple-50 border-purple-300 text-purple-900 font-medium ring-1 ring-purple-300'
+                      : 'bg-white border-slate-200 text-slate-500'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="font-bold">2. 1ª Aprovação</span>
+                  {request.aprovacao1_status === 'aprovada' || request.status === 'aprovada' ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                  ) : (
+                    <Badge variant="outline" className="text-[10px] px-1 py-0">
+                      Analista/Admin
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-600">
+                  {request.aprovacao1_por ? (
+                    <>
+                      Aprovado por <strong>{request.aprovacao1_por}</strong>
+                      {request.aprovacao1_data && (
+                        <span className="block text-[10px] text-slate-500">
+                          {new Date(request.aprovacao1_data).toLocaleString('pt-BR')}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    'Análise cadastral por Analista ou Administrador'
+                  )}
+                </p>
+                {request.aprovacao1_observacao && (
+                  <p className="mt-1 text-[11px] italic bg-white/70 p-1 rounded border border-emerald-200">
+                    Obs: {request.aprovacao1_observacao}
+                  </p>
+                )}
+              </div>
+
+              {/* Estágio 3: 2ª Aprovação / Homologação */}
+              <div
+                className={`p-2.5 rounded border text-xs ${
+                  request.status === 'aprovada'
+                    ? 'bg-emerald-50/80 border-emerald-300 text-emerald-950'
+                    : request.status === 'aprovada_1'
+                      ? 'bg-amber-50 border-amber-300 text-amber-900 font-medium ring-1 ring-amber-300'
+                      : 'bg-white border-slate-200 text-slate-500'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="font-bold">3. Homologação Final</span>
+                  {request.status === 'aprovada' ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                  ) : (
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] px-1 py-0 text-amber-800 border-amber-300"
+                    >
+                      Só Admin
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-600">
+                  {request.status === 'aprovada' ? (
+                    <>
+                      Homologado por{' '}
+                      <strong>{request.aprovacao2_por || request.decidido_por || 'Admin'}</strong>
+                      {request.data_decisao && (
+                        <span className="block text-[10px] text-slate-500">
+                          {new Date(request.data_decisao).toLocaleString('pt-BR')}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    'Gravação na base (associado, dependentes e ficha PDF)'
+                  )}
+                </p>
+                {request.aprovacao2_observacao && (
+                  <p className="mt-1 text-[11px] italic bg-white/70 p-1 rounded border border-emerald-200">
+                    Obs: {request.aprovacao2_observacao}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+
           {/* Dados Pessoais */}
           <div className="space-y-2">
             <h4 className="text-xs font-bold uppercase tracking-wider text-teal-800 flex items-center gap-1.5 border-b border-teal-100 pb-1">
@@ -536,7 +763,7 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
           </div>
 
           {/* Histórico da Decisão (se já decidido) */}
-          {!isPendente && (
+          {isFinalizado && (
             <div
               className={`rounded-lg border p-3 text-xs space-y-1 ${
                 request.status === 'aprovada'
@@ -550,8 +777,8 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
                 ) : (
                   <XCircle className="h-4 w-4 text-red-600" />
                 )}
-                Ficha {request.status === 'aprovada' ? 'Aprovada' : 'Rejeitada'} por:{' '}
-                {request.decidido_por || 'Sistema'}
+                Ficha {request.status === 'aprovada' ? 'Homologada / Aprovada' : 'Rejeitada'} por:{' '}
+                {request.decidido_por || request.aprovacao2_por || 'Sistema'}
               </div>
               {request.data_decisao && (
                 <p className="text-slate-600">
@@ -563,6 +790,22 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
                   Motivo da Rejeição: {request.motivo_rejeicao}
                 </p>
               )}
+            </div>
+          )}
+
+          {/* Campo de Observação opcional para o próximo estágio */}
+          {!isFinalizado && !rejectMode && (
+            <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Observação do estágio (opcional):
+              </Label>
+              <Textarea
+                placeholder="Ex: Documentação conferida; comprovante legível; dados validados..."
+                value={observacaoEtapa}
+                onChange={(e) => setObservacaoEtapa(e.target.value)}
+                rows={2}
+                className="text-xs bg-white"
+              />
             </div>
           )}
 
@@ -629,39 +872,107 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
             </Button>
           </div>
 
-          {isPendente && !rejectMode && (
+          {!isFinalizado && !rejectMode && (
             <div className="flex items-center gap-2">
+              {/* Botão de Rejeição (disponível para todos os perfis autorizados enquanto não finalizado) */}
               <Button
                 type="button"
                 variant="destructive"
                 size="sm"
                 onClick={() => setRejectMode(true)}
-                disabled={isApproving}
+                disabled={isApproving || isReviewing || isApprovingStage1}
                 className="text-xs gap-1"
               >
                 <XCircle className="h-4 w-4" />
                 Rejeitar Ficha
               </Button>
 
-              <Button
-                type="button"
-                size="sm"
-                onClick={handleApprove}
-                disabled={isApproving}
-                className="text-xs bg-[#2E9E6B] hover:bg-emerald-600 text-white font-bold gap-1.5 shadow"
-              >
-                {isApproving ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Processando Aprovação...
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 className="h-4 w-4" />
-                    APROVAR FICHA
-                  </>
-                )}
-              </Button>
+              {/* ESTÁGIO 1: Apenas 'pendente' -> Atendente (ou Admin/Analista) revisa e avança */}
+              {request.status === 'pendente' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleReview}
+                  disabled={isReviewing}
+                  className="text-xs bg-purple-700 hover:bg-purple-800 text-white font-bold gap-1.5 shadow"
+                >
+                  {isReviewing ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Gravando Revisão...
+                    </>
+                  ) : (
+                    <>
+                      <ArrowRight className="h-4 w-4" />
+                      Revisar e Enviar p/ 1ª Aprovação
+                    </>
+                  )}
+                </Button>
+              )}
+
+              {/* ESTÁGIO 2: Status 'revisada' -> Analista ou Admin emite 1ª aprovação */}
+              {request.status === 'revisada' && (
+                <>
+                  {isAtendente && !isAdmin && !isAnalista ? (
+                    <div className="flex items-center gap-1.5 text-xs text-amber-800 bg-amber-50 px-2.5 py-1.5 rounded border border-amber-200">
+                      <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0" />
+                      <span>Aguardando 1ª aprovação por Analista ou Administrador.</span>
+                    </div>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={handleFirstApproval}
+                      disabled={isApprovingStage1}
+                      className="text-xs bg-blue-700 hover:bg-blue-800 text-white font-bold gap-1.5 shadow"
+                    >
+                      {isApprovingStage1 ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Gravando 1ª Aprovação...
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 className="h-4 w-4" />
+                          Emitir 1ª Aprovação (Analista/Admin)
+                        </>
+                      )}
+                    </Button>
+                  )}
+                </>
+              )}
+
+              {/* ESTÁGIO 3: Status 'aprovada_1' -> Apenas Admin homologa definitivamente */}
+              {request.status === 'aprovada_1' && (
+                <>
+                  {!isAdmin ? (
+                    <div className="flex items-center gap-1.5 text-xs text-amber-800 bg-amber-50 px-2.5 py-1.5 rounded border border-amber-200">
+                      <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0" />
+                      <span>Aguardando homologação final exclusiva por Administrador.</span>
+                    </div>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={handleApprove}
+                      disabled={isApproving}
+                      className="text-xs bg-[#2E9E6B] hover:bg-emerald-600 text-white font-bold gap-1.5 shadow"
+                    >
+                      {isApproving ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Homologando e Gravando Base...
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 className="h-4 w-4" />
+                          2ª APROVAÇÃO / HOMOLOGAR (Admin)
+                        </>
+                      )}
+                    </Button>
+                  )}
+                </>
+              )}
             </div>
           )}
         </DialogFooter>

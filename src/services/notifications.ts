@@ -102,10 +102,14 @@ export async function getPendingNotifications(options?: {
     (options?.userCpf && (await isUserDiretoriaOrAdmin(options.userCpf, userPerfil)))
   const isAtendente = userPerfil === 'atendente' || userPerfil === 'admin'
 
-  // 1. Buscar fichas de adesão / recadastramento pendentes
+  // 1. Buscar fichas de adesão / recadastramento pendentes nos 3 estágios:
+  // - pendente: Aguardando revisão documental (Atendente / Analista / Admin)
+  // - revisada: Aguardando 1ª aprovação técnica (Analista / Admin)
+  // - aprovada_1: Aguardando homologação definitiva (Admin)
   try {
-    const adhesionRes = await pb.collection('adhesion_requests').getList<AdhesionRequest>(1, 15, {
-      filter: "status = 'pendente'",
+    const adhesionFilter = "status = 'pendente' || status = 'revisada' || status = 'aprovada_1'"
+    const adhesionRes = await pb.collection('adhesion_requests').getList<AdhesionRequest>(1, 20, {
+      filter: adhesionFilter,
       sort: '-created',
     })
     adhesionsCount = adhesionRes.totalItems
@@ -119,15 +123,30 @@ export async function getPendingNotifications(options?: {
           })
         : ''
 
+      let stageDesc = 'Aguardando revisão documental (Atendente)'
+      let badgeLabel = 'Revisão'
+      let badgeVariant: 'default' | 'secondary' | 'outline' | 'destructive' = 'outline'
+
+      if (req.status === 'revisada') {
+        stageDesc = `Revisado por ${req.revisado_por || 'Atendente'}. Aguardando 1ª Aprovação (Analista/Admin)`
+        badgeLabel = '1ª Aprov.'
+        badgeVariant = 'secondary'
+      } else if (req.status === 'aprovada_1') {
+        stageDesc = `1ª Aprovação por ${req.aprovacao1_por || 'Analista'}. Aguardando Homologação (Admin)`
+        badgeLabel = 'Homologação'
+        badgeVariant = 'default'
+      }
+
       items.push({
         id: `adhesion_${req.id}`,
         type: 'adhesion',
         title: `${modeText} — ${req.nome}`,
-        description: `Ficha de ${req.modo === 'adesao' ? 'adesão' : 'recadastramento'} pendente de aprovação`,
+        description: stageDesc,
         detail: formattedDate ? `Enviada em ${formattedDate}` : '',
         date: req.created,
         link: `/adesoes?ficha=${req.id}`,
-        badgeLabel: req.modo === 'adesao' ? 'Adesão' : 'Atualização',
+        badgeLabel,
+        badgeVariant,
         data: req,
       })
     }
