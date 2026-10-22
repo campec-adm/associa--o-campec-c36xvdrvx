@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   LayoutDashboard,
   Users,
@@ -15,8 +15,6 @@ import {
   LogOut,
   Menu,
   X,
-  Search,
-  Bell,
   ShieldCheck,
   ChevronRight,
   ChevronDown,
@@ -33,7 +31,6 @@ import {
 import { useAuth } from '@/contexts/AuthContext'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { ChangePasswordModal } from '@/components/ChangePasswordModal'
 import { NotificationBell } from '@/components/NotificationBell'
 
@@ -64,10 +61,8 @@ type NavEntry = SingleNavItem | NavGroupItem
 
 export default function Layout() {
   const { user, perfil, logout } = useAuth()
-  const navigate = useNavigate()
   const location = useLocation()
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [globalSearch, setGlobalSearch] = useState('')
   const [changePasswordOpen, setChangePasswordOpen] = useState(false)
 
   // Obrigatoriedade de troca de senha no primeiro acesso ou após reset pelo admin
@@ -291,14 +286,6 @@ export default function Layout() {
     if (path.startsWith('/retaguarda/relatorios') || path.startsWith('/relatorios'))
       return 'Relatórios Administrativos'
     return 'Gestão de Associação'
-  }
-
-  const handleGlobalSearch = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (globalSearch.trim()) {
-      navigate(`/associados?q=${encodeURIComponent(globalSearch.trim())}`)
-      setGlobalSearch('')
-    }
   }
 
   const userInitials = (user?.nome_completo || user?.name || user?.email || 'AD')
@@ -635,22 +622,24 @@ export default function Layout() {
           </div>
 
           <div className="flex items-center gap-3">
-            {/* Quick search - Ocultado na rota /servicos para evitar duplicidade com a gestão */}
-            {!location.pathname.startsWith('/servicos') && (
-              <form onSubmit={handleGlobalSearch} className="relative hidden sm:block">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <Input
-                  type="text"
-                  placeholder="Buscar associado (nome ou CPF)..."
-                  value={globalSearch}
-                  onChange={(e) => setGlobalSearch(e.target.value)}
-                  className="h-9 w-64 rounded-lg bg-slate-50 pl-9 text-xs transition-all focus:w-80 focus:bg-white"
-                />
-              </form>
-            )}
-
             {/* Sino funcional de pendências com contagem real e dropdown */}
             <NotificationBell userRole={perfil} userCpf={user?.member_cpf} />
+
+            {/* Avatar / Perfil do usuário no cabeçalho */}
+            <div className="flex items-center gap-2 pl-1 border-l border-slate-200">
+              <div
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0F3A4D] border border-teal-600/40 text-xs font-bold text-teal-200 shadow-sm"
+                title={`${user?.nome_completo || user?.name || user?.email || 'Usuário'} (${perfilLabel})`}
+              >
+                {userInitials}
+              </div>
+              <div className="hidden flex-col sm:flex">
+                <span className="max-w-[140px] truncate text-xs font-semibold text-slate-800">
+                  {user?.nome_completo || user?.name || user?.email}
+                </span>
+                <span className="text-[10px] text-slate-500">{perfilLabel}</span>
+              </div>
+            </div>
           </div>
         </header>
 
@@ -669,7 +658,7 @@ export default function Layout() {
         {/* Footer */}
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.160</span>
+            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.161</span>
             <div className="flex items-center gap-4">
               <span className="text-[#2E9E6B] font-medium">● Base conectada</span>
               <a href="#" className="hover:text-slate-700 hover:underline">
