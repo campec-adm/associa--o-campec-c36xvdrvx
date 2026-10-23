@@ -624,6 +624,12 @@ export async function approveBenefitRequest(
     arquivado_em: new Date().toISOString(),
   })
 
+  // 2.1. Resolver todas as notificações ativas deste requerimento
+  await resolveSystemNotifications({
+    registroId: request.id,
+    tipo: 'benefit',
+  })
+
   return { success: true, archivedDocsCount: archivedCount }
 }
 
@@ -676,10 +682,16 @@ export async function registrarPrimeiraAprovacao(input: Aprovacao1Input): Promis
     data.data_decisao = new Date().toISOString()
   }
 
-  // Resolver notificações da 1ª aprovação / triagem para este requerimento
+  // 1. Resolver notificações anteriores deste requerimento para o estágio que estava aguardando 1ª aprovação
+  // (limpa do sino do diretor/admin que recebeu o alerta da 1ª aprovação ou pendências anteriores)
   await resolveSystemNotifications({
     registroId: input.requestId,
     estagio: 'aprovacao1',
+    tipo: 'benefit',
+  })
+  await resolveSystemNotifications({
+    registroId: input.requestId,
+    estagio: 'triagem',
     tipo: 'benefit',
   })
 
@@ -695,13 +707,14 @@ export async function registrarPrimeiraAprovacao(input: Aprovacao1Input): Promis
         style: 'currency',
         currency: 'BRL',
       })
+      // Alerta para Diretoria e Admin com o próximo estágio
       await createSystemNotification({
         tipo: 'benefit',
         titulo: `2ª Aprovação: ${tipoNome} — ${updated.member_nome}`,
-        mensagem: `1ª Aprovação concluída por ${input.diretor.nome} com valor de ${valorFmt}. Aguardando 2ª Aprovação / Homologação da Diretoria.`,
+        mensagem: `1ª Aprovação concluída por ${input.diretor.nome} com valor de ${valorFmt}. Aguardando 2ª Aprovação / Homologação (Diretoria/Admin).`,
         detalhe: `1ª Aprov: ${input.diretor.nome}`,
         link: `/beneficios?req=${updated.id}`,
-        destinatario_perfil: 'diretoria',
+        destinatario_perfil: 'admin',
         registro_id: updated.id,
         estagio: 'aprovacao2',
       })
@@ -709,11 +722,28 @@ export async function registrarPrimeiraAprovacao(input: Aprovacao1Input): Promis
       console.warn('Erro ao notificar 2ª aprovação de benefício:', notifErr)
     }
   } else {
-    // Se reprovada, limpa qualquer notificação ativa do benefício
+    // Se reprovada na 1ª aprovação, limpa todas as notificações ativas deste requerimento
     await resolveSystemNotifications({
       registroId: input.requestId,
       tipo: 'benefit',
     })
+
+    // E notifica Atendente e Diretoria sobre a rejeição
+    try {
+      const tipoNome = BENEFIT_TYPE_LABELS[updated.tipo]?.nomeCurto || 'Benefício'
+      await createSystemNotification({
+        tipo: 'benefit',
+        titulo: `Requerimento Reprovado: ${tipoNome} — ${updated.member_nome}`,
+        mensagem: `Reprovado na 1ª Aprovação por ${input.diretor.nome}. Motivo: ${input.observacao || 'Critérios estatutários não atendidos'}.`,
+        detalhe: `Reprovado por ${input.diretor.nome}`,
+        link: `/beneficios?req=${updated.id}`,
+        destinatario_perfil: 'atendente',
+        registro_id: updated.id,
+        estagio: 'rejeitada',
+      })
+    } catch (notifErr) {
+      console.warn('Erro ao notificar reprovação na 1ª aprovação:', notifErr)
+    }
   }
 
   return updated
@@ -736,6 +766,12 @@ export async function registrarSegundaAprovacao(
   const aprovador2Ident = `${input.diretor.nome} (${input.diretor.cargo || 'Diretor'})`
 
   if (!isAprovada) {
+    // Resolver todas as notificações ativas deste benefício (sai do sino de quem estava analisando)
+    await resolveSystemNotifications({
+      registroId: request.id,
+      tipo: 'benefit',
+    })
+
     const updated = await pb.collection('benefit_requests').update<BenefitRequest>(request.id, {
       aprovacao2_status: 'reprovada',
       aprovacao2_diretor_cpf: normCpf,
@@ -748,6 +784,24 @@ export async function registrarSegundaAprovacao(
       decidido_por: aprovador2Ident,
       data_decisao: new Date().toISOString(),
     })
+
+    // Notificar Atendente sobre a reprovação final para orientação do associado
+    try {
+      const tipoNome = BENEFIT_TYPE_LABELS[updated.tipo]?.nomeCurto || 'Benefício'
+      await createSystemNotification({
+        tipo: 'benefit',
+        titulo: `Requerimento Reprovado: ${tipoNome} — ${updated.member_nome}`,
+        mensagem: `Reprovado na 2ª Aprovação (Homologação) por ${input.diretor.nome}. Motivo: ${input.observacao || 'Critérios estatutários não atendidos'}.`,
+        detalhe: `Reprovado por ${input.diretor.nome}`,
+        link: `/beneficios?req=${updated.id}`,
+        destinatario_perfil: 'atendente',
+        registro_id: updated.id,
+        estagio: 'rejeitada',
+      })
+    } catch (notifErr) {
+      console.warn('Erro ao notificar reprovação na 2ª aprovação:', notifErr)
+    }
+
     return { request: updated, archivedDocsCount: 0 }
   }
 
@@ -900,7 +954,7 @@ export async function rejectBenefitRequest(
   motivo: string,
   decididoPor?: string,
 ): Promise<BenefitRequest> {
-  // Resolver notificações ativas
+  // Resolver notificações ativas deste requerimento
   await resolveSystemNotifications({
     registroId: requestId,
     tipo: 'benefit',
@@ -912,6 +966,23 @@ export async function rejectBenefitRequest(
     decidido_por: decididoPor || 'Operador',
     data_decisao: new Date().toISOString(),
   })
+
+  // Notificar Atendente sobre o indeferimento para atendimento/orientação do associado
+  try {
+    const tipoNome = BENEFIT_TYPE_LABELS[updated.tipo]?.nomeCurto || 'Benefício'
+    await createSystemNotification({
+      tipo: 'benefit',
+      titulo: `Requerimento Rejeitado: ${tipoNome} — ${updated.member_nome}`,
+      mensagem: `Rejeitado por ${decididoPor || 'Operador'}. Motivo: ${motivo.trim()}`,
+      detalhe: `Rejeitado em ${new Date().toLocaleDateString('pt-BR')}`,
+      link: `/beneficios?req=${updated.id}`,
+      destinatario_perfil: 'atendente',
+      registro_id: updated.id,
+      estagio: 'rejeitada',
+    })
+  } catch (notifErr) {
+    console.warn('Erro ao notificar rejeição de benefício:', notifErr)
+  }
 
   return updated
 }

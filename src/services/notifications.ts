@@ -445,7 +445,7 @@ export async function getPendingNotifications(options?: {
     if (!isAdmin) {
       if (canActAsDiretor) {
         sysFilterParts.push(
-          "(destinatario_perfil = 'diretoria' || destinatario_perfil = 'todos' || destinatario_perfil = '' || destinatario_perfil = null)",
+          "(destinatario_perfil = 'diretoria' || destinatario_perfil = 'admin' || destinatario_perfil = 'todos' || destinatario_perfil = '' || destinatario_perfil = null)",
         )
       } else if (isAnalista) {
         sysFilterParts.push(
