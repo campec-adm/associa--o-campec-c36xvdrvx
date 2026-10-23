@@ -123,6 +123,63 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
         : null
   const paidValue = rawPaidValue !== null && !isNaN(rawPaidValue) ? rawPaidValue : null
 
+  // Desmembramento de principal e juros/multa (encargos)
+  const rawOriginalValue =
+    paymentData.originalValue !== undefined && paymentData.originalValue !== null
+      ? parseFloat(paymentData.originalValue)
+      : null
+  const parsedOriginalValue =
+    rawOriginalValue !== null && !isNaN(rawOriginalValue) ? rawOriginalValue : null
+
+  const rawInterestValue =
+    paymentData.interestValue !== undefined && paymentData.interestValue !== null
+      ? parseFloat(paymentData.interestValue)
+      : null
+  const parsedInterestValue =
+    rawInterestValue !== null && !isNaN(rawInterestValue) ? rawInterestValue : null
+
+  // Regra 1: principal = originalValue ?? value
+  const principalValue =
+    parsedOriginalValue !== null && parsedOriginalValue > 0
+      ? parsedOriginalValue
+      : paidValue !== null
+        ? paidValue
+        : null
+
+  // Regra 1: encargos = interestValue ?? (value - principal) com clamp >= 0
+  let encargosValue = 0
+  if (parsedInterestValue !== null && parsedInterestValue >= 0) {
+    encargosValue = parsedInterestValue
+  } else if (paidValue !== null && principalValue !== null) {
+    encargosValue = Math.max(0, Math.round((paidValue - principalValue) * 100) / 100)
+  }
+
+  // Formatador monetário brasileiro no padrão do app (ex: 12,40)
+  const formatMoedaPtBr = (num) => {
+    if (num === null || num === undefined || isNaN(num)) return '0,00'
+    return Number(num).toLocaleString('pt-BR', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })
+  }
+
+  // Montador descritivo do valor e desmembramento para motivos de fila
+  const formatDescricaoValores = (total, princ, enc) => {
+    if (total === null) return 'Valor não informado'
+    if (enc > 0.009) {
+      return (
+        'Pagou R$ ' +
+        formatMoedaPtBr(total) +
+        ' (principal R$ ' +
+        formatMoedaPtBr(princ) +
+        ' + juros R$ ' +
+        formatMoedaPtBr(enc) +
+        ')'
+      )
+    }
+    return 'Pagou R$ ' + formatMoedaPtBr(total)
+  }
+
   const billingType = String(paymentData.billingType || '').toUpperCase()
 
   // Data do pagamento
@@ -410,9 +467,10 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
         let multiMatchedPayments = null
         const TOLERANCE_UNIT = 5.0
 
-        const isPaymentMatchSingle = (paid, expected) => {
-          if (paid === null || paid === undefined || expected <= 0) return false
-          return Math.abs(paid - expected) <= TOLERANCE_UNIT
+        // Regra 2: Conciliação usa o PRINCIPAL (não o total pago com juros)
+        const isPaymentMatchSingle = (val, expected) => {
+          if (val === null || val === undefined || expected <= 0) return false
+          return Math.abs(val - expected) <= TOLERANCE_UNIT
         }
 
         const isExactOpen =
@@ -422,16 +480,16 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
 
         const baseExpectedVal = memberValorMensal
 
-        if (paidValue !== null && paidValue > 0) {
-          // REGRA 1: Casamento direto com 1 mensalidade
+        if (principalValue !== null && principalValue > 0) {
+          // REGRA 1: Casamento direto com 1 mensalidade usando PRINCIPAL
           if (isExactOpen) {
             const payVal = exactMonthPayment.getFloat('valor') || baseExpectedVal
             const payDesc = exactMonthPayment.getFloat('desconto') || 0
             const exactExpected = Math.max(0, payVal - payDesc)
 
             if (
-              isPaymentMatchSingle(paidValue, exactExpected) ||
-              isPaymentMatchSingle(paidValue, baseExpectedVal)
+              isPaymentMatchSingle(principalValue, exactExpected) ||
+              isPaymentMatchSingle(principalValue, baseExpectedVal)
             ) {
               chosenCandidate = exactMonthPayment
               console.log(
@@ -443,42 +501,42 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
 
           // Se ainda não casou com o mês exato, verificar se casa com alguma pendente individual (ou a mais antiga)
           if (!chosenCandidate && openPayments.length > 0) {
-            // 1.a) Tentar match exato de valor com alguma aberta
+            // 1.a) Tentar match exato de valor (tolerância de centavos <= 0.05) com o PRINCIPAL
             for (let i = 0; i < openPayments.length; i++) {
               const pVal = openPayments[i].getFloat('valor') || baseExpectedVal
               const pDesc = openPayments[i].getFloat('desconto') || 0
               const exp = Math.max(0, pVal - pDesc)
-              if (Math.abs(paidValue - exp) <= 0.05) {
+              if (Math.abs(principalValue - exp) <= 0.05) {
                 chosenCandidate = openPayments[i]
                 console.log(
-                  '[Asaas Webhook] Mensalidade escolhida por correspondência exata de valor:',
+                  '[Asaas Webhook] Mensalidade escolhida por correspondência exata de valor (principal):',
                   chosenCandidate.id,
                 )
                 break
               }
             }
 
-            // 1.b) Se o valor pago é compatível com o valormensal do associado (+/- tolerância) e ainda não casou,
+            // 1.b) Se o PRINCIPAL é compatível com o valormensal do associado (+/- tolerância R$ 5,00) e ainda não casou,
             // baixar da mais antiga em aberto
-            if (!chosenCandidate && isPaymentMatchSingle(paidValue, baseExpectedVal)) {
+            if (!chosenCandidate && isPaymentMatchSingle(principalValue, baseExpectedVal)) {
               chosenCandidate = openPayments[0]
               console.log(
-                '[Asaas Webhook] Casamento com a mensalidade pendente mais antiga do associado pelo valormensal:',
+                '[Asaas Webhook] Casamento com a mensalidade pendente mais antiga do associado pelo valormensal (principal):',
                 chosenCandidate.id,
               )
             }
 
-            // REGRA 2: Casamento com múltiplos (n × valormensal do associado)
+            // REGRA 2: Casamento com múltiplos (n × valormensal do associado) usando o PRINCIPAL
             if (
               !chosenCandidate &&
               baseExpectedVal > 0 &&
-              paidValue > baseExpectedVal + TOLERANCE_UNIT
+              principalValue > baseExpectedVal + TOLERANCE_UNIT
             ) {
-              const ratio = paidValue / baseExpectedVal
+              const ratio = principalValue / baseExpectedVal
               const roundedN = Math.round(ratio)
               if (
                 roundedN >= 2 &&
-                Math.abs(paidValue - roundedN * baseExpectedVal) <= roundedN * TOLERANCE_UNIT
+                Math.abs(principalValue - roundedN * baseExpectedVal) <= roundedN * TOLERANCE_UNIT
               ) {
                 const availableN = Math.min(roundedN, openPayments.length)
                 if (availableN >= 2) {
@@ -487,8 +545,10 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
                   console.log(
                     '[Asaas Webhook] Casamento múltiplo detectado: ' +
                       availableN +
-                      ' parcelas para associado (total pago R$ ' +
-                      paidValue.toFixed(2) +
+                      ' parcelas para associado (principal R$ ' +
+                      principalValue.toFixed(2) +
+                      ' / total pago R$ ' +
+                      (paidValue !== null ? paidValue.toFixed(2) : 'n/d') +
                       ')',
                   )
                 }
@@ -512,12 +572,13 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
                   ' já está paga e o associado não possui outras pendências.'
               }
             } else {
+              const firstOpen = openPayments[0]
+              const openVal = firstOpen ? firstOpen.getFloat('valor') : memberValorMensal
               ambiguityReason =
-                'Pagou R$ ' +
-                paidValue.toFixed(2) +
-                ', mas a mensalidade do associado é R$ ' +
-                memberValorMensal.toFixed(2) +
-                ' (divergência contra ' +
+                formatDescricaoValores(paidValue, principalValue, encargosValue) +
+                ', mas a mensalidade em aberto é R$ ' +
+                formatMoedaPtBr(openVal) +
+                ' (' +
                 openPayments.length +
                 ' pendência(s) em aberto).'
             }
@@ -531,12 +592,13 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
                 candidateMember.getString('nome') +
                 '), porém não possui nenhuma mensalidade cadastrada para o mês ou pendente.'
             } else {
+              const firstOpen = openPayments[0]
+              const openVal = firstOpen ? firstOpen.getFloat('valor') : memberValorMensal
               ambiguityReason =
-                'Pagou R$ ' +
-                paidValue.toFixed(2) +
-                ', mas a mensalidade do associado é R$ ' +
-                memberValorMensal.toFixed(2) +
-                ' (valor não confere com a mensalidade nem com múltiplos das pendências em aberto).'
+                formatDescricaoValores(paidValue, principalValue, encargosValue) +
+                ', mas a mensalidade em aberto é R$ ' +
+                formatMoedaPtBr(openVal) +
+                ' (não confere com a mensalidade nem com múltiplos das pendências).'
             }
           }
         } else {
@@ -677,6 +739,14 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
           matchedPayment.set('origem', 'asaas')
           needsSave = true
         }
+        if (encargosValue > 0 && !matchedPayment.getFloat('juros_multa')) {
+          matchedPayment.set('juros_multa', encargosValue)
+          needsSave = true
+        }
+        if (paidValue !== null && !matchedPayment.getFloat('valor_total_pago')) {
+          matchedPayment.set('valor_total_pago', paidValue)
+          needsSave = true
+        }
         if (needsSave) {
           $app.save(matchedPayment)
         }
@@ -733,7 +803,34 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
 
       for (let mIdx = 0; mIdx < multiList.length; mIdx++) {
         const pRecord = multiList[mIdx]
-        const obsTexto =
+
+        // Regra 3: NÃO sobrescrever o valor da mensalidade com o total pago.
+        // O valor original da mensalidade permanece como principal.
+        // Se a mensalidade não tinha valor gravado (ex: 0 ou nulo), preenche com principalValue.
+        const currentMensalidadeVal = pRecord.getFloat('valor')
+        if (
+          (!currentMensalidadeVal || currentMensalidadeVal <= 0) &&
+          principalValue !== null &&
+          principalValue > 0
+        ) {
+          pRecord.set('valor', principalValue)
+        }
+
+        // Encargos divididos ou atribuídos integralmente na primeira parcela
+        let encargosDaParcela = 0
+        let totalPagoDaParcela = pRecord.getFloat('valor')
+        if (totalMulti === 1) {
+          encargosDaParcela = encargosValue
+          totalPagoDaParcela =
+            paidValue !== null ? paidValue : pRecord.getFloat('valor') + encargosDaParcela
+        } else {
+          // Em baixas múltiplas, encargos são alocados na última ou proporcional
+          encargosDaParcela = mIdx === 0 ? encargosValue : 0
+          totalPagoDaParcela = pRecord.getFloat('valor') + encargosDaParcela
+        }
+
+        // Observação clara registrando juros/multa quando houver
+        let obsTexto =
           'Baixa automática via Asaas (' +
           billingLabel +
           ') - Cobrança: ' +
@@ -742,14 +839,18 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
           event +
           (totalMulti > 1 ? ' [' + (mIdx + 1) + '/' + totalMulti + ' parcelas]' : '')
 
+        if (encargosDaParcela > 0.009) {
+          obsTexto += ' (juros/multa R$ ' + formatMoedaPtBr(encargosDaParcela) + ')'
+        }
+
         pRecord.set('status', 'pago')
         pRecord.set('data_pagamento', finalPaymentDate)
         pRecord.set('forma_cobranca', formaCobranca)
         pRecord.set('origem', 'asaas')
         pRecord.set('observacao', obsTexto)
-
-        if (totalMulti === 1 && paidValue !== null && paidValue > 0) {
-          pRecord.set('valor', paidValue)
+        pRecord.set('juros_multa', encargosDaParcela)
+        if (totalPagoDaParcela !== null) {
+          pRecord.set('valor_total_pago', totalPagoDaParcela)
         }
 
         if (asaasPaymentId) {
@@ -765,6 +866,10 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
           pRecord.id,
           'Associado:',
           pRecord.getString('member'),
+          'Principal: R$',
+          pRecord.getFloat('valor'),
+          'Juros/Multa: R$',
+          pRecord.getFloat('juros_multa'),
         )
       }
 

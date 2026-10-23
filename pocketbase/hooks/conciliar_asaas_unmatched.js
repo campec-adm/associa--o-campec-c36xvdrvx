@@ -72,6 +72,52 @@ routerAdd(
     const rawPayDate = unmatchedRec.getString('payment_date') || new Date().toISOString()
     const billingType = unmatchedRec.getString('billing_type') || 'BOLETO'
 
+    // Extrair dados do raw_payload para identificar principal e juros/multa caso presentes
+    let rawPayload = {}
+    try {
+      const rawPayloadStr = unmatchedRec.getString('raw_payload')
+      if (rawPayloadStr) {
+        rawPayload = JSON.parse(rawPayloadStr) || {}
+      }
+    } catch (_) {}
+
+    const payloadOriginalVal =
+      rawPayload.originalValue !== undefined && rawPayload.originalValue !== null
+        ? parseFloat(rawPayload.originalValue)
+        : null
+    const payloadInterestVal =
+      rawPayload.interestValue !== undefined && rawPayload.interestValue !== null
+        ? parseFloat(rawPayload.interestValue)
+        : null
+
+    const itemPrincipal =
+      payloadOriginalVal !== null && !isNaN(payloadOriginalVal) && payloadOriginalVal > 0
+        ? payloadOriginalVal
+        : paidValue
+
+    let itemEncargos = 0
+    if (payloadInterestVal !== null && !isNaN(payloadInterestVal) && payloadInterestVal >= 0) {
+      itemEncargos = payloadInterestVal
+    } else if (paidValue > itemPrincipal) {
+      itemEncargos = Math.max(0, Math.round((paidValue - itemPrincipal) * 100) / 100)
+    }
+
+    // Permitir também que o operador informe juros/multa explicitamente no body se quiser
+    if (body.juros_multa !== undefined && body.juros_multa !== null) {
+      const manualJuros = parseFloat(body.juros_multa)
+      if (!isNaN(manualJuros) && manualJuros >= 0) {
+        itemEncargos = manualJuros
+      }
+    }
+
+    const formatMoedaPtBr = (num) => {
+      if (num === null || num === undefined || isNaN(num)) return '0,00'
+      return Number(num).toLocaleString('pt-BR', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })
+    }
+
     let paymentToUpdate = null
 
     // Caso 1: Foi fornecido um payment_id direto
@@ -147,7 +193,9 @@ routerAdd(
             : `${year}-${month}-01 00:00:00.000Z`
 
           newPay.set('mes_referencia', refDate)
-          newPay.set('valor', paidValue > 0 ? paidValue : 105.0)
+          const newPayVal =
+            itemPrincipal > 0 ? itemPrincipal : memberRec.getFloat('valormensal') || 105.0
+          newPay.set('valor', newPayVal)
           newPay.set('desconto', 0)
           newPay.set('status', 'pendente')
           newPay.set('forma_cobranca', 'boleto')
@@ -172,23 +220,34 @@ routerAdd(
     }
 
     // Efetuar a baixa da mensalidade
-    const obsTexto =
+    // Regra 3 e 4: NÃO sobrescrever o valor da mensalidade (principal).
+    // Gravar juros_multa e valor_total_pago nos campos próprios.
+    const currentMensalidadeVal = paymentToUpdate.getFloat('valor')
+    if ((!currentMensalidadeVal || currentMensalidadeVal <= 0) && itemPrincipal > 0) {
+      paymentToUpdate.set('valor', itemPrincipal)
+    }
+
+    let obsTexto =
       'Baixa conciliada manualmente via painel Asaas (' +
       billingType +
       ') - Cobrança: ' +
-      asaasPaymentId +
-      ' por ' +
-      userName +
-      (justificativa ? ' - Obs: ' + justificativa : '')
+      asaasPaymentId
+
+    if (itemEncargos > 0.009) {
+      obsTexto += ' (juros/multa R$ ' + formatMoedaPtBr(itemEncargos) + ')'
+    }
+    obsTexto += ' por ' + userName + (justificativa ? ' - Obs: ' + justificativa : '')
 
     paymentToUpdate.set('status', 'pago')
     paymentToUpdate.set('data_pagamento', rawPayDate)
     paymentToUpdate.set('forma_cobranca', 'boleto')
     paymentToUpdate.set('origem', 'asaas')
     paymentToUpdate.set('observacao', obsTexto)
-    if (paidValue > 0) {
-      paymentToUpdate.set('valor', paidValue)
-    }
+    paymentToUpdate.set('juros_multa', itemEncargos)
+    paymentToUpdate.set(
+      'valor_total_pago',
+      paidValue > 0 ? paidValue : paymentToUpdate.getFloat('valor') + itemEncargos,
+    )
     if (asaasPaymentId) {
       paymentToUpdate.set('asaas_payment_id', asaasPaymentId)
     }

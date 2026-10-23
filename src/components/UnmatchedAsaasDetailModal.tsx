@@ -73,6 +73,7 @@ export function UnmatchedAsaasDetailModal({
   const [selectedPaymentId, setSelectedPaymentId] = useState<string>('auto')
   const [manualReferenceMonth, setManualReferenceMonth] = useState<string>('')
   const [manualJustificativa, setManualJustificativa] = useState<string>('')
+  const [manualJurosMulta, setManualJurosMulta] = useState<string>('')
   const [loadingPayments, setLoadingPayments] = useState<boolean>(false)
 
   // Estado para Marcar como Conciliado sem duplicar
@@ -92,6 +93,21 @@ export function UnmatchedAsaasDetailModal({
       setSelectedPaymentId('auto')
       setManualReferenceMonth(item.due_date || item.payment_date || '')
       setManualJustificativa('')
+
+      // Pré-preenche juros/multa a partir do raw_payload se disponível
+      const rPayload = (item.raw_payload || {}) as Record<string, unknown>
+      let initialJuros = ''
+      if (typeof rPayload.interestValue === 'number' && rPayload.interestValue > 0) {
+        initialJuros = rPayload.interestValue.toFixed(2)
+      } else if (
+        typeof rPayload.originalValue === 'number' &&
+        item.valor &&
+        item.valor > rPayload.originalValue
+      ) {
+        initialJuros = (item.valor - rPayload.originalValue).toFixed(2)
+      }
+      setManualJurosMulta(initialJuros)
+
       setConciliadoJustificativa(
         'Mensalidade já quitada anteriormente no sistema (sem duplicidade).',
       )
@@ -144,6 +160,31 @@ export function UnmatchedAsaasDetailModal({
   const candidateMember =
     item.expand?.member_candidato ||
     membersList.find((m) => m.id === item.member_candidato || m.cpf === item.customer_cpf)
+
+  // Desmembramento de valores a partir do raw_payload
+  const originalValuePayload =
+    typeof rawPayload.originalValue === 'number'
+      ? rawPayload.originalValue
+      : typeof rawPayload.originalValue === 'string'
+        ? parseFloat(rawPayload.originalValue)
+        : null
+  const interestValuePayload =
+    typeof rawPayload.interestValue === 'number'
+      ? rawPayload.interestValue
+      : typeof rawPayload.interestValue === 'string'
+        ? parseFloat(rawPayload.interestValue)
+        : null
+
+  const displayPrincipal =
+    originalValuePayload !== null && !isNaN(originalValuePayload) && originalValuePayload > 0
+      ? originalValuePayload
+      : item.valor || 0
+  const displayEncargos =
+    interestValuePayload !== null && !isNaN(interestValuePayload) && interestValuePayload >= 0
+      ? interestValuePayload
+      : (item.valor || 0) > displayPrincipal
+        ? (item.valor || 0) - displayPrincipal
+        : 0
 
   // Identifica se o motivo atual é de mensalidade já paga
   const motivoIsAlreadyPaid = (item.motivo || '').toLowerCase().includes('já está paga')
@@ -209,10 +250,15 @@ export function UnmatchedAsaasDetailModal({
         payment_id?: string
         mes_referencia?: string
         justificativa?: string
+        juros_multa?: number
       } = {
         unmatched_id: item.id,
         member_id: finalMemberId,
         justificativa: manualJustificativa.trim() || undefined,
+      }
+
+      if (manualJurosMulta && !isNaN(parseFloat(manualJurosMulta))) {
+        params.juros_multa = Math.max(0, parseFloat(manualJurosMulta))
       }
 
       if (selectedPaymentId && selectedPaymentId !== 'auto') {
@@ -328,6 +374,23 @@ export function UnmatchedAsaasDetailModal({
                       R$ {(item.valor || 0).toFixed(2)}
                     </span>
                   </div>
+                  {displayEncargos > 0.009 && (
+                    <div className="rounded bg-amber-50 p-1.5 text-[11px] text-amber-900 border border-amber-200">
+                      <strong>Desmembramento Asaas:</strong>
+                      <div className="flex justify-between mt-0.5">
+                        <span>Principal:</span>
+                        <span className="font-mono font-bold">
+                          R$ {displayPrincipal.toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Juros/Multa:</span>
+                        <span className="font-mono font-bold text-amber-800">
+                          R$ {displayEncargos.toFixed(2)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
                   <div className="flex justify-between items-center">
                     <span className="text-slate-500">Forma de Pagamento:</span>
                     <span className="capitalize font-semibold text-slate-700">
@@ -511,13 +574,18 @@ export function UnmatchedAsaasDetailModal({
                   Valor Pago: R$ {(item.valor || 0).toFixed(2)}
                 </span>
               </div>
+              {displayEncargos > 0.009 && (
+                <div className="text-[11px] font-medium text-blue-800">
+                  Desmembramento detectado: Principal R$ {displayPrincipal.toFixed(2)} + Encargos R${' '}
+                  {displayEncargos.toFixed(2)}
+                </div>
+              )}
               <p className="text-xs text-slate-600 leading-relaxed">
                 Selecione qual mensalidade em aberto este pagamento do Asaas deve quitar. O sistema
-                atualizará o status para &quot;pago&quot;, vinculará os IDs da cobrança do Asaas e
-                registrará o operador.
+                manterá o valor da mensalidade como principal, gravará os encargos no campo próprio,
+                atualizará o status para &quot;pago&quot; e registrará o operador.
               </p>
             </div>
-
             {/* Seleção do Associado */}
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">
@@ -576,6 +644,31 @@ export function UnmatchedAsaasDetailModal({
                 </p>
               </div>
             )}
+
+            {/* Campo de Juros / Multa */}
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700 flex items-center justify-between">
+                <span>Encargos (Juros e Multa) a Gravar (R$):</span>
+                {displayEncargos > 0 && (
+                  <span className="text-[10px] text-amber-700 font-normal">
+                    Detectado da cobrança Asaas: R$ {displayEncargos.toFixed(2)}
+                  </span>
+                )}
+              </Label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={manualJurosMulta}
+                onChange={(e) => setManualJurosMulta(e.target.value)}
+                placeholder="0.00"
+                className="h-9 w-full rounded-md border border-input bg-white px-3 py-1 text-xs shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              />
+              <p className="text-[11px] text-slate-500">
+                Este valor será gravado no campo próprio de juros/multa da mensalidade, mantendo o
+                valor da mensalidade como principal.
+              </p>
+            </div>
 
             {/* Justificativa da Baixa Manual */}
             <div className="space-y-1.5">

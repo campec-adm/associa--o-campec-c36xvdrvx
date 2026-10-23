@@ -132,6 +132,8 @@ export interface Payment {
   mes_referencia: string
   valor: number
   desconto?: number
+  juros_multa?: number
+  valor_total_pago?: number
   status: PaymentStatus
   forma_cobranca: PaymentMethod
   data_pagamento?: string

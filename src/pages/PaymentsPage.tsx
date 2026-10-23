@@ -516,7 +516,24 @@ export default function PaymentsPage() {
                         {item.customer_cpf || '-'}
                       </td>
                       <td className="px-3 py-2 font-bold font-mono text-[#0F3A4D]">
-                        R$ {(item.valor || 0).toFixed(2)}
+                        <div>R$ {(item.valor || 0).toFixed(2)}</div>
+                        {item.raw_payload &&
+                          typeof item.raw_payload === 'object' &&
+                          typeof (item.raw_payload as Record<string, unknown>).originalValue ===
+                            'number' &&
+                          typeof (item.raw_payload as Record<string, unknown>).interestValue ===
+                            'number' &&
+                          ((item.raw_payload as Record<string, unknown>).interestValue as number) >
+                            0 && (
+                            <div className="text-[10px] text-amber-700 font-normal">
+                              Princ: R${' '}
+                              {(
+                                (item.raw_payload as Record<string, unknown>)
+                                  .originalValue as number
+                              ).toFixed(2)}{' '}
+                              + Juros
+                            </div>
+                          )}
                       </td>
                       <td className="px-3 py-2 capitalize text-slate-600">
                         {item.billing_type || 'Boleto'}
@@ -677,7 +694,7 @@ export default function PaymentsPage() {
                 <th className="px-3 py-3">Mês Referência</th>
                 <th className="px-3 py-3">Forma Cobrança</th>
                 <th className="px-3 py-3">Valor Bruto</th>
-                <th className="px-3 py-3">Desconto</th>
+                <th className="px-3 py-3">Desconto / Juros</th>
                 <th className="px-3 py-3">Valor Líquido</th>
                 <th className="px-3 py-3">Status</th>
                 <th className="px-3 py-3">Data Pagamento</th>
@@ -757,10 +774,24 @@ export default function PaymentsPage() {
                         R$ {p.valor.toFixed(2)}
                       </td>
                       <td className="px-3 py-3 font-mono text-slate-500">
-                        R$ {(p.desconto || 0).toFixed(2)}
+                        {p.desconto && p.desconto > 0 ? (
+                          <div className="text-emerald-700">- R$ {p.desconto.toFixed(2)}</div>
+                        ) : null}
+                        {p.juros_multa && p.juros_multa > 0 ? (
+                          <div className="text-amber-700 font-medium">
+                            + R$ {p.juros_multa.toFixed(2)} (juros)
+                          </div>
+                        ) : null}
+                        {!p.desconto && !p.juros_multa && <span>R$ 0,00</span>}
                       </td>
                       <td className="px-3 py-3 font-mono font-bold text-[#0F3A4D]">
                         R$ {valorLiquido.toFixed(2)}
+                        {p.valor_total_pago &&
+                        Math.abs(p.valor_total_pago - valorLiquido) > 0.01 ? (
+                          <div className="text-[10px] text-slate-400 font-normal">
+                            Total Pago: R$ {p.valor_total_pago.toFixed(2)}
+                          </div>
+                        ) : null}
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap">{getStatusBadge(p.status)}</td>
                       <td className="px-3 py-3 text-slate-500 whitespace-nowrap">

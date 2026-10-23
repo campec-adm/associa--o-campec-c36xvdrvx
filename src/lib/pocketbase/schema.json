@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-23T13:05:54.756Z",
+  "generatedAt": "2026-10-23T23:32:54.876Z",
   "collections": [
     {
       "name": "users",
@@ -658,6 +658,18 @@
         {
           "name": "nome",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "juros_multa",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_total_pago",
+          "type": "number",
           "required": false,
           "system": false
         }

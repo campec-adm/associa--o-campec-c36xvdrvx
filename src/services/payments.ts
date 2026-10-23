@@ -87,6 +87,7 @@ export async function conciliarAsaasUnmatched(params: {
   mes_referencia?: string
   apenas_marcar_conciliado?: boolean
   justificativa?: string
+  juros_multa?: number
 }) {
   return await pb.send<{
     success: boolean
