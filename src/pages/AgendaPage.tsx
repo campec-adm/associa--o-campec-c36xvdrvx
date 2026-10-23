@@ -406,9 +406,15 @@ export default function AgendaPage() {
 
   // =================== BUSCA E SELEÇÃO DE ASSOCIADOS (PASSO 1) ===================
   // Filtragem de associados no campo de busca (CPF com ou sem pontuação, ou nome)
+  // Requisito: Sem termo digitado, NÃO pré-carregar resultados (retorna lista vazia).
+  // A lista só aparece a partir do termo digitado (mínimo de 2 caracteres).
+  const trimmedSearchQuery = memberSearchQuery.trim()
+  const hasMinSearchChars = trimmedSearchQuery.length >= 2
+
   const filteredMembers = useMemo(() => {
     const q = memberSearchQuery.trim().toLowerCase()
-    if (!q) return members.slice(0, 15)
+    // Sem termo digitado ou menos de 2 caracteres, não exibir lista pré-carregada
+    if (!q || q.length < 2) return []
     const cleanQ = normalizeCpf(q)
 
     return members
@@ -1159,7 +1165,7 @@ export default function AgendaPage() {
                   <Input
                     type="text"
                     autoFocus
-                    placeholder="Digite o CPF ou nome do associado para localizar..."
+                    placeholder="Digite o nome ou CPF do associado para localizar..."
                     value={memberSearchQuery}
                     onChange={(e) => {
                       setMemberSearchQuery(e.target.value)
@@ -1168,85 +1174,91 @@ export default function AgendaPage() {
                   />
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Dica: você pode digitar apenas os números do CPF ou o primeiro nome. Um clique na
-                  linha já seleciona e avança.
+                  Dica: digite no mínimo 2 caracteres do nome ou dígitos do CPF. Um clique na linha
+                  já seleciona e avança.
                 </p>
               </div>
 
-              {/* Lista de Resultados de Busca: clique direto avança */}
-              <div className="space-y-2">
-                <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
-                  {filteredMembers.length === 0 ? (
-                    <div className="text-center py-8 text-slate-400 text-xs">
-                      Nenhum associado encontrado para "{memberSearchQuery}".
-                    </div>
-                  ) : (
-                    filteredMembers.map((m) => {
-                      const status = adimplenciaCache[m.id]
-                      const isAdimp = status ? status.isAdimplente : true
+              {/* Lista de Resultados de Busca: exibida apenas após digitar */}
+              {hasMinSearchChars ? (
+                <div className="space-y-2">
+                  <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+                    {filteredMembers.length === 0 ? (
+                      <div className="text-center py-8 text-slate-400 text-xs">
+                        Nenhum associado encontrado para "{memberSearchQuery}".
+                      </div>
+                    ) : (
+                      filteredMembers.map((m) => {
+                        const status = adimplenciaCache[m.id]
+                        const isAdimp = status ? status.isAdimplente : true
 
-                      return (
-                        <div
-                          key={m.id}
-                          onClick={() => handleSelectMember(m)}
-                          className="p-3 rounded-lg border text-xs flex items-center justify-between cursor-pointer transition-all border-slate-200 hover:border-[#2E9E6B] hover:bg-emerald-50/40 hover:shadow-sm group"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            {/* Semáforo: Verde (adimplente) / Amarelo (inadimplente) */}
-                            <span
-                              className={`h-3 w-3 rounded-full shrink-0 shadow-sm ${
-                                isAdimp ? 'bg-emerald-500' : 'bg-amber-400'
-                              }`}
-                              title={
-                                isAdimp
-                                  ? 'Associado Adimplente (🟢)'
-                                  : `Associado Inadimplente (🟡) - ${status?.atrasadosCount || 1} pendência(s)`
-                              }
-                            />
+                        return (
+                          <div
+                            key={m.id}
+                            onClick={() => handleSelectMember(m)}
+                            className="p-3 rounded-lg border text-xs flex items-center justify-between cursor-pointer transition-all border-slate-200 hover:border-[#2E9E6B] hover:bg-emerald-50/40 hover:shadow-sm group"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              {/* Semáforo: Verde (adimplente) / Amarelo (inadimplente) */}
+                              <span
+                                className={`h-3 w-3 rounded-full shrink-0 shadow-sm ${
+                                  isAdimp ? 'bg-emerald-500' : 'bg-amber-400'
+                                }`}
+                                title={
+                                  isAdimp
+                                    ? 'Associado Adimplente (🟢)'
+                                    : `Associado Inadimplente (🟡) - ${status?.atrasadosCount || 1} pendência(s)`
+                                }
+                              />
 
-                            <div className="min-w-0">
-                              <span className="font-bold text-slate-900 text-sm block truncate group-hover:text-[#0F3A4D]">
-                                {m.nome}
-                              </span>
-                              <div className="flex flex-wrap items-center gap-2 text-slate-500 text-[11px] mt-0.5">
-                                <span>CPF: {m.cpf ? formatCpf(m.cpf) : 'Não informado'}</span>
-                                <span>&bull;</span>
-                                <span>E-mail: {m.email || 'Não informado'}</span>
-                                {m.telefone && (
-                                  <>
-                                    <span>&bull;</span>
-                                    <span>Tel: {m.telefone}</span>
-                                  </>
-                                )}
+                              <div className="min-w-0">
+                                <span className="font-bold text-slate-900 text-sm block truncate group-hover:text-[#0F3A4D]">
+                                  {m.nome}
+                                </span>
+                                <div className="flex flex-wrap items-center gap-2 text-slate-500 text-[11px] mt-0.5">
+                                  <span>CPF: {m.cpf ? formatCpf(m.cpf) : 'Não informado'}</span>
+                                  <span>&bull;</span>
+                                  <span>E-mail: {m.email || 'Não informado'}</span>
+                                  {m.telefone && (
+                                    <>
+                                      <span>&bull;</span>
+                                      <span>Tel: {m.telefone}</span>
+                                    </>
+                                  )}
+                                </div>
                               </div>
                             </div>
-                          </div>
 
-                          <div className="flex items-center gap-2 shrink-0">
-                            <Badge
-                              variant="outline"
-                              className={`text-[10px] py-0.5 px-2 ${
-                                isAdimp
-                                  ? 'border-emerald-300 text-emerald-800 bg-emerald-50'
-                                  : 'border-amber-300 text-amber-900 bg-amber-50'
-                              }`}
-                            >
-                              {isAdimp ? 'Adimplente (🟢)' : 'Inadimplente (🟡)'}
-                            </Badge>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <Badge
+                                variant="outline"
+                                className={`text-[10px] py-0.5 px-2 ${
+                                  isAdimp
+                                    ? 'border-emerald-300 text-emerald-800 bg-emerald-50'
+                                    : 'border-amber-300 text-amber-900 bg-amber-50'
+                                }`}
+                              >
+                                {isAdimp ? 'Adimplente (🟢)' : 'Inadimplente (🟡)'}
+                              </Badge>
 
-                            <Button
-                              size="sm"
-                              className="h-8 text-xs gap-1 bg-[#2E9E6B] hover:bg-[#258257] text-white shadow-xs"
-                            >
-                              Avançar <ArrowRight className="h-3.5 w-3.5" />
-                            </Button>
+                              <Button
+                                size="sm"
+                                className="h-8 text-xs gap-1 bg-[#2E9E6B] hover:bg-[#258257] text-white shadow-xs"
+                              >
+                                Avançar <ArrowRight className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
                           </div>
-                        </div>
-                      )
-                    })
-                  )}
+                        )
+                      })
+                    )}
+                  </div>
                 </div>
-              </div>
+              ) : trimmedSearchQuery.length > 0 ? (
+                <div className="text-center py-4 text-slate-400 text-xs">
+                  Digite pelo menos 2 caracteres para pesquisar...
+                </div>
+              ) : null}
             </div>
           )}
 
