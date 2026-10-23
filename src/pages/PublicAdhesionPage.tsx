@@ -1884,7 +1884,7 @@ export default function PublicAdhesionPage() {
               <div className="space-y-1">
                 <h4 className="text-sm font-bold flex items-center gap-2">
                   <Send className="h-4 w-4 text-[#2E9E6B]" />
-                  Pronto para enviar sua candidatura?
+                  Pronto para enviar sua Solicitação?
                 </h4>
                 <p className="text-xs text-teal-200/80">
                   Ao clicar em enviar, sua ficha será submetida à diretoria para o processo formal
