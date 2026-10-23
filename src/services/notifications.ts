@@ -18,6 +18,18 @@ export interface SystemNotificationRecord {
   updated: string
 }
 
+export interface CreateNotificationParams {
+  tipo: 'adhesion' | 'benefit' | 'payment' | 'triagem' | 'system'
+  titulo: string
+  mensagem: string
+  detalhe?: string
+  link?: string
+  destinatario_perfil?: string // 'atendente' | 'analista' | 'diretoria' | 'admin' | 'todos'
+  registro_id?: string
+  estagio?: string
+  dados_json?: Record<string, unknown>
+}
+
 export interface PendingItem {
   id: string
   type: PendingItemType
@@ -74,14 +86,100 @@ export async function isUserDiretoriaOrAdmin(
 }
 
 /**
- * Consulta todas as pendências e notificações ativas do sistema:
- * 1. Fichas de adesão / recadastramento com status 'pendente'
- * 2. Requerimentos de benefícios com status 'pendente' (visíveis para analista/admin/diretoria)
- * 3. Pagamentos de benefícios com status 'aguardando' (visíveis para toda a diretoria e admin)
- * 4. Triagens de Benefícios (aprovada ou reprovada):
- *    - Notifica a Atendente responsável e todos os Diretores (e Admin).
- *    - "Triagem aprovada — pronto para aprovação": notifica Atendente e Diretores para aprovação.
- *    - "Triagem reprovada": notifica Atendente e Diretores com a lista das pendências.
+ * Cria uma notificação explícita em system_notifications para a esteira
+ */
+export async function createSystemNotification(params: CreateNotificationParams): Promise<void> {
+  try {
+    const payload: Record<string, unknown> = {
+      tipo: params.tipo,
+      titulo: params.titulo,
+      mensagem: params.mensagem,
+      detalhe: params.detalhe || '',
+      link: params.link || '',
+      lida: false,
+      destinatario_perfil: params.destinatario_perfil || 'todos',
+      dados_json: {
+        registro_id: params.registro_id,
+        estagio: params.estagio,
+        ...(params.dados_json || {}),
+      },
+    }
+    await pb.collection('system_notifications').create(payload)
+  } catch (err) {
+    console.warn('Falha ao criar notificação em system_notifications:', err)
+  }
+}
+
+/**
+ * Resolve/marca como lidas as notificações de um registro e estágio específicos em system_notifications
+ */
+export async function resolveSystemNotifications(options: {
+  registroId: string
+  estagio?: string
+  tipo?: string
+}): Promise<number> {
+  try {
+    const filters: string[] = ['(lida = false || lida = null)']
+    if (options.tipo) {
+      filters.push(`tipo = '${options.tipo}'`)
+    }
+
+    const list = await pb.collection('system_notifications').getFullList<SystemNotificationRecord>({
+      filter: filters.join(' && '),
+    })
+
+    let resolvedCount = 0
+    for (const item of list) {
+      let dados: Record<string, unknown> | null = null
+      if (typeof item.dados_json === 'string') {
+        try {
+          dados = JSON.parse(item.dados_json)
+        } catch {
+          dados = null
+        }
+      } else if (item.dados_json && typeof item.dados_json === 'object') {
+        dados = item.dados_json as Record<string, unknown>
+      }
+
+      const matchId =
+        (dados && dados.registro_id === options.registroId) ||
+        (item.link && item.link.includes(options.registroId))
+
+      if (!matchId) continue
+
+      if (options.estagio) {
+        if (dados && dados.estagio && dados.estagio !== options.estagio) {
+          continue
+        }
+      }
+
+      await pb.collection('system_notifications').update(item.id, { lida: true })
+      resolvedCount++
+    }
+    return resolvedCount
+  } catch (err) {
+    console.warn('Falha ao resolver system_notifications:', err)
+    return 0
+  }
+}
+
+/**
+ * Consulta todas as pendências e notificações ativas do sistema com filtro estrito de audiência por estágio.
+ *
+ * Regra: cada notificação vive no sino de quem tem a ação a fazer ("a bola está com ele"):
+ * - Adesões:
+ *   * 'pendente': no sino do ATENDENTE (e Admin). Quando atendente revisa, some do atendente!
+ *   * 'revisada': no sino do ANALISTA e ADMIN (1ª Aprovação).
+ *   * 'aprovada_1': no sino do ADMIN (Homologação final).
+ *
+ * - Benefícios:
+ *   * 'pendente' + sem triagem/triagem pendente: no sino do ATENDENTE (e Admin). Quando triagem conclui, some do atendente!
+ *   * 'pendente' + triagem aprovada + sem 1ª aprovação: no sino da DIRETORIA (e Admin) para 1ª aprovação.
+ *   * 'pendente' + 1ª aprovada + sem 2ª aprovação: no sino da DIRETORIA/ADMIN para 2ª aprovação (homologação).
+ *   * Triagem reprovada (pendência): alerta para ATENDENTE sanear/orientar e para DIRETORIA acompanhar.
+ *
+ * - Pagamentos de benefícios:
+ *   * 'aguardando': no sino da DIRETORIA (especialmente Tesoureiro) e ADMIN.
  */
 export async function getPendingNotifications(options?: {
   userCpf?: string
@@ -95,128 +193,177 @@ export async function getPendingNotifications(options?: {
   let triagensCount = 0
 
   const userPerfil = options?.userPerfil || ''
-  const isDiretor =
+  const isDiretoriaMember =
     options?.isDiretoria ||
-    userPerfil === 'admin' ||
-    userPerfil === 'analista' ||
-    (options?.userCpf && (await isUserDiretoriaOrAdmin(options.userCpf, userPerfil)))
-  const isAtendente = userPerfil === 'atendente' || userPerfil === 'admin'
+    (options?.userCpf ? await isUserDiretoriaOrAdmin(options.userCpf, userPerfil) : false)
 
-  // 1. Buscar fichas de adesão / recadastramento pendentes nos 3 estágios:
-  // - pendente: Aguardando revisão documental (Atendente / Analista / Admin)
-  // - revisada: Aguardando 1ª aprovação técnica (Analista / Admin)
-  // - aprovada_1: Aguardando homologação definitiva (Admin)
+  const isAdmin = userPerfil === 'admin'
+  const isAnalista = userPerfil === 'analista'
+  const isAtendente = userPerfil === 'atendente'
+
+  // Perfil que atua como diretoria/aprovador de benefícios
+  const canActAsDiretor = isAdmin || isDiretoriaMember
+
+  // 1. Fichas de Adesão / Recadastramento — filtradas pelo perfil do usuário:
+  // - 'pendente': Atendente (e Admin)
+  // - 'revisada': Analista e Admin
+  // - 'aprovada_1': Apenas Admin
   try {
-    const adhesionFilter = "status = 'pendente' || status = 'revisada' || status = 'aprovada_1'"
-    const adhesionRes = await pb.collection('adhesion_requests').getList<AdhesionRequest>(1, 20, {
-      filter: adhesionFilter,
-      sort: '-created',
-    })
-    adhesionsCount = adhesionRes.totalItems
+    const adhesionFilterParts: string[] = []
 
-    for (const req of adhesionRes.items) {
-      const modeText = req.modo === 'adesao' ? 'Adesão Cadastral' : 'Atualização Cadastral'
-      const formattedDate = req.created
-        ? new Date(req.created).toLocaleDateString('pt-BR', {
-            day: '2-digit',
-            month: '2-digit',
-          })
-        : ''
+    if (isAdmin) {
+      adhesionFilterParts.push(
+        "status = 'pendente' || status = 'revisada' || status = 'aprovada_1'",
+      )
+    } else if (isAnalista) {
+      adhesionFilterParts.push("status = 'revisada'")
+    } else if (isAtendente) {
+      adhesionFilterParts.push("status = 'pendente'")
+    }
 
-      let stageDesc = 'Aguardando revisão documental (Atendente)'
-      let badgeLabel = 'Revisão'
-      let badgeVariant: 'default' | 'secondary' | 'outline' | 'destructive' = 'outline'
-
-      if (req.status === 'revisada') {
-        stageDesc = `Revisado por ${req.revisado_por || 'Atendente'}. Aguardando 1ª Aprovação (Analista/Admin)`
-        badgeLabel = '1ª Aprov.'
-        badgeVariant = 'secondary'
-      } else if (req.status === 'aprovada_1') {
-        stageDesc = `1ª Aprovação por ${req.aprovacao1_por || 'Analista'}. Aguardando Homologação (Admin)`
-        badgeLabel = 'Homologação'
-        badgeVariant = 'default'
-      }
-
-      items.push({
-        id: `adhesion_${req.id}`,
-        type: 'adhesion',
-        title: `${modeText} — ${req.nome}`,
-        description: stageDesc,
-        detail: formattedDate ? `Enviada em ${formattedDate}` : '',
-        date: req.created,
-        link: `/adesoes?ficha=${req.id}`,
-        badgeLabel,
-        badgeVariant,
-        data: req,
+    if (adhesionFilterParts.length > 0) {
+      const adhesionFilter = adhesionFilterParts.join(' || ')
+      const adhesionRes = await pb.collection('adhesion_requests').getList<AdhesionRequest>(1, 20, {
+        filter: adhesionFilter,
+        sort: '-created',
       })
+      adhesionsCount = adhesionRes.totalItems
+
+      for (const req of adhesionRes.items) {
+        const modeText = req.modo === 'adesao' ? 'Adesão Cadastral' : 'Atualização Cadastral'
+        const formattedDate = req.created
+          ? new Date(req.created).toLocaleDateString('pt-BR', {
+              day: '2-digit',
+              month: '2-digit',
+            })
+          : ''
+
+        let stageDesc = 'Aguardando revisão documental (Atendente)'
+        let badgeLabel = 'Revisão'
+        let badgeVariant: 'default' | 'secondary' | 'outline' | 'destructive' = 'outline'
+
+        if (req.status === 'revisada') {
+          stageDesc = `Revisado por ${req.revisado_por || 'Atendente'}. Aguardando 1ª Aprovação (Analista/Admin)`
+          badgeLabel = '1ª Aprov.'
+          badgeVariant = 'secondary'
+        } else if (req.status === 'aprovada_1') {
+          stageDesc = `1ª Aprovação por ${req.aprovacao1_por || 'Analista'}. Aguardando Homologação (Admin)`
+          badgeLabel = 'Homologação'
+          badgeVariant = 'default'
+        }
+
+        items.push({
+          id: `adhesion_${req.id}`,
+          type: 'adhesion',
+          title: `${modeText} — ${req.nome}`,
+          description: stageDesc,
+          detail: formattedDate ? `Enviada em ${formattedDate}` : '',
+          date: req.created,
+          link: `/adesoes?ficha=${req.id}`,
+          badgeLabel,
+          badgeVariant,
+          data: req,
+        })
+      }
     }
   } catch (err) {
     console.error('Erro ao consultar adesões pendentes para notificações:', err)
   }
 
-  // 2. Buscar solicitações de benefícios pendentes de aprovação
+  // 2. Requerimentos de Benefícios pendentes nos 3 estágios:
+  // - Estágio 1 (Triagem): status='pendente' && (!triagem_status || triagem_status === 'pendente') -> ATENDENTE e ADMIN
+  // - Estágio 2 (1ª Aprovação): status='pendente' && triagem_status === 'aprovada' && (!aprovacao1_status || aprovacao1_status === 'pendente') -> DIRETORIA e ADMIN
+  // - Estágio 3 (2ª Aprovação): status='pendente' && aprovacao1_status === 'aprovada' && (!aprovacao2_status || aprovacao2_status === 'pendente') -> DIRETORIA e ADMIN
   try {
-    const benefitRes = await pb.collection('benefit_requests').getList<BenefitRequest>(1, 15, {
-      filter: "status = 'pendente' && tipo != 'funeral_titular'",
-      sort: '-created',
-    })
-    benefitsCount = benefitRes.totalItems
+    const benefitFilterParts: string[] = []
 
-    for (const req of benefitRes.items) {
-      const tipoNome = BENEFIT_LABELS[req.tipo] || 'Requerimento de Benefício'
-      const formattedDate = req.created
-        ? new Date(req.created).toLocaleDateString('pt-BR', {
-            day: '2-digit',
-            month: '2-digit',
-          })
-        : ''
+    if (isAdmin) {
+      // Admin acompanha todas as etapas pendentes
+      benefitFilterParts.push("status = 'pendente' && tipo != 'funeral_titular'")
+    } else if (canActAsDiretor) {
+      // Diretoria vê apenas os requerimentos com triagem já aprovada aguardando 1ª ou 2ª aprovação
+      benefitFilterParts.push(
+        "status = 'pendente' && tipo != 'funeral_titular' && triagem_status = 'aprovada'",
+      )
+    } else if (isAtendente) {
+      // Atendente vê apenas requerimentos aguardando triagem (assim que tria com sucesso, sai do sino do atendente!)
+      benefitFilterParts.push(
+        "status = 'pendente' && tipo != 'funeral_titular' && (triagem_status = '' || triagem_status = null || triagem_status = 'pendente')",
+      )
+    }
 
-      const triagemDesc =
-        req.triagem_status === 'aprovada'
-          ? 'Triagem Aprovada pela Atendente — Pronto para homologação da Diretoria'
-          : req.triagem_status === 'reprovada'
-            ? 'Triagem Reprovada — Aguardando saneamento de pendências'
-            : 'Aguardando triagem pelo perfil Atendente'
-
-      items.push({
-        id: `benefit_${req.id}`,
-        type: 'benefit',
-        title: `${tipoNome} — ${req.member_nome}`,
-        description: triagemDesc,
-        detail: formattedDate ? `Solicitado em ${formattedDate}` : '',
-        date: req.created,
-        link: `/beneficios?req=${req.id}`,
-        badgeLabel:
-          req.triagem_status === 'aprovada'
-            ? 'Triagem OK'
-            : req.triagem_status === 'reprovada'
-              ? 'Pendência'
-              : 'Benefício',
-        data: req,
+    if (benefitFilterParts.length > 0) {
+      const benefitFilter = benefitFilterParts.join(' || ')
+      const benefitRes = await pb.collection('benefit_requests').getList<BenefitRequest>(1, 15, {
+        filter: benefitFilter,
+        sort: '-created',
       })
+      benefitsCount = benefitRes.totalItems
+
+      for (const req of benefitRes.items) {
+        const tipoNome = BENEFIT_LABELS[req.tipo] || 'Requerimento de Benefício'
+        const formattedDate = req.created
+          ? new Date(req.created).toLocaleDateString('pt-BR', {
+              day: '2-digit',
+              month: '2-digit',
+            })
+          : ''
+
+        let triagemDesc = 'Aguardando triagem documental pelo Atendente'
+        let badgeLabel = 'Triagem'
+        let badgeVariant: 'default' | 'secondary' | 'outline' | 'destructive' = 'outline'
+
+        if (req.triagem_status === 'aprovada') {
+          if (!req.aprovacao1_status || req.aprovacao1_status === 'pendente') {
+            triagemDesc = `Triagem aprovada por ${req.triagem_realizada_por || 'Atendente'}. Aguardando 1ª Aprovação da Diretoria.`
+            badgeLabel = '1ª Aprov. Dir.'
+            badgeVariant = 'secondary'
+          } else if (
+            req.aprovacao1_status === 'aprovada' &&
+            (!req.aprovacao2_status || req.aprovacao2_status === 'pendente')
+          ) {
+            triagemDesc = `1ª Aprovação concluída por ${req.aprovacao1_diretor_nome || 'Diretor'}. Aguardando 2ª Aprovação / Homologação.`
+            badgeLabel = '2ª Aprov. Dir.'
+            badgeVariant = 'default'
+          }
+        } else if (req.triagem_status === 'reprovada') {
+          triagemDesc = `Triagem reprovada: ${req.triagem_pendencias || 'Documentos inconsistentes'}`
+          badgeLabel = 'Pendência'
+          badgeVariant = 'destructive'
+        }
+
+        items.push({
+          id: `benefit_${req.id}`,
+          type: 'benefit',
+          title: `${tipoNome} — ${req.member_nome}`,
+          description: triagemDesc,
+          detail: formattedDate ? `Solicitado em ${formattedDate}` : '',
+          date: req.created,
+          link: `/beneficios?req=${req.id}`,
+          badgeLabel,
+          badgeVariant,
+          data: req,
+        })
+      }
     }
   } catch (err) {
     console.error('Erro ao consultar benefícios pendentes para notificações:', err)
   }
 
-  // 3. Notificações de TRIAGEM no SINO para Atendente e Diretores:
-  // Notifica quando uma triagem é registrada:
-  // - triagem aprovada: avisa Atendente (confirmação) e Diretores (pronto para aprovarem)
-  // - triagem reprovada: avisa Atendente e Diretores com a lista de pendências
-  // Visível para perfil atendente e diretores/admin
-  if (isAtendente || isDiretor) {
+  // 3. Notificações de Pendências de Triagem Reprovada:
+  // Se uma triagem foi REPROVADA (com pendências), o atendente (para sanear) e diretoria/admin
+  // precisam ser alertados até que seja corrigida ou o requerimento seja encerrado.
+  // IMPORTANTE: Triagem APROVADA já flui naturalmente pelo bloco 2 para a Diretoria (1ª aprovação),
+  // e sai do atendente — não duplicamos triagem_aprovada aqui para evitar que continue no sino do atendente!
+  if (isAtendente || canActAsDiretor) {
     try {
-      const triagemRes = await pb.collection('benefit_requests').getList<BenefitRequest>(1, 15, {
-        filter:
-          "(triagem_status = 'aprovada' || triagem_status = 'reprovada') && tipo != 'funeral_titular'",
+      const triagemRes = await pb.collection('benefit_requests').getList<BenefitRequest>(1, 10, {
+        filter: "status = 'pendente' && triagem_status = 'reprovada' && tipo != 'funeral_titular'",
         sort: '-triagem_data,-updated',
       })
 
       for (const req of triagemRes.items) {
-        if (!req.triagem_status) continue
-
         const tipoNome = BENEFIT_LABELS[req.tipo] || 'Requerimento de Benefício'
-        const isAprovada = req.triagem_status === 'aprovada'
         const dateStr = req.triagem_data || req.updated || req.created
         const formattedDate = dateStr
           ? new Date(dateStr).toLocaleDateString('pt-BR', {
@@ -227,31 +374,23 @@ export async function getPendingNotifications(options?: {
             })
           : ''
 
-        let description = ''
-        if (isAprovada) {
-          description = `Triagem aprovada por ${req.triagem_realizada_por || 'Atendente'}. Requerimento pronto para aprovação da Diretoria.`
-        } else {
-          const pendenciasTexto = req.triagem_pendencias
-            ? req.triagem_pendencias.replace(/\n+/g, ' — ')
-            : 'Documentos ou dados inconsistentes'
-          description = `Triagem reprovada por ${req.triagem_realizada_por || 'Atendente'}. Motivo: ${pendenciasTexto}`
-        }
+        const pendenciasTexto = req.triagem_pendencias
+          ? req.triagem_pendencias.replace(/\n+/g, ' — ')
+          : 'Documentos ou dados inconsistentes'
+        const description = `Triagem com pendências por ${req.triagem_realizada_por || 'Atendente'}. Motivo: ${pendenciasTexto}`
 
         triagensCount++
-        const triagemResultStatus: 'aprovada' | 'reprovada' = isAprovada ? 'aprovada' : 'reprovada'
         items.push({
-          id: `triagem_${req.id}_${triagemResultStatus}`,
+          id: `triagem_${req.id}_reprovada`,
           type: 'triagem',
-          title: isAprovada
-            ? `Triagem Aprovada: ${tipoNome} — ${req.member_nome}`
-            : `Triagem Reprovada: ${tipoNome} — ${req.member_nome}`,
+          title: `Triagem com Pendências: ${tipoNome} — ${req.member_nome}`,
           description,
           detail: formattedDate ? `Triagem em ${formattedDate}` : '',
           date: dateStr,
           link: `/beneficios?req=${req.id}`,
-          badgeLabel: isAprovada ? 'Pronto p/ Diretor' : 'Com Pendências',
-          badgeVariant: isAprovada ? 'default' : 'destructive',
-          triagemStatus: triagemResultStatus,
+          badgeLabel: 'Com Pendências',
+          badgeVariant: 'destructive',
+          triagemStatus: 'reprovada',
           data: req,
         })
       }
@@ -260,14 +399,9 @@ export async function getPendingNotifications(options?: {
     }
   }
 
-  // 3. Buscar pagamentos de benefícios aguardando pagamento
+  // 4. Buscar pagamentos de benefícios aguardando pagamento
   // Visível para TODA a diretoria (qualquer cargo) e admin
-  const canSeePayments =
-    options?.isDiretoria ||
-    options?.userPerfil === 'admin' ||
-    (options?.userCpf && (await isUserDiretoriaOrAdmin(options.userCpf, options.userPerfil)))
-
-  if (canSeePayments) {
+  if (canActAsDiretor) {
     try {
       const payRes = await pb.collection('benefit_payments').getList<BenefitPayment>(1, 15, {
         filter: "status = 'aguardando'",
@@ -304,46 +438,60 @@ export async function getPendingNotifications(options?: {
     }
   }
 
-  // 4. Buscar notificações de automações do sistema (system_notifications) para perfil admin
+  // 5. Buscar notificações em system_notifications filtradas pelo perfil do usuário
   let systemsCount = 0
-  const canSeeSystemNotifs = userPerfil === 'admin'
-
-  if (canSeeSystemNotifs) {
-    try {
-      const sysRes = await pb
-        .collection('system_notifications')
-        .getList<SystemNotificationRecord>(1, 10, {
-          filter: 'lida = false || lida = null',
-          sort: '-created',
-        })
-      systemsCount = sysRes.totalItems
-
-      for (const sys of sysRes.items) {
-        const formattedDate = sys.created
-          ? new Date(sys.created).toLocaleDateString('pt-BR', {
-              day: '2-digit',
-              month: '2-digit',
-              hour: '2-digit',
-              minute: '2-digit',
-            })
-          : ''
-
-        items.push({
-          id: `sys_${sys.id}`,
-          type: 'system',
-          title: sys.titulo,
-          description: sys.mensagem,
-          detail: sys.detalhe ? `${sys.detalhe} • ${formattedDate}` : formattedDate,
-          date: sys.created,
-          link: sys.link || '/mensalidades',
-          badgeLabel: 'Automação',
-          badgeVariant: 'default',
-          data: sys,
-        })
+  try {
+    const sysFilterParts: string[] = ['(lida = false || lida = null)']
+    if (!isAdmin) {
+      if (canActAsDiretor) {
+        sysFilterParts.push(
+          "(destinatario_perfil = 'diretoria' || destinatario_perfil = 'todos' || destinatario_perfil = '' || destinatario_perfil = null)",
+        )
+      } else if (isAnalista) {
+        sysFilterParts.push(
+          "(destinatario_perfil = 'analista' || destinatario_perfil = 'todos' || destinatario_perfil = '' || destinatario_perfil = null)",
+        )
+      } else if (isAtendente) {
+        sysFilterParts.push(
+          "(destinatario_perfil = 'atendente' || destinatario_perfil = 'todos' || destinatario_perfil = '' || destinatario_perfil = null)",
+        )
       }
-    } catch (err) {
-      console.error('Erro ao consultar system_notifications para o sino:', err)
     }
+
+    const sysRes = await pb
+      .collection('system_notifications')
+      .getList<SystemNotificationRecord>(1, 15, {
+        filter: sysFilterParts.join(' && '),
+        sort: '-created',
+      })
+    systemsCount = sysRes.totalItems
+
+    for (const sys of sysRes.items) {
+      const formattedDate = sys.created
+        ? new Date(sys.created).toLocaleDateString('pt-BR', {
+            day: '2-digit',
+            month: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        : ''
+
+      items.push({
+        id: `sys_${sys.id}`,
+        type: 'system',
+        title: sys.titulo,
+        description: sys.mensagem,
+        detail: sys.detalhe ? `${sys.detalhe} • ${formattedDate}` : formattedDate,
+        date: sys.created,
+        link: sys.link || '/mensalidades',
+        badgeLabel:
+          sys.tipo === 'adhesion' ? 'Adesão' : sys.tipo === 'benefit' ? 'Benefício' : 'Aviso',
+        badgeVariant: 'default',
+        data: sys,
+      })
+    }
+  } catch (err) {
+    console.error('Erro ao consultar system_notifications para o sino:', err)
   }
 
   // Ordenar itens por data decrescente (mais recente primeiro)

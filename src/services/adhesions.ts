@@ -6,6 +6,7 @@ import { Dependent } from '@/types/association'
 import { createMember, updateMember } from '@/services/members'
 import { toPublicBackendUrl } from '@/lib/publicUrls'
 import { archiveAdhesionDocuments, ArchiveAdhesionResult } from '@/services/adhesionPdfService'
+import { createSystemNotification, resolveSystemNotifications } from '@/services/notifications'
 
 export interface CheckCpfResponse {
   status: 'new_applicant' | 'existing_member' | 'excluded_member' | 'pending_analysis'
@@ -119,7 +120,26 @@ export async function submitAdhesionRequest(input: SubmitAdhesionInput): Promise
     formData.append('selfie_documento', input.selfieDocumentoFile)
   }
 
-  return await pb.collection('adhesion_requests').create<AdhesionRequest>(formData)
+  const created = await pb.collection('adhesion_requests').create<AdhesionRequest>(formData)
+
+  // Notificar Atendentes e Admin sobre nova ficha pendente de revisão
+  try {
+    const modoNome = input.modo === 'adesao' ? 'Nova Adesão' : 'Atualização Cadastral'
+    await createSystemNotification({
+      tipo: 'adhesion',
+      titulo: `${modoNome} — ${input.nome.trim().toUpperCase()}`,
+      mensagem: `Nova ficha enviada pelo associado. Aguardando conferência e revisão documental da Atendente.`,
+      detalhe: `CPF: ${cleanCpf}`,
+      link: `/adesoes?ficha=${created.id}`,
+      destinatario_perfil: 'atendente',
+      registro_id: created.id,
+      estagio: 'pendente',
+    })
+  } catch (notifErr) {
+    console.warn('Erro ao criar notificação de nova ficha:', notifErr)
+  }
+
+  return created
 }
 
 /**
@@ -197,12 +217,39 @@ export async function reviewAdhesionRequest(
   userName: string,
   observacao?: string,
 ): Promise<AdhesionRequest> {
-  return await pb.collection('adhesion_requests').update<AdhesionRequest>(id, {
+  // 1. Resolver notificações anteriores do estágio 'pendente' (limpa sino da atendente)
+  await resolveSystemNotifications({
+    registroId: id,
+    estagio: 'pendente',
+    tipo: 'adhesion',
+  })
+
+  // 2. Atualizar ficha para status 'revisada'
+  const updated = await pb.collection('adhesion_requests').update<AdhesionRequest>(id, {
     status: 'revisada',
     revisado_por: userName,
     data_revisao: new Date().toISOString(),
     revisao_observacao: (observacao || '').trim(),
   })
+
+  // 3. Criar notificação do próximo estágio para os Analistas e Administradores (1ª Aprovação)
+  try {
+    const modoNome = updated.modo === 'adesao' ? 'Adesão' : 'Atualização'
+    await createSystemNotification({
+      tipo: 'adhesion',
+      titulo: `1ª Aprovação: ${modoNome} — ${updated.nome}`,
+      mensagem: `Ficha revisada por ${userName}. Aguardando análise e 1ª Aprovação técnica (Analista/Admin).`,
+      detalhe: `Revisado por ${userName}`,
+      link: `/adesoes?ficha=${updated.id}`,
+      destinatario_perfil: 'analista',
+      registro_id: updated.id,
+      estagio: 'revisada',
+    })
+  } catch (notifErr) {
+    console.warn('Erro ao notificar 1ª aprovação de adesão:', notifErr)
+  }
+
+  return updated
 }
 
 /**
@@ -215,13 +262,40 @@ export async function approveFirstStageAdhesion(
   userName: string,
   observacao?: string,
 ): Promise<AdhesionRequest> {
-  return await pb.collection('adhesion_requests').update<AdhesionRequest>(id, {
+  // 1. Resolver notificações anteriores do estágio 'revisada' (limpa sino do analista)
+  await resolveSystemNotifications({
+    registroId: id,
+    estagio: 'revisada',
+    tipo: 'adhesion',
+  })
+
+  // 2. Atualizar ficha para status 'aprovada_1'
+  const updated = await pb.collection('adhesion_requests').update<AdhesionRequest>(id, {
     status: 'aprovada_1',
     aprovacao1_status: 'aprovada',
     aprovacao1_por: userName,
     aprovacao1_data: new Date().toISOString(),
     aprovacao1_observacao: (observacao || '').trim(),
   })
+
+  // 3. Criar notificação para Administrador para Homologação Final (2ª Aprovação)
+  try {
+    const modoNome = updated.modo === 'adesao' ? 'Adesão' : 'Atualização'
+    await createSystemNotification({
+      tipo: 'adhesion',
+      titulo: `Homologação: ${modoNome} — ${updated.nome}`,
+      mensagem: `1ª Aprovação emitida por ${userName}. Aguardando homologação definitiva exclusiva do Administrador.`,
+      detalhe: `1ª Aprovação por ${userName}`,
+      link: `/adesoes?ficha=${updated.id}`,
+      destinatario_perfil: 'admin',
+      registro_id: updated.id,
+      estagio: 'aprovada_1',
+    })
+  } catch (notifErr) {
+    console.warn('Erro ao notificar homologação de adesão:', notifErr)
+  }
+
+  return updated
 }
 
 /**
@@ -425,6 +499,12 @@ export async function approveAdhesionRequest(
       aprovacao2_observacao: (observacao || '').trim(),
     })
 
+  // 4.1. Resolver todas as notificações ativas desta ficha no sino
+  await resolveSystemNotifications({
+    registroId: request.id,
+    tipo: 'adhesion',
+  })
+
   // 5. Gerar PDF da Ficha e arquivar na pasta 'documents' do associado (apenas o PDF, sem anexos avulsos)
   let archiveResult: ArchiveAdhesionResult | undefined
   try {
@@ -458,10 +538,35 @@ export async function rejectAdhesionRequest(
     throw new Error('O motivo da rejeição é obrigatório.')
   }
 
-  return await pb.collection('adhesion_requests').update<AdhesionRequest>(id, {
+  // 1. Resolver todas as notificações ativas desta ficha no sino de quem estava analisando
+  await resolveSystemNotifications({
+    registroId: id,
+    tipo: 'adhesion',
+  })
+
+  const updated = await pb.collection('adhesion_requests').update<AdhesionRequest>(id, {
     status: 'rejeitada',
     motivo_rejeicao: motivo.trim(),
     decidido_por: userName,
     data_decisao: new Date().toISOString(),
   })
+
+  // 2. Notificar Atendente e Admin sobre a rejeição para ciência
+  try {
+    const modoNome = updated.modo === 'adesao' ? 'Adesão' : 'Atualização'
+    await createSystemNotification({
+      tipo: 'adhesion',
+      titulo: `Ficha Rejeitada: ${modoNome} — ${updated.nome}`,
+      mensagem: `Rejeitada por ${userName}. Motivo: ${motivo.trim()}`,
+      detalhe: `Rejeição em ${new Date().toLocaleDateString('pt-BR')}`,
+      link: `/adesoes?ficha=${updated.id}`,
+      destinatario_perfil: 'atendente',
+      registro_id: updated.id,
+      estagio: 'rejeitada',
+    })
+  } catch (notifErr) {
+    console.warn('Erro ao notificar rejeição de adesão:', notifErr)
+  }
+
+  return updated
 }

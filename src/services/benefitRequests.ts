@@ -9,6 +9,7 @@ import {
 import { normalizeCpf } from '@/lib/cpf'
 import { applyWatermarkToImageFile } from '@/lib/watermark'
 import { toPublicBackendUrl } from '@/lib/publicUrls'
+import { createSystemNotification, resolveSystemNotifications } from '@/services/notifications'
 
 export interface DeadlinesValidationResult {
   carenciaOk: boolean
@@ -411,6 +412,23 @@ export async function submitBenefitRequest(
 
   // Nota: No Funeral do Titular não há mais envio automático de e-mail para a corretora pelo sistema.
   // O solicitante baixa os formulários e procura diretamente a corretora.
+  if (input.tipo !== 'funeral_titular') {
+    try {
+      const tipoNome = BENEFIT_TYPE_LABELS[input.tipo]?.nomeCurto || 'Benefício'
+      await createSystemNotification({
+        tipo: 'benefit',
+        titulo: `${tipoNome} — ${input.member_nome}`,
+        mensagem: `Novo requerimento recebido. Aguardando triagem documental pelo Atendente.`,
+        detalhe: `Solicitado em ${new Date().toLocaleDateString('pt-BR')}`,
+        link: `/beneficios?req=${createdRecord.id}`,
+        destinatario_perfil: 'atendente',
+        registro_id: createdRecord.id,
+        estagio: 'triagem',
+      })
+    } catch (notifErr) {
+      console.warn('Erro ao notificar novo requerimento de benefício:', notifErr)
+    }
+  }
 
   return createdRecord
 }
@@ -658,7 +676,47 @@ export async function registrarPrimeiraAprovacao(input: Aprovacao1Input): Promis
     data.data_decisao = new Date().toISOString()
   }
 
-  return await pb.collection('benefit_requests').update<BenefitRequest>(input.requestId, data)
+  // Resolver notificações da 1ª aprovação / triagem para este requerimento
+  await resolveSystemNotifications({
+    registroId: input.requestId,
+    estagio: 'aprovacao1',
+    tipo: 'benefit',
+  })
+
+  const updated = await pb
+    .collection('benefit_requests')
+    .update<BenefitRequest>(input.requestId, data)
+
+  if (isAprovada) {
+    // Notificar Diretoria e Admin para a 2ª Aprovação / Homologação
+    try {
+      const tipoNome = BENEFIT_TYPE_LABELS[updated.tipo]?.nomeCurto || 'Benefício'
+      const valorFmt = (Number(input.valorAprovado) || 0).toLocaleString('pt-BR', {
+        style: 'currency',
+        currency: 'BRL',
+      })
+      await createSystemNotification({
+        tipo: 'benefit',
+        titulo: `2ª Aprovação: ${tipoNome} — ${updated.member_nome}`,
+        mensagem: `1ª Aprovação concluída por ${input.diretor.nome} com valor de ${valorFmt}. Aguardando 2ª Aprovação / Homologação da Diretoria.`,
+        detalhe: `1ª Aprov: ${input.diretor.nome}`,
+        link: `/beneficios?req=${updated.id}`,
+        destinatario_perfil: 'diretoria',
+        registro_id: updated.id,
+        estagio: 'aprovacao2',
+      })
+    } catch (notifErr) {
+      console.warn('Erro ao notificar 2ª aprovação de benefício:', notifErr)
+    }
+  } else {
+    // Se reprovada, limpa qualquer notificação ativa do benefício
+    await resolveSystemNotifications({
+      registroId: input.requestId,
+      tipo: 'benefit',
+    })
+  }
+
+  return updated
 }
 
 /**
@@ -794,6 +852,12 @@ export async function registrarSegundaAprovacao(
     arquivado_em: new Date().toISOString(),
   })
 
+  // 2.1. Resolver todas as notificações ativas deste requerimento de benefício
+  await resolveSystemNotifications({
+    registroId: request.id,
+    tipo: 'benefit',
+  })
+
   // 3. Criar registro de pagamento na Tesouraria com o valor_aprovado
   let paymentId: string | undefined
   try {
@@ -836,12 +900,20 @@ export async function rejectBenefitRequest(
   motivo: string,
   decididoPor?: string,
 ): Promise<BenefitRequest> {
-  return await pb.collection('benefit_requests').update<BenefitRequest>(requestId, {
+  // Resolver notificações ativas
+  await resolveSystemNotifications({
+    registroId: requestId,
+    tipo: 'benefit',
+  })
+
+  const updated = await pb.collection('benefit_requests').update<BenefitRequest>(requestId, {
     status: 'rejeitada',
     motivo_decisao: motivo,
     decidido_por: decididoPor || 'Operador',
     data_decisao: new Date().toISOString(),
   })
+
+  return updated
 }
 
 export interface RegisterTriagemInput {
@@ -857,6 +929,13 @@ export interface RegisterTriagemInput {
  * "Triagem aprovada — pronto para aprovação" ou "Triagem reprovada" com lista de pendências.
  */
 export async function registerBenefitTriagem(input: RegisterTriagemInput): Promise<BenefitRequest> {
+  // 1. Resolver notificações anteriores do estágio de triagem (limpa sino do atendente que concluiu a tarefa)
+  await resolveSystemNotifications({
+    registroId: input.requestId,
+    estagio: 'triagem',
+    tipo: 'benefit',
+  })
+
   const data: Record<string, unknown> = {
     triagem_status: input.resultado,
     triagem_realizada_por: input.realizadaPor,
@@ -865,7 +944,49 @@ export async function registerBenefitTriagem(input: RegisterTriagemInput): Promi
     triagem_checklist_json: input.checklist,
   }
 
-  return await pb.collection('benefit_requests').update<BenefitRequest>(input.requestId, data)
+  const updated = await pb
+    .collection('benefit_requests')
+    .update<BenefitRequest>(input.requestId, data)
+
+  // 2. Se a triagem foi aprovada:
+  // - A tarefa do atendente está concluída (já saiu do sino do atendente).
+  // - Cria notificação para a Diretoria (e Admin) para a 1ª Aprovação.
+  if (input.resultado === 'aprovada') {
+    try {
+      const tipoNome = BENEFIT_TYPE_LABELS[updated.tipo]?.nomeCurto || 'Benefício'
+      await createSystemNotification({
+        tipo: 'benefit',
+        titulo: `1ª Aprovação: ${tipoNome} — ${updated.member_nome}`,
+        mensagem: `Triagem concluída por ${input.realizadaPor}. Requerimento pronto para 1ª Aprovação e definição de valor pela Diretoria.`,
+        detalhe: `Triagem OK por ${input.realizadaPor}`,
+        link: `/beneficios?req=${updated.id}`,
+        destinatario_perfil: 'diretoria',
+        registro_id: updated.id,
+        estagio: 'aprovacao1',
+      })
+    } catch (notifErr) {
+      console.warn('Erro ao criar notificação de 1ª aprovação para diretoria:', notifErr)
+    }
+  } else {
+    // Triagem reprovada: alerta para o Atendente sanear e Diretoria acompanhar
+    try {
+      const tipoNome = BENEFIT_TYPE_LABELS[updated.tipo]?.nomeCurto || 'Benefício'
+      await createSystemNotification({
+        tipo: 'benefit',
+        titulo: `Pendência na Triagem: ${tipoNome} — ${updated.member_nome}`,
+        mensagem: `Triagem reprovada por ${input.realizadaPor}. Pendências: ${input.pendencias || 'Documentos inconsistentes'}`,
+        detalhe: `Triagem pendente de correção`,
+        link: `/beneficios?req=${updated.id}`,
+        destinatario_perfil: 'atendente',
+        registro_id: updated.id,
+        estagio: 'triagem_reprovada',
+      })
+    } catch (notifErr) {
+      console.warn('Erro ao notificar triagem reprovada:', notifErr)
+    }
+  }
+
+  return updated
 }
 
 /**
