@@ -63,6 +63,20 @@ export function normalizeName(name?: string | null): string {
 }
 
 /**
+ * Normaliza nome para comparações insensíveis a acentos, maiúsculas/minúsculas e espaços extras.
+ * Ex: "  José  d'Ávila  " -> "JOSE D'AVILA"
+ */
+export function normalizeNameComparable(name?: string | null): string {
+  if (!name) return ''
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .trim()
+    .replace(/\s+/g, ' ')
+}
+
+/**
  * Normaliza código de controle numérico (ex: "048550" -> 48550)
  * Mantido para uso interno (banco de dados, deduplicação, importação)
  */

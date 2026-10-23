@@ -79,6 +79,42 @@ export const DependentListManager: React.FC<DependentListManagerProps> = ({
       ...updated[index],
       [field]: value,
     }
+
+    // Validação de duplicação em tempo real no formulário
+    const currentName = (field === 'nome' ? value : updated[index].nome || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .trim()
+      .replace(/\s+/g, ' ')
+    const currentCpf = normalizeCpf(field === 'cpf_dep' ? value : updated[index].cpf_dep || '')
+
+    const hasDuplicate = updated.some((d, i) => {
+      if (i === index) return false
+      const otherCpf = normalizeCpf(d.cpf_dep || '')
+      if (currentCpf && otherCpf && currentCpf.length === 11 && currentCpf === otherCpf) {
+        return true
+      }
+      const otherName = (d.nome || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase()
+        .trim()
+        .replace(/\s+/g, ' ')
+      if (currentName && otherName && currentName === otherName) {
+        return true
+      }
+      return false
+    })
+
+    if (hasDuplicate) {
+      setFormError(
+        'Atenção: já existe um dependente/beneficiário com este mesmo CPF ou nome nesta ficha.',
+      )
+    } else {
+      setFormError(null)
+    }
+
     onChange(updated)
   }
 

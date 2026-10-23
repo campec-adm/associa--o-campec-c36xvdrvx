@@ -1,7 +1,8 @@
 import pb from '@/lib/pocketbase/client'
 import { AdhesionRequest, Member, AdhesionDependentItem } from '@/types/association'
-import { normalizeCpf, normalizeControle } from '@/lib/cpf'
-import { createDependent } from '@/services/dependents'
+import { normalizeCpf, normalizeControle, normalizeNameComparable } from '@/lib/cpf'
+import { createDependent, updateDependent, getDependentsByMemberCpf } from '@/services/dependents'
+import { Dependent } from '@/types/association'
 import { createMember, updateMember } from '@/services/members'
 import { toPublicBackendUrl } from '@/lib/publicUrls'
 import { archiveAdhesionDocuments, ArchiveAdhesionResult } from '@/services/adhesionPdfService'
@@ -329,8 +330,24 @@ export async function approveAdhesionRequest(
     finalMemberId = created.id
   }
 
-  // 3. Cadastrar Dependentes/Beneficiários vinculados
+  // 3. Gravar Dependentes/Beneficiários vinculados com LÓGICA UPSERT:
+  // Para cada dependente da ficha:
+  // - Buscar dependente existente do MESMO associado por CPF do dependente (se preenchido e válido com 11 dígitos);
+  // - Se o dependente não tiver CPF ou não encontrar por CPF: buscar por nome (sem acentos, sem maiúsc/minúsc, sem espaços extras);
+  // - Encontrando -> ATUALIZA os campos do registro existente (não duplica);
+  // - Não encontrando -> CADASTRA novo registro.
   if (request.dependentes_json && Array.isArray(request.dependentes_json)) {
+    // Buscar dependentes já vinculados ao associado na base
+    let existingDepsForMember: Dependent[] = []
+    try {
+      existingDepsForMember = await getDependentsByMemberCpf(cleanCpf)
+    } catch (fetchDepsErr) {
+      console.warn('Falha ao consultar dependentes existentes do titular:', fetchDepsErr)
+    }
+
+    // Mapa para rastrear dependentes já processados nesta mesma homologação e evitar duplicatas dentro da mesma ficha
+    const processedDepIds = new Set<string>()
+
     for (const dep of request.dependentes_json) {
       if (dep.nome && dep.nome.trim()) {
         const rawDate = dep.data_nascimento || dep.dtanasc || ''
@@ -339,19 +356,56 @@ export async function approveAdhesionRequest(
             ? rawDate
             : `${rawDate.split(' ')[0]} 00:00:00.000Z`
           : undefined
-        try {
-          await createDependent({
-            cpf_titular: cleanCpf,
-            cpf_dep: dep.cpf_dep ? normalizeCpf(dep.cpf_dep) : '',
-            nome: dep.nome.trim().toUpperCase(),
-            data_nascimento: dateIso,
-            grau_parentesco: dep.grau_parentesco || 'O',
-            situacao: dep.situacao || 'D',
-            email: dep.email || '',
-            telefone: dep.telefone || '',
+
+        const depCpfClean = dep.cpf_dep ? normalizeCpf(dep.cpf_dep) : ''
+        const depNameComp = normalizeNameComparable(dep.nome)
+
+        // 1. Procurar por CPF do dependente
+        let matchedDep: Dependent | undefined
+        if (depCpfClean && depCpfClean.length === 11) {
+          matchedDep = existingDepsForMember.find((existing) => {
+            if (processedDepIds.has(existing.id)) return false
+            const existingCpf = normalizeCpf(existing.cpf_dep)
+            return existingCpf && existingCpf === depCpfClean
           })
+        }
+
+        // 2. Se não encontrou por CPF (ou sem CPF), procurar por nome normalizado
+        if (!matchedDep && depNameComp) {
+          matchedDep = existingDepsForMember.find((existing) => {
+            if (processedDepIds.has(existing.id)) return false
+            const existingNameComp = normalizeNameComparable(existing.nome)
+            return existingNameComp === depNameComp
+          })
+        }
+
+        const payload: Partial<Dependent> = {
+          cpf_titular: cleanCpf,
+          cpf_dep: depCpfClean,
+          nome: dep.nome.trim().toUpperCase(),
+          data_nascimento: dateIso,
+          grau_parentesco: dep.grau_parentesco || 'O',
+          situacao: dep.situacao || 'D',
+          email: dep.email ? dep.email.trim() : '',
+          telefone: dep.telefone ? dep.telefone.trim() : '',
+        }
+
+        try {
+          if (matchedDep) {
+            // ATUALIZA dependente existente
+            const updated = await updateDependent(matchedDep.id, payload)
+            processedDepIds.add(updated.id)
+            // Atualizar no array local para próximas iterações
+            const idx = existingDepsForMember.findIndex((d) => d.id === matchedDep!.id)
+            if (idx >= 0) existingDepsForMember[idx] = updated
+          } else {
+            // CADASTRA novo dependente
+            const created = await createDependent(payload)
+            processedDepIds.add(created.id)
+            existingDepsForMember.push(created)
+          }
         } catch (depErr) {
-          console.warn('Erro ao inserir dependente aprovado:', depErr)
+          console.warn('Erro ao processar dependente (upsert) na homologação:', depErr)
         }
       }
     }

@@ -1,8 +1,14 @@
 import pb from '@/lib/pocketbase/client'
 import { Dependent, Member } from '@/types/association'
-import { normalizeCpf, formatCpf, normalizeName, normalizeControle } from '@/lib/cpf'
+import {
+  normalizeCpf,
+  formatCpf,
+  normalizeName,
+  normalizeNameComparable,
+  normalizeControle,
+} from '@/lib/cpf'
 
-export { normalizeCpf, formatCpf, normalizeName, normalizeControle }
+export { normalizeCpf, formatCpf, normalizeName, normalizeNameComparable, normalizeControle }
 
 export interface GetDependentsParams {
   page?: number
@@ -147,6 +153,90 @@ export async function createDependent(data: Partial<Dependent>): Promise<Depende
     data_nascimento: data.data_nascimento || undefined,
   }
   return await pb.collection('dependents').create<Dependent>(payload)
+}
+
+export interface UpsertDependentInput {
+  cpf_titular: string
+  nome: string
+  cpf_dep?: string
+  data_nascimento?: string
+  grau_parentesco?: Dependent['grau_parentesco']
+  situacao?: Dependent['situacao']
+  email?: string
+  telefone?: string
+  controle?: number | string
+}
+
+export interface UpsertDependentResult {
+  action: 'created' | 'updated'
+  dependent: Dependent
+}
+
+/**
+ * Upsert de dependente vinculado ao mesmo titular:
+ * 1. Se tiver CPF de dependente informado (11 dígitos): busca registro existente com mesmo cpf_titular e mesmo cpf_dep.
+ * 2. Se NÃO tiver CPF de dependente informado: busca por nome no mesmo titular (comparação sem acentos, sem diferenciar maiúsculas/minúsculas e ignorando espaços extras).
+ * 3. Não encontrou -> cadastra novo registro (createDependent).
+ * 4. Encontrou -> ATUALIZA os campos do registro existente (updateDependent), sem criar outro.
+ */
+export async function upsertDependentForMember(
+  input: UpsertDependentInput,
+  existingListForTitular?: Dependent[],
+): Promise<UpsertDependentResult> {
+  const normTitularCpf = normalizeCpf(input.cpf_titular)
+  if (!normTitularCpf) {
+    throw new Error('CPF do titular vinculado é obrigatório para upsert de dependente.')
+  }
+
+  const cleanDepCpf = input.cpf_dep ? normalizeCpf(input.cpf_dep) : ''
+  const normInputNameComparable = normalizeNameComparable(input.nome)
+
+  // Obter lista atual de dependentes do associado se não tiver sido passada
+  const currentDeps = existingListForTitular || (await getDependentsByMemberCpf(normTitularCpf))
+
+  // Localizar correspondente existente
+  let matched: Dependent | undefined
+
+  if (cleanDepCpf && cleanDepCpf.length === 11) {
+    matched = currentDeps.find((d) => {
+      const dCpf = normalizeCpf(d.cpf_dep)
+      return dCpf && dCpf === cleanDepCpf
+    })
+  }
+
+  if (!matched && normInputNameComparable) {
+    matched = currentDeps.find((d) => {
+      const dNameComp = normalizeNameComparable(d.nome)
+      return dNameComp === normInputNameComparable
+    })
+  }
+
+  const payload: Partial<Dependent> = {
+    cpf_titular: normTitularCpf,
+    cpf_dep: cleanDepCpf,
+    nome: input.nome.trim().toUpperCase(),
+    grau_parentesco: input.grau_parentesco || 'O',
+    situacao: input.situacao || 'D',
+    email: input.email ? input.email.trim() : '',
+    telefone: input.telefone ? input.telefone.trim() : '',
+  }
+
+  if (input.data_nascimento) {
+    payload.data_nascimento = input.data_nascimento
+  }
+  if (input.controle !== undefined) {
+    payload.controle = normalizeControle(input.controle)
+  }
+
+  if (matched) {
+    // Atualiza registro existente
+    const updated = await updateDependent(matched.id, payload)
+    return { action: 'updated', dependent: updated }
+  } else {
+    // Cria novo registro
+    const created = await createDependent(payload)
+    return { action: 'created', dependent: created }
+  }
 }
 
 /**

@@ -27,7 +27,7 @@ import {
   ShieldAlert,
 } from 'lucide-react'
 import { AdhesionRequest } from '@/types/association'
-import { formatCpf } from '@/lib/cpf'
+import { formatCpf, normalizeCpf, normalizeNameComparable } from '@/lib/cpf'
 import { getCategoriaLabel } from '@/lib/constants/categories'
 import { getFormaDescontoLabel } from '@/lib/constants/paymentMethods'
 import { getSituacaoLabel, getGrauParentescoLabel } from '@/lib/constants/dependents'
@@ -72,6 +72,32 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
   const [isPrinting, setIsPrinting] = useState(false)
   // Ocupado enquanto anexo é baixado (blob) para abrir em nova aba
   const [attachmentBusy, setAttachmentBusy] = useState<string | null>(null)
+
+  const dependentes = request?.dependentes_json || []
+
+  // Deduplicação defensiva na pré-visualização (ex: se o JSON contiver itens repetidos)
+  const dedupedDependentes = React.useMemo(() => {
+    const seenCpf = new Set<string>()
+    const seenName = new Set<string>()
+    const result: typeof dependentes = []
+
+    for (const dep of dependentes) {
+      if (!dep.nome || !dep.nome.trim()) continue
+      const cleanDepCpf = dep.cpf_dep ? normalizeCpf(dep.cpf_dep) : ''
+      const nameComp = normalizeNameComparable(dep.nome)
+
+      if (cleanDepCpf && cleanDepCpf.length === 11) {
+        if (seenCpf.has(cleanDepCpf)) continue
+        seenCpf.add(cleanDepCpf)
+      } else if (nameComp) {
+        if (seenName.has(nameComp)) continue
+        seenName.add(nameComp)
+      }
+      result.push(dep)
+    }
+
+    return result.length > 0 ? result : dependentes
+  }, [dependentes])
 
   if (!request) return null
 
@@ -274,8 +300,6 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
       setIsRejecting(false)
     }
   }
-
-  const dependentes = request.dependentes_json || []
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -582,17 +606,25 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
 
           {/* Dependentes / Beneficiários */}
           <div className="space-y-2">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-teal-800 flex items-center gap-1.5 border-b border-teal-100 pb-1">
-              <Users2 className="h-4 w-4 text-teal-600" />
-              3. Dependentes e Beneficiários Inclusos ({dependentes.length})
-            </h4>
-            {dependentes.length === 0 ? (
+            <div className="flex items-center justify-between border-b border-teal-100 pb-1">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-teal-800 flex items-center gap-1.5">
+                <Users2 className="h-4 w-4 text-teal-600" />
+                3. Dependentes e Beneficiários Inclusos ({dedupedDependentes.length})
+              </h4>
+              {dependentes.length > dedupedDependentes.length && (
+                <span className="text-[10px] text-amber-700 font-semibold bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                  {dependentes.length - dedupedDependentes.length} duplicado(s) ocultado(s) na
+                  visualização
+                </span>
+              )}
+            </div>
+            {dedupedDependentes.length === 0 ? (
               <p className="text-xs text-slate-500 italic">
                 Nenhum dependente cadastrado na ficha.
               </p>
             ) : (
               <div className="space-y-1.5">
-                {dependentes.map((dep, idx) => (
+                {dedupedDependentes.map((dep, idx) => (
                   <div
                     key={idx}
                     className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 p-2 rounded bg-slate-50 border border-slate-200 text-xs"

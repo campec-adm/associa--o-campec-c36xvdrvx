@@ -4,7 +4,7 @@ import {
   AssociationDocument,
   Member,
 } from '@/types/association'
-import { formatCpf, normalizeCpf } from '@/lib/cpf'
+import { formatCpf, normalizeCpf, normalizeNameComparable } from '@/lib/cpf'
 import { getCategoriaLabel } from '@/lib/constants/categories'
 import { getFormaDescontoLabel } from '@/lib/constants/paymentMethods'
 import { getGrauParentescoLabel, getSituacaoLabel } from '@/lib/constants/dependents'
@@ -94,7 +94,25 @@ export function getAdhesionFormHtml(request: AdhesionRequest, dataUrls?: Adhesio
       }`
     : 'Não informado'
 
-  const dependentes: AdhesionDependentItem[] = request.dependentes_json || []
+  const rawDependentes: AdhesionDependentItem[] = request.dependentes_json || []
+
+  // Deduplicação defensiva na geração da ficha impressa / HTML
+  const seenCpf = new Set<string>()
+  const seenName = new Set<string>()
+  const dependentes: AdhesionDependentItem[] = []
+  for (const dep of rawDependentes) {
+    if (!dep.nome || !dep.nome.trim()) continue
+    const cleanDepCpf = dep.cpf_dep ? normalizeCpf(dep.cpf_dep) : ''
+    const nameComp = normalizeNameComparable(dep.nome)
+    if (cleanDepCpf && cleanDepCpf.length === 11) {
+      if (seenCpf.has(cleanDepCpf)) continue
+      seenCpf.add(cleanDepCpf)
+    } else if (nameComp) {
+      if (seenName.has(nameComp)) continue
+      seenName.add(nameComp)
+    }
+    dependentes.push(dep)
+  }
 
   const dependentesRows =
     dependentes.length === 0
@@ -490,7 +508,23 @@ export async function generateAdhesionFormPdfBlob(request: AdhesionRequest): Pro
 
   doc.setFontSize(11)
   doc.setFont('helvetica', 'bold')
-  const dependentes: AdhesionDependentItem[] = request.dependentes_json || []
+  const rawDeps: AdhesionDependentItem[] = request.dependentes_json || []
+  const seenCpfPdf = new Set<string>()
+  const seenNamePdf = new Set<string>()
+  const dependentes: AdhesionDependentItem[] = []
+  for (const dep of rawDeps) {
+    if (!dep.nome || !dep.nome.trim()) continue
+    const cleanDepCpf = dep.cpf_dep ? normalizeCpf(dep.cpf_dep) : ''
+    const nameComp = normalizeNameComparable(dep.nome)
+    if (cleanDepCpf && cleanDepCpf.length === 11) {
+      if (seenCpfPdf.has(cleanDepCpf)) continue
+      seenCpfPdf.add(cleanDepCpf)
+    } else if (nameComp) {
+      if (seenNamePdf.has(nameComp)) continue
+      seenNamePdf.add(nameComp)
+    }
+    dependentes.push(dep)
+  }
   doc.text(`2. DEPENDENTES E BENEFICIÁRIOS (${dependentes.length})`, 14, y)
   y += 6
 
