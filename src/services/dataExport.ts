@@ -274,6 +274,8 @@ export const EXPORT_COLLECTIONS: ExportCollectionConfig[] = [
       },
     ],
     columns: [
+      { field: 'cpf', label: 'CPF' },
+      { field: 'nome', label: 'Nome' },
       { field: 'id', label: 'ID Lançamento' },
       { field: 'mes_referencia', label: 'Mês de Referência', formatter: formatCompetenciaExport },
       { field: 'valor', label: 'Valor (R$)', formatter: formatCurrency },
