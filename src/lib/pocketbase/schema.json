@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-23T23:32:54.876Z",
+  "generatedAt": "2026-10-25T19:57:03.322Z",
   "collections": [
     {
       "name": "users",
@@ -2875,6 +2875,160 @@
         "CREATE INDEX idx_import_logs_data ON import_logs (data_importacao DESC)",
         "CREATE INDEX idx_import_logs_created ON import_logs (created DESC)",
         "CREATE INDEX idx_import_logs_operador ON import_logs (operador)"
+      ]
+    },
+    {
+      "name": "legal_cases",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
+        "view": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
+        "create": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
+        "update": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
+        "delete": "@request.auth.id != '' && @request.auth.perfil = 'admin'"
+      },
+      "fields": [
+        {
+          "name": "member",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "members"
+        },
+        {
+          "name": "member_cpf",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "member_nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "tipo",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["consulta", "processo"]
+        },
+        {
+          "name": "numero_processo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "assunto",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["aberto", "acompanhamento", "concluido", "arquivado"]
+        },
+        {
+          "name": "registrado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "criado_a_partir_da_agenda",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_legal_cases_cpf ON legal_cases (member_cpf)",
+        "CREATE INDEX idx_legal_cases_status ON legal_cases (status)",
+        "CREATE INDEX idx_legal_cases_tipo ON legal_cases (tipo)",
+        "CREATE INDEX idx_legal_cases_created ON legal_cases (created DESC)"
+      ]
+    },
+    {
+      "name": "legal_case_events",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
+        "view": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
+        "create": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
+        "update": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
+        "delete": "@request.auth.id != '' && @request.auth.perfil = 'admin'"
+      },
+      "fields": [
+        {
+          "name": "case",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "legal_cases"
+        },
+        {
+          "name": "tipo",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["atendimento", "email"]
+        },
+        {
+          "name": "data",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "autor",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_legal_events_case ON legal_case_events (case)",
+        "CREATE INDEX idx_legal_events_tipo ON legal_case_events (tipo)",
+        "CREATE INDEX idx_legal_events_data ON legal_case_events (data DESC)"
       ]
     }
   ]

@@ -21,6 +21,8 @@ import PaymentsPage from '@/pages/PaymentsPage'
 import BenefitsPage from '@/pages/BenefitsPage'
 import ServicesPage from '@/pages/ServicesPage'
 import AgendaPage from '@/pages/AgendaPage'
+import LegalCasesPage from '@/pages/LegalCasesPage'
+import LegalCaseDetailPage from '@/pages/LegalCaseDetailPage'
 import UsersPage from '@/pages/UsersPage'
 import ExclusionReasonsPage from '@/pages/ExclusionReasonsPage'
 import ProfilesPage from '@/pages/ProfilesPage'
@@ -76,23 +78,35 @@ const App = () => (
           >
             {/* 1. Início (Dashboard) */}
             <Route path="/" element={<Index />} />
-
             {/* 2. Área do Associado & Associados */}
             <Route path="/area-associado" element={<MemberAreaPage />} />
             <Route path="/associado-area" element={<Navigate to="/area-associado" replace />} />
             <Route path="/associados" element={<MembersPage />} />
             <Route path="/associados/:id" element={<MemberDetailPage />} />
             <Route path="/excluidos" element={<ExcluidosPage />} />
-
             {/* 2.1 Diretoria Executiva */}
             <Route path="/diretoria" element={<DiretoriaPage />} />
-
             {/* 2.2 Quadro de Funcionários */}
             <Route path="/funcionarios" element={<EmployeesPage />} />
-
-            {/* 2.3 Dependentes e Beneficiários */}
+            {/* 2.2.1 Departamento Jurídico (Restrito Admin) */}
+            <Route
+              path="/juridico"
+              element={
+                <ProtectedRoute allowedPerfis={['admin']}>
+                  <LegalCasesPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/juridico/:id"
+              element={
+                <ProtectedRoute allowedPerfis={['admin']}>
+                  <LegalCaseDetailPage />
+                </ProtectedRoute>
+              }
+            />
+            {/* 2.3 Dependentes e Beneficiários */}{' '}
             <Route path="/dependentes" element={<DependentsPage />} />
-
             {/* 2.4 Adesões e Recadastramento (Admin, Analista & Atendente) */}
             <Route
               path="/adesoes"
@@ -102,10 +116,8 @@ const App = () => (
                 </ProtectedRoute>
               }
             />
-
             {/* 2.5 Documentos Digitalizados */}
             <Route path="/documentos" element={<DocumentsPage />} />
-
             {/* 3. Mensalidades (Admin & Analista) */}
             <Route
               path="/mensalidades"
@@ -115,7 +127,6 @@ const App = () => (
                 </ProtectedRoute>
               }
             />
-
             {/* 4. Benefícios (Admin, Analista & Atendente para Triagem) */}
             <Route
               path="/beneficios"
@@ -125,11 +136,9 @@ const App = () => (
                 </ProtectedRoute>
               }
             />
-
             {/* 5. Agenda de Serviços & Atendimentos */}
             <Route path="/agenda" element={<AgendaPage />} />
             <Route path="/servicos" element={<ServicesPage />} />
-
             {/* 6. Retaguarda (Somente Admin): Usuários, Motivos de Exclusão, Perfis e Exportação de Dados */}
             <Route
               path="/usuarios"

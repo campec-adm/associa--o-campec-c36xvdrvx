@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   CalendarDays,
   Clock,
@@ -13,6 +14,7 @@ import {
   Unlock,
   Ban,
   CalendarOff,
+  Scale,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -54,6 +56,7 @@ import { ServiceItem, Appointment, ServiceType, ProfessionalSchedule } from '@/t
 import { useRealtime } from '@/hooks/use-realtime'
 
 export default function ServicesPage() {
+  const navigate = useNavigate()
   const { toast } = useToast()
   const { user, perfil } = useAuth()
   const isProfissional = perfil === 'profissional'
@@ -933,22 +936,66 @@ export default function ServicesPage() {
                               <Trash2 className="h-3 w-3" />
                             </button>
                           </div>
-                          <div className="font-semibold text-slate-800 mt-1 line-clamp-1">
-                            {app.nome_cliente || app.expand?.member?.nome || 'Associado'}
+                          {/* Nome do agendado clicável que abre o Jurídico */}
+                          <div className="mt-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const rawCpf = app.cpf_cliente || app.expand?.member?.cpf || ''
+                                const clientName =
+                                  app.nome_cliente || app.expand?.member?.nome || ''
+                                if (rawCpf) {
+                                  navigate(
+                                    `/juridico?cpf=${encodeURIComponent(rawCpf)}&nome=${encodeURIComponent(clientName)}`,
+                                  )
+                                } else {
+                                  navigate(`/juridico?nome=${encodeURIComponent(clientName)}`)
+                                }
+                              }}
+                              className="font-semibold text-slate-900 hover:text-teal-700 hover:underline line-clamp-1 text-left flex items-center gap-1 group/name cursor-pointer transition-colors"
+                              title="Clique para abrir o caso no Departamento Jurídico"
+                            >
+                              <span className="truncate">
+                                {app.nome_cliente || app.expand?.member?.nome || 'Associado'}
+                              </span>
+                              <Scale className="h-3 w-3 text-teal-600 opacity-60 group-hover/name:opacity-100 shrink-0" />
+                            </button>
                           </div>
                           <div className="text-[11px] text-teal-800 capitalize line-clamp-1">
                             {app.expand?.service?.prestador} ({app.expand?.service?.tipo})
                           </div>
-                          <div className="pt-2 mt-1.5 border-t border-teal-100 flex items-center justify-between">
+                          <div className="pt-2 mt-1.5 border-t border-teal-100 flex items-center justify-between gap-1">
                             <Button
                               type="button"
                               size="sm"
                               variant="outline"
                               onClick={() => handleOpenAppointmentDetails(app)}
-                              className="h-6 px-2 text-[10px] gap-1 font-semibold border-teal-300 text-teal-900 bg-white hover:bg-teal-100/70 w-full"
+                              className="h-6 px-2 text-[10px] gap-1 font-semibold border-teal-300 text-teal-900 bg-white hover:bg-teal-100/70 flex-1"
                             >
                               <Eye className="h-3 w-3 text-teal-700" />
-                              <span>Mais detalhes</span>
+                              <span>Detalhes</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                const rawCpf = app.cpf_cliente || app.expand?.member?.cpf || ''
+                                const clientName =
+                                  app.nome_cliente || app.expand?.member?.nome || ''
+                                if (rawCpf) {
+                                  navigate(
+                                    `/juridico?cpf=${encodeURIComponent(rawCpf)}&nome=${encodeURIComponent(clientName)}`,
+                                  )
+                                } else {
+                                  navigate(`/juridico?nome=${encodeURIComponent(clientName)}`)
+                                }
+                              }}
+                              className="h-6 px-1.5 text-[10px] gap-1 font-semibold text-teal-800 hover:bg-teal-100/70 hover:text-teal-950"
+                              title="Abrir no Jurídico"
+                            >
+                              <Scale className="h-3 w-3 text-teal-700" />
+                              <span>Jurídico</span>
                             </Button>
                           </div>
                         </div>
@@ -1297,11 +1344,36 @@ export default function ServicesPage() {
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-slate-500">Nome do Agendado:</span>
-                      <span className="font-semibold text-slate-900">
-                        {selectedAppointment.nome_cliente ||
-                          selectedAppointment.expand?.member?.nome ||
-                          'Não informado'}
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const rawCpf =
+                            selectedAppointment.cpf_cliente ||
+                            selectedAppointment.expand?.member?.cpf ||
+                            ''
+                          const clientName =
+                            selectedAppointment.nome_cliente ||
+                            selectedAppointment.expand?.member?.nome ||
+                            ''
+                          setDetailModalOpen(false)
+                          if (rawCpf) {
+                            navigate(
+                              `/juridico?cpf=${encodeURIComponent(rawCpf)}&nome=${encodeURIComponent(clientName)}`,
+                            )
+                          } else {
+                            navigate(`/juridico?nome=${encodeURIComponent(clientName)}`)
+                          }
+                        }}
+                        className="font-semibold text-[#0F3A4D] hover:underline hover:text-teal-700 flex items-center gap-1 cursor-pointer text-right"
+                        title="Abrir caso no Departamento Jurídico"
+                      >
+                        <span>
+                          {selectedAppointment.nome_cliente ||
+                            selectedAppointment.expand?.member?.nome ||
+                            'Não informado'}
+                        </span>
+                        <Scale className="h-3 w-3 text-teal-600 shrink-0" />
+                      </button>
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-slate-500">Tipo de Vínculo:</span>

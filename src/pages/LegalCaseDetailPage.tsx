@@ -1,0 +1,679 @@
+import React, { useState, useEffect, useCallback } from 'react'
+import { useParams, useNavigate } from 'react-router-dom'
+import {
+  Scale,
+  ArrowLeft,
+  Calendar,
+  Mail,
+  UserCheck,
+  ShieldAlert,
+  Edit2,
+  Plus,
+  Loader2,
+  Trash2,
+  CheckCircle2,
+  Clock,
+  Phone,
+  Tag,
+  Sparkles,
+  Save,
+  X,
+  FileText,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { Badge } from '@/components/ui/badge'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  LegalCase,
+  LegalCaseEvent,
+  LegalCaseTipo,
+  LegalCaseStatus,
+  Member,
+} from '@/types/association'
+import {
+  getLegalCaseById,
+  updateLegalCase,
+  getLegalCaseEvents,
+  deleteLegalCaseEvent,
+  getMemberAdimplenciaFull,
+  AdimplenciaStatus,
+} from '@/services/legalCases'
+import { formatCpf } from '@/lib/cpf'
+import AdimplenciaBadge from '@/components/legal/AdimplenciaBadge'
+import NewLegalCaseEventModal from '@/components/legal/NewLegalCaseEventModal'
+import { useToast } from '@/hooks/use-toast'
+
+export default function LegalCaseDetailPage() {
+  const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
+  const { toast } = useToast()
+
+  const [legalCase, setLegalCase] = useState<LegalCase | null>(null)
+  const [events, setEvents] = useState<LegalCaseEvent[]>([])
+  const [adimplencia, setAdimplencia] = useState<AdimplenciaStatus | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadingAdimplencia, setLoadingAdimplencia] = useState(false)
+
+  // Modo edição de controle
+  const [isEditing, setIsEditing] = useState(false)
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [editTipo, setEditTipo] = useState<LegalCaseTipo>('consulta')
+  const [editProcesso, setEditProcesso] = useState('')
+  const [editAssunto, setEditAssunto] = useState('')
+  const [editStatus, setEditStatus] = useState<LegalCaseStatus>('aberto')
+
+  // Modal de novo evento
+  const [eventModalOpen, setEventModalOpen] = useState(false)
+
+  const fetchCaseData = useCallback(async () => {
+    if (!id) return
+    setLoading(true)
+    try {
+      const caseItem = await getLegalCaseById(id)
+      setLegalCase(caseItem)
+      setEditTipo(caseItem.tipo)
+      setEditProcesso(caseItem.numero_processo || '')
+      setEditAssunto(caseItem.assunto)
+      setEditStatus(caseItem.status)
+
+      // Carregar histórico de eventos
+      const eventsList = await getLegalCaseEvents(id)
+      setEvents(eventsList)
+
+      // Carregar status de adimplência do associado
+      const member = caseItem.expand?.member
+      const memberId = caseItem.member || member?.id
+      if (memberId || member) {
+        setLoadingAdimplencia(true)
+        const adimp = await getMemberAdimplenciaFull(memberId, member)
+        setAdimplencia(adimp)
+        setLoadingAdimplencia(false)
+      } else {
+        setAdimplencia(null)
+      }
+    } catch (err) {
+      console.error('Erro ao carregar detalhes do caso jurídico:', err)
+      toast({
+        title: 'Caso não encontrado',
+        description: 'Não foi possível carregar os dados deste caso jurídico.',
+        variant: 'destructive',
+      })
+      navigate('/juridico')
+    } finally {
+      setLoading(false)
+    }
+  }, [id, navigate, toast])
+
+  useEffect(() => {
+    fetchCaseData()
+  }, [fetchCaseData])
+
+  // Salvar alterações nos campos de controle
+  const handleSaveEdit = async () => {
+    if (!id) return
+    if (!editAssunto.trim()) {
+      toast({
+        title: 'Assunto obrigatório',
+        description: 'Informe o resumo do assunto da demanda.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setSavingEdit(true)
+    try {
+      const updated = await updateLegalCase(id, {
+        tipo: editTipo,
+        numero_processo: editTipo === 'processo' ? editProcesso : '',
+        assunto: editAssunto,
+        status: editStatus,
+      })
+      setLegalCase(updated)
+      setIsEditing(false)
+      toast({
+        title: 'Caso atualizado',
+        description: 'Os dados de controle foram atualizados com sucesso.',
+      })
+    } catch (err: unknown) {
+      console.error('Erro ao atualizar caso jurídico:', err)
+      toast({
+        title: 'Falha ao salvar',
+        description: err instanceof Error ? err.message : 'Erro ao atualizar o caso.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
+  // Cancelar edição
+  const handleCancelEdit = () => {
+    if (legalCase) {
+      setEditTipo(legalCase.tipo)
+      setEditProcesso(legalCase.numero_processo || '')
+      setEditAssunto(legalCase.assunto)
+      setEditStatus(legalCase.status)
+    }
+    setIsEditing(false)
+  }
+
+  // Exclusão de evento do histórico
+  const handleDeleteEvent = async (eventId: string) => {
+    if (!confirm('Deseja excluir este registro do histórico?')) return
+    try {
+      await deleteLegalCaseEvent(eventId)
+      setEvents((prev) => prev.filter((e) => e.id !== eventId))
+      toast({
+        title: 'Evento removido',
+        description: 'O registro foi excluído do histórico.',
+      })
+    } catch (err) {
+      console.error('Erro ao excluir evento:', err)
+      toast({
+        title: 'Falha ao excluir',
+        description: 'Não foi possível remover o registro.',
+        variant: 'destructive',
+      })
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="py-24 text-center text-slate-400 space-y-3">
+        <Loader2 className="h-8 w-8 animate-spin mx-auto text-teal-600" />
+        <p className="text-sm font-medium">Carregando caso jurídico...</p>
+      </div>
+    )
+  }
+
+  if (!legalCase) {
+    return null
+  }
+
+  const member: Member | undefined = legalCase.expand?.member
+
+  return (
+    <div className="space-y-6">
+      {/* Botão Voltar e Ações do Topo */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => navigate('/juridico')}
+            className="text-xs gap-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Voltar para Casos</span>
+          </Button>
+          <div className="h-4 w-px bg-slate-300" />
+          <span className="text-xs text-slate-400 font-mono">ID: {legalCase.id}</span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {!isEditing ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsEditing(true)}
+              className="text-xs gap-1.5 border-slate-300 hover:bg-slate-50 text-slate-700"
+            >
+              <Edit2 className="h-3.5 w-3.5" />
+              Editar Dados de Controle
+            </Button>
+          ) : (
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={handleCancelEdit}
+                disabled={savingEdit}
+                className="text-xs"
+              >
+                <X className="h-3.5 w-3.5 mr-1" />
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleSaveEdit}
+                disabled={savingEdit}
+                className="bg-[#2E9E6B] text-white hover:bg-[#258257] text-xs gap-1.5 font-semibold"
+              >
+                {savingEdit ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                Salvar Alterações
+              </Button>
+            </div>
+          )}
+
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => setEventModalOpen(true)}
+            className="bg-[#0F3A4D] text-white hover:bg-[#0c2f3e] text-xs gap-1.5 font-semibold shadow-sm"
+          >
+            <Plus className="h-4 w-4" />
+            Registrar Evento
+          </Button>
+        </div>
+      </div>
+
+      {/* Nota Obrigatória de Sigilo */}
+      <div className="rounded-lg bg-amber-50/80 border border-amber-200/90 p-3.5 text-xs text-amber-950 flex items-start gap-3 shadow-xs">
+        <ShieldAlert className="h-4.5 w-4.5 text-amber-700 shrink-0 mt-0.5" />
+        <div className="leading-relaxed">
+          <span className="font-bold uppercase tracking-wide text-amber-900 block mb-0.5 text-[11px]">
+            Nota de Sigilo Profissional
+          </span>
+          <p>
+            Controle administrativo — documentos e peças dos processos permanecem no sistema do
+            Departamento Jurídico (sigilosos).
+          </p>
+        </div>
+      </div>
+
+      {/* Card 1: Cabeçalho com Dados do Associado Preenchidos Automaticamente */}
+      <Card className="shadow-xs border-slate-200 overflow-hidden">
+        <CardHeader className="bg-slate-50/70 border-b border-slate-200 py-3 px-5 flex flex-row items-center justify-between">
+          <CardTitle className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-2">
+            <UserCheck className="h-4 w-4 text-teal-700" />
+            <span>Identificação do Associado / Solicitante</span>
+          </CardTitle>
+
+          {/* BADGE DE ADIMPLÊNCIA no cabeçalho */}
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-semibold text-slate-500 uppercase">Adimplência:</span>
+            <AdimplenciaBadge statusInfo={adimplencia} loading={loadingAdimplencia} />
+          </div>
+        </CardHeader>
+
+        <CardContent className="p-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-4 gap-x-6 text-xs">
+            {/* Nome */}
+            <div>
+              <span className="text-slate-500 block text-[11px] uppercase font-semibold">Nome</span>
+              <p className="font-bold text-slate-900 text-sm mt-0.5">
+                {legalCase.member_nome || member?.nome || 'Não informado'}
+              </p>
+            </div>
+
+            {/* CPF */}
+            <div>
+              <span className="text-slate-500 block text-[11px] uppercase font-semibold">CPF</span>
+              <p className="font-mono text-slate-800 font-semibold text-xs mt-0.5">
+                {legalCase.member_cpf
+                  ? formatCpf(legalCase.member_cpf)
+                  : member?.cpf
+                    ? formatCpf(member.cpf)
+                    : 'Não informado'}
+              </p>
+            </div>
+
+            {/* Telefone */}
+            <div>
+              <span className="text-slate-500 block text-[11px] uppercase font-semibold flex items-center gap-1">
+                <Phone className="h-3 w-3" /> Telefone / WhatsApp
+              </span>
+              <p className="text-slate-800 font-medium mt-0.5">
+                {member?.telefone || 'Não informado'}
+              </p>
+            </div>
+
+            {/* E-mail */}
+            <div>
+              <span className="text-slate-500 block text-[11px] uppercase font-semibold flex items-center gap-1">
+                <Mail className="h-3 w-3" /> E-mail
+              </span>
+              <p className="text-slate-800 font-medium mt-0.5 break-all">
+                {member?.email || 'Não informado'}
+              </p>
+            </div>
+
+            {/* Categoria */}
+            <div>
+              <span className="text-slate-500 block text-[11px] uppercase font-semibold flex items-center gap-1">
+                <Tag className="h-3 w-3" /> Categoria
+              </span>
+              <p className="text-slate-800 font-medium mt-0.5">
+                {member?.categoria ? `Categoria ${member.categoria}` : 'Não informado'}
+              </p>
+            </div>
+
+            {/* Data de Adesão */}
+            <div>
+              <span className="text-slate-500 block text-[11px] uppercase font-semibold flex items-center gap-1">
+                <Calendar className="h-3 w-3" /> Data de Adesão
+              </span>
+              <p className="text-slate-800 font-medium mt-0.5">
+                {member?.data_inclusao
+                  ? new Date(member.data_inclusao).toLocaleDateString('pt-BR')
+                  : member?.created
+                    ? new Date(member.created).toLocaleDateString('pt-BR')
+                    : 'Não informada'}
+              </p>
+            </div>
+          </div>
+
+          {legalCase.criado_a_partir_da_agenda && (
+            <div className="mt-4 pt-3 border-t border-slate-100 flex items-center gap-2 text-xs text-teal-800">
+              <Sparkles className="h-3.5 w-3.5 text-teal-600" />
+              <span>
+                Caso iniciado automaticamente a partir de um agendamento do Departamento Jurídico.
+              </span>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Card 2: Campos de Controle Administrativo (Visualização / Edição) */}
+      <Card className="shadow-xs border-slate-200">
+        <CardHeader className="bg-slate-50/70 border-b border-slate-200 py-3 px-5 flex flex-row items-center justify-between">
+          <CardTitle className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-2">
+            <Scale className="h-4 w-4 text-teal-700" />
+            <span>Controle Administrativo do Caso</span>
+          </CardTitle>
+
+          {!isEditing && (
+            <Badge
+              className={
+                legalCase.status === 'aberto'
+                  ? 'bg-amber-100 text-amber-900 border-amber-300 font-semibold'
+                  : legalCase.status === 'acompanhamento'
+                    ? 'bg-blue-100 text-blue-900 border-blue-300 font-semibold'
+                    : legalCase.status === 'concluido'
+                      ? 'bg-emerald-100 text-emerald-900 border-emerald-300 font-semibold'
+                      : 'bg-slate-100 text-slate-700 border-slate-300 font-semibold'
+              }
+            >
+              Status:{' '}
+              {legalCase.status === 'aberto'
+                ? 'Aberto'
+                : legalCase.status === 'acompanhamento'
+                  ? 'Em Acompanhamento'
+                  : legalCase.status === 'concluido'
+                    ? 'Concluído'
+                    : 'Arquivado'}
+            </Badge>
+          )}
+        </CardHeader>
+
+        <CardContent className="p-5">
+          {isEditing ? (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <Label className="text-xs font-medium text-slate-700">Tipo de Demanda *</Label>
+                  <Select value={editTipo} onValueChange={(v: LegalCaseTipo) => setEditTipo(v)}>
+                    <SelectTrigger className="text-xs h-9 mt-1 bg-white">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="consulta">Consulta Administrativa</SelectItem>
+                      <SelectItem value="processo">Processo Judicial</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div>
+                  <Label className="text-xs font-medium text-slate-700">Status *</Label>
+                  <Select
+                    value={editStatus}
+                    onValueChange={(v: LegalCaseStatus) => setEditStatus(v)}
+                  >
+                    <SelectTrigger className="text-xs h-9 mt-1 bg-white">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="aberto">Aberto</SelectItem>
+                      <SelectItem value="acompanhamento">Em Acompanhamento</SelectItem>
+                      <SelectItem value="concluido">Concluído</SelectItem>
+                      <SelectItem value="arquivado">Arquivado</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div>
+                  <Label className="text-xs font-medium text-slate-700">
+                    Número do Processo {editTipo === 'processo' ? '(Opcional)' : '(Não aplicável)'}
+                  </Label>
+                  <Input
+                    disabled={editTipo !== 'processo'}
+                    value={editProcesso}
+                    onChange={(e) => setEditProcesso(e.target.value)}
+                    placeholder="0000000-00.0000.0.00.0000"
+                    className="text-xs bg-white h-9 mt-1 font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <Label className="text-xs font-medium text-slate-700">Resumo do Assunto *</Label>
+                <Textarea
+                  rows={3}
+                  value={editAssunto}
+                  onChange={(e) => setEditAssunto(e.target.value)}
+                  className="text-xs bg-white mt-1 resize-none"
+                  placeholder="Descrição resumida do assunto"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleCancelEdit}
+                  disabled={savingEdit}
+                  className="text-xs"
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleSaveEdit}
+                  disabled={savingEdit}
+                  className="bg-[#2E9E6B] text-white hover:bg-[#258257] text-xs gap-1.5"
+                >
+                  {savingEdit ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                  Salvar
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 text-xs">
+              <div>
+                <span className="text-slate-500 block text-[11px] uppercase font-semibold">
+                  Tipo de Demanda
+                </span>
+                <p className="font-semibold text-slate-900 text-sm mt-0.5 capitalize">
+                  {legalCase.tipo === 'processo' ? 'Processo Judicial' : 'Consulta Administrativa'}
+                </p>
+              </div>
+
+              <div>
+                <span className="text-slate-500 block text-[11px] uppercase font-semibold">
+                  Número do Processo
+                </span>
+                <p className="font-mono text-slate-800 font-semibold text-sm mt-0.5">
+                  {legalCase.numero_processo || '— (Sem processo judicial vinculado)'}
+                </p>
+              </div>
+
+              <div>
+                <span className="text-slate-500 block text-[11px] uppercase font-semibold">
+                  Data de Abertura do Caso
+                </span>
+                <p className="text-slate-800 font-medium text-sm mt-0.5">
+                  {new Date(legalCase.created).toLocaleDateString('pt-BR')} às{' '}
+                  {new Date(legalCase.created).toLocaleTimeString('pt-BR', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </p>
+              </div>
+
+              <div className="col-span-1 sm:col-span-3 pt-2 border-t border-slate-100">
+                <span className="text-slate-500 block text-[11px] uppercase font-semibold mb-1">
+                  Resumo do Assunto / Objeto da Demanda
+                </span>
+                <p className="text-slate-800 font-medium text-xs leading-relaxed bg-slate-50 p-3 rounded-lg border border-slate-200">
+                  {legalCase.assunto}
+                </p>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Card 3: Linha do Tempo Cronológica do Histórico (Atendimentos & E-mails) */}
+      <Card className="shadow-xs border-slate-200">
+        <CardHeader className="bg-slate-50/70 border-b border-slate-200 py-3 px-5 flex flex-row items-center justify-between">
+          <div>
+            <CardTitle className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-2">
+              <Clock className="h-4 w-4 text-teal-700" />
+              <span>Histórico de Atendimentos & Troca de E-mails ({events.length})</span>
+            </CardTitle>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Linha do tempo cronológica com os registros administrativos do caso.
+            </p>
+          </div>
+
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => setEventModalOpen(true)}
+            className="bg-[#2E9E6B] text-white hover:bg-[#258257] text-xs gap-1.5 font-semibold"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Registrar Evento
+          </Button>
+        </CardHeader>
+
+        <CardContent className="p-5">
+          {events.length === 0 ? (
+            <div className="py-12 text-center text-slate-400 space-y-2">
+              <Clock className="h-8 w-8 mx-auto text-slate-300" />
+              <p className="text-sm font-semibold text-slate-600">Nenhum evento registrado ainda</p>
+              <p className="text-xs text-slate-400 max-w-sm mx-auto">
+                Registre os atendimentos realizados (presenciais ou remotos) e as trocas de e-mails
+                relevantes com o associado.
+              </p>
+              <div className="pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setEventModalOpen(true)}
+                  className="text-xs gap-1 border-teal-300 text-teal-800 hover:bg-teal-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Registrar Primeiro Evento
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="relative pl-6 space-y-6 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
+              {events.map((evt) => {
+                const isEmail = evt.tipo === 'email'
+                return (
+                  <div key={evt.id} className="relative group">
+                    {/* Marcador na linha vertical */}
+                    <div
+                      className={`absolute -left-6 top-1 h-5 w-5 rounded-full flex items-center justify-center border-2 bg-white shadow-xs ${
+                        isEmail
+                          ? 'border-blue-500 text-blue-600'
+                          : 'border-emerald-500 text-emerald-600'
+                      }`}
+                    >
+                      {isEmail ? (
+                        <Mail className="h-2.5 w-2.5" />
+                      ) : (
+                        <UserCheck className="h-2.5 w-2.5" />
+                      )}
+                    </div>
+
+                    {/* Conteúdo do Card do Evento */}
+                    <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-xs hover:border-slate-300 transition-colors">
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 pb-2 border-b border-slate-100">
+                        <div className="flex items-center gap-2">
+                          <Badge
+                            className={`font-semibold text-[11px] gap-1 ${
+                              isEmail
+                                ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            }`}
+                          >
+                            {isEmail ? (
+                              <>
+                                <Mail className="h-3 w-3" /> E-mail
+                              </>
+                            ) : (
+                              <>
+                                <UserCheck className="h-3 w-3" /> Atendimento
+                              </>
+                            )}
+                          </Badge>
+
+                          <span className="text-xs font-semibold text-slate-800 flex items-center gap-1">
+                            <Calendar className="h-3 w-3 text-slate-400" />
+                            {new Date(evt.data).toLocaleDateString('pt-BR')}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between sm:justify-end gap-3 text-[11px] text-slate-500">
+                          {evt.autor && (
+                            <span>
+                              Registrado por: <strong>{evt.autor}</strong>
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteEvent(evt.id)}
+                            className="opacity-0 group-hover:opacity-100 transition-opacity text-slate-400 hover:text-red-600 p-1 rounded"
+                            title="Excluir este evento"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <p className="pt-2.5 text-xs text-slate-800 leading-relaxed whitespace-pre-wrap font-normal">
+                        {evt.descricao}
+                      </p>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Modal para Registrar Novo Evento */}
+      <NewLegalCaseEventModal
+        open={eventModalOpen}
+        onOpenChange={setEventModalOpen}
+        caseId={legalCase.id}
+        onSuccess={fetchCaseData}
+      />
+    </div>
+  )
+}

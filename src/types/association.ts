@@ -711,3 +711,43 @@ export interface BenefitRequest {
     member?: Member
   }
 }
+
+export type LegalCaseTipo = 'consulta' | 'processo'
+export type LegalCaseStatus = 'aberto' | 'acompanhamento' | 'concluido' | 'arquivado'
+export type LegalCaseEventTipo = 'atendimento' | 'email'
+
+export interface LegalCaseEvent {
+  id: string
+  case: string
+  tipo: LegalCaseEventTipo
+  data: string
+  descricao: string
+  autor?: string
+  created: string
+  updated: string
+}
+
+export interface LegalCase {
+  id: string
+  member?: string
+  member_cpf?: string
+  member_nome: string
+  tipo: LegalCaseTipo
+  numero_processo?: string
+  assunto: string
+  status: LegalCaseStatus
+  registrado_por?: string
+  criado_a_partir_da_agenda?: boolean
+  created: string
+  updated: string
+  expand?: {
+    member?: Member
+  }
+  // Enriquecidos dinamicamente no frontend
+  ultimoEvento?: LegalCaseEvent | null
+  eventCount?: {
+    atendimentos: number
+    emails: number
+    total: number
+  }
+}
