@@ -255,10 +255,19 @@ export async function createLegalCase(data: {
   status?: LegalCaseStatus
   registrado_por?: string
   criado_a_partir_da_agenda?: boolean
+  adverso?: string
+  adv_adverso?: string
+  comarca?: string
+  forum?: string
+  vara?: string
+  tribunal?: string
+  instancia?: string
+  pasta_matriz?: string
+  status_origem?: string
 }): Promise<LegalCase> {
   const normCpf = data.member_cpf ? normalizeCpf(data.member_cpf) : ''
 
-  const payload = {
+  const payload: Record<string, unknown> = {
     member: data.member || null,
     member_cpf: normCpf,
     member_nome: data.member_nome.trim(),
@@ -268,6 +277,15 @@ export async function createLegalCase(data: {
     status: data.status || 'aberto',
     registrado_por: data.registrado_por || '',
     criado_a_partir_da_agenda: Boolean(data.criado_a_partir_da_agenda),
+    adverso: data.adverso?.trim() || '',
+    adv_adverso: data.adv_adverso?.trim() || '',
+    comarca: data.comarca?.trim() || '',
+    forum: data.forum?.trim() || '',
+    vara: data.vara?.trim() || '',
+    tribunal: data.tribunal?.trim() || '',
+    instancia: data.instancia?.trim() || '',
+    pasta_matriz: data.pasta_matriz?.trim() || '',
+    status_origem: data.status_origem?.trim() || '',
   }
 
   return await pb.collection('legal_cases').create<LegalCase>(payload, {
@@ -288,6 +306,15 @@ export async function updateLegalCase(
     member?: string
     member_cpf?: string
     member_nome?: string
+    adverso?: string
+    adv_adverso?: string
+    comarca?: string
+    forum?: string
+    vara?: string
+    tribunal?: string
+    instancia?: string
+    pasta_matriz?: string
+    status_origem?: string
   }>,
 ): Promise<LegalCase> {
   const payload: Record<string, unknown> = {}
@@ -298,6 +325,15 @@ export async function updateLegalCase(
   if (data.member !== undefined) payload.member = data.member || null
   if (data.member_cpf !== undefined) payload.member_cpf = normalizeCpf(data.member_cpf)
   if (data.member_nome !== undefined) payload.member_nome = data.member_nome.trim()
+  if (data.adverso !== undefined) payload.adverso = data.adverso.trim()
+  if (data.adv_adverso !== undefined) payload.adv_adverso = data.adv_adverso.trim()
+  if (data.comarca !== undefined) payload.comarca = data.comarca.trim()
+  if (data.forum !== undefined) payload.forum = data.forum.trim()
+  if (data.vara !== undefined) payload.vara = data.vara.trim()
+  if (data.tribunal !== undefined) payload.tribunal = data.tribunal.trim()
+  if (data.instancia !== undefined) payload.instancia = data.instancia.trim()
+  if (data.pasta_matriz !== undefined) payload.pasta_matriz = data.pasta_matriz.trim()
+  if (data.status_origem !== undefined) payload.status_origem = data.status_origem.trim()
 
   return await pb.collection('legal_cases').update<LegalCase>(id, payload, {
     expand: 'member',
@@ -320,6 +356,7 @@ export async function getLegalCaseEvents(caseId: string): Promise<LegalCaseEvent
 export async function createLegalCaseEvent(data: {
   case: string
   tipo: LegalCaseEventTipo
+  categoria?: string
   data: string // YYYY-MM-DD ou ISO
   descricao: string
   autor?: string
@@ -327,6 +364,7 @@ export async function createLegalCaseEvent(data: {
   return await pb.collection('legal_case_events').create<LegalCaseEvent>({
     case: data.case,
     tipo: data.tipo,
+    categoria: data.categoria || '',
     data: data.data,
     descricao: data.descricao.trim(),
     autor: data.autor || '',
@@ -421,6 +459,15 @@ export async function exportLegalCasesToCsv(casesList?: LegalCase[]): Promise<{
         escapeCsv(c.numero_processo || '-'),
         escapeCsv(c.assunto),
         escapeCsv(statusMap[c.status] || c.status),
+        escapeCsv(c.status_origem || ''),
+        escapeCsv(c.comarca || ''),
+        escapeCsv(c.forum || ''),
+        escapeCsv(c.vara || ''),
+        escapeCsv(c.tribunal || ''),
+        escapeCsv(c.instancia || ''),
+        escapeCsv(c.adverso || ''),
+        escapeCsv(c.adv_adverso || ''),
+        escapeCsv(c.pasta_matriz || ''),
         escapeCsv(dataCriacao),
         escapeCsv(atendimentosCount),
         escapeCsv(emailsCount),
@@ -431,15 +478,24 @@ export async function exportLegalCasesToCsv(casesList?: LegalCase[]): Promise<{
   )
 
   const headers = [
-    'Nome do Associado',
+    'Nome do Associado / Solicitante',
     'CPF',
     'Telefone',
     'E-mail',
     'Situação de Adimplência',
     'Tipo',
     'Nº do Processo',
-    'Assunto',
+    'Assunto / Natureza',
     'Status',
+    'Status de Origem',
+    'Comarca',
+    'Fórum',
+    'Vara',
+    'Tribunal',
+    'Instância',
+    'Parte Adversa',
+    'Advogado Parte Adversa',
+    'Pasta Matriz',
     'Data de Criação',
     'Qtd Atendimentos',
     'Qtd E-mails',

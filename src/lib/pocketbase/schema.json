@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-25T19:57:03.322Z",
+  "generatedAt": "2026-10-26T23:42:45.085Z",
   "collections": [
     {
       "name": "users",
@@ -2958,6 +2958,60 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "adverso",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "adv_adverso",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "comarca",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "forum",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "vara",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tribunal",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "instancia",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pasta_matriz",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status_origem",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -3023,6 +3077,12 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "categoria",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

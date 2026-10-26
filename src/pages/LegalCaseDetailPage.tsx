@@ -71,6 +71,14 @@ export default function LegalCaseDetailPage() {
   const [editProcesso, setEditProcesso] = useState('')
   const [editAssunto, setEditAssunto] = useState('')
   const [editStatus, setEditStatus] = useState<LegalCaseStatus>('aberto')
+  const [editComarca, setEditComarca] = useState('')
+  const [editForum, setEditForum] = useState('')
+  const [editVara, setEditVara] = useState('')
+  const [editTribunal, setEditTribunal] = useState('')
+  const [editInstancia, setEditInstancia] = useState('')
+  const [editAdverso, setEditAdverso] = useState('')
+  const [editAdvAdverso, setEditAdvAdverso] = useState('')
+  const [editPastaMatriz, setEditPastaMatriz] = useState('')
 
   // Modal de novo evento
   const [eventModalOpen, setEventModalOpen] = useState(false)
@@ -85,6 +93,14 @@ export default function LegalCaseDetailPage() {
       setEditProcesso(caseItem.numero_processo || '')
       setEditAssunto(caseItem.assunto)
       setEditStatus(caseItem.status)
+      setEditComarca(caseItem.comarca || '')
+      setEditForum(caseItem.forum || '')
+      setEditVara(caseItem.vara || '')
+      setEditTribunal(caseItem.tribunal || '')
+      setEditInstancia(caseItem.instancia || '')
+      setEditAdverso(caseItem.adverso || '')
+      setEditAdvAdverso(caseItem.adv_adverso || '')
+      setEditPastaMatriz(caseItem.pasta_matriz || '')
 
       // Carregar histórico de eventos
       const eventsList = await getLegalCaseEvents(id)
@@ -137,6 +153,14 @@ export default function LegalCaseDetailPage() {
         numero_processo: editTipo === 'processo' ? editProcesso : '',
         assunto: editAssunto,
         status: editStatus,
+        comarca: editComarca,
+        forum: editForum,
+        vara: editVara,
+        tribunal: editTribunal,
+        instancia: editInstancia,
+        adverso: editAdverso,
+        adv_adverso: editAdvAdverso,
+        pasta_matriz: editPastaMatriz,
       })
       setLegalCase(updated)
       setIsEditing(false)
@@ -163,6 +187,14 @@ export default function LegalCaseDetailPage() {
       setEditProcesso(legalCase.numero_processo || '')
       setEditAssunto(legalCase.assunto)
       setEditStatus(legalCase.status)
+      setEditComarca(legalCase.comarca || '')
+      setEditForum(legalCase.forum || '')
+      setEditVara(legalCase.vara || '')
+      setEditTribunal(legalCase.tribunal || '')
+      setEditInstancia(legalCase.instancia || '')
+      setEditAdverso(legalCase.adverso || '')
+      setEditAdvAdverso(legalCase.adv_adverso || '')
+      setEditPastaMatriz(legalCase.pasta_matriz || '')
     }
     setIsEditing(false)
   }
@@ -464,15 +496,110 @@ export default function LegalCaseDetailPage() {
               </div>
 
               <div>
-                <Label className="text-xs font-medium text-slate-700">Resumo do Assunto *</Label>
+                <Label className="text-xs font-medium text-slate-700">
+                  Resumo do Assunto / Natureza *
+                </Label>
                 <Textarea
-                  rows={3}
+                  rows={2}
                   value={editAssunto}
                   onChange={(e) => setEditAssunto(e.target.value)}
                   className="text-xs bg-white mt-1 resize-none"
-                  placeholder="Descrição resumida do assunto"
+                  placeholder="Descrição resumida do assunto ou natureza da ação"
                 />
               </div>
+
+              {/* Ficha judicial adicional (se tipo = processo) */}
+              {editTipo === 'processo' && (
+                <div className="pt-3 border-t border-slate-200/80 space-y-3">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-teal-800 block">
+                    Ficha dos Autos e Foro
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <Label className="text-[11px] font-medium text-slate-700">Comarca</Label>
+                      <Input
+                        value={editComarca}
+                        onChange={(e) => setEditComarca(e.target.value)}
+                        placeholder="Ex: São Paulo"
+                        className="text-xs bg-white h-8 mt-1"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-[11px] font-medium text-slate-700">Fórum</Label>
+                      <Input
+                        value={editForum}
+                        onChange={(e) => setEditForum(e.target.value)}
+                        placeholder="Ex: Central Cível"
+                        className="text-xs bg-white h-8 mt-1"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-[11px] font-medium text-slate-700">Vara</Label>
+                      <Input
+                        value={editVara}
+                        onChange={(e) => setEditVara(e.target.value)}
+                        placeholder="Ex: 2ª Vara da Fazenda Pública"
+                        className="text-xs bg-white h-8 mt-1"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <Label className="text-[11px] font-medium text-slate-700">Tribunal</Label>
+                      <Input
+                        value={editTribunal}
+                        onChange={(e) => setEditTribunal(e.target.value)}
+                        placeholder="Ex: TJSP / TRF3"
+                        className="text-xs bg-white h-8 mt-1"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-[11px] font-medium text-slate-700">Instância</Label>
+                      <Input
+                        value={editInstancia}
+                        onChange={(e) => setEditInstancia(e.target.value)}
+                        placeholder="Ex: 1º Grau / 2º Grau"
+                        className="text-xs bg-white h-8 mt-1"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-[11px] font-medium text-slate-700">Pasta Matriz</Label>
+                      <Input
+                        value={editPastaMatriz}
+                        onChange={(e) => setEditPastaMatriz(e.target.value)}
+                        placeholder="Código ou pasta de arquivo"
+                        className="text-xs bg-white h-8 mt-1"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <Label className="text-[11px] font-medium text-slate-700">
+                        Parte Adversa
+                      </Label>
+                      <Input
+                        value={editAdverso}
+                        onChange={(e) => setEditAdverso(e.target.value)}
+                        placeholder="Nome do réu/adverso"
+                        className="text-xs bg-white h-8 mt-1"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-[11px] font-medium text-slate-700">
+                        Advogado da Parte Adversa
+                      </Label>
+                      <Input
+                        value={editAdvAdverso}
+                        onChange={(e) => setEditAdvAdverso(e.target.value)}
+                        placeholder="Nome do patrono adverso"
+                        className="text-xs bg-white h-8 mt-1"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-2">
                 <Button
@@ -538,6 +665,102 @@ export default function LegalCaseDetailPage() {
                   {legalCase.assunto}
                 </p>
               </div>
+
+              {/* Ficha dos Autos do Processo Judicial */}
+              {(legalCase.tipo === 'processo' ||
+                legalCase.comarca ||
+                legalCase.forum ||
+                legalCase.vara ||
+                legalCase.tribunal ||
+                legalCase.instancia ||
+                legalCase.adverso ||
+                legalCase.adv_adverso ||
+                legalCase.pasta_matriz ||
+                legalCase.status_origem) && (
+                <div className="col-span-1 sm:col-span-3 pt-4 border-t border-slate-200/80">
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-xs font-bold uppercase tracking-wider text-teal-800 flex items-center gap-1.5">
+                      <FileText className="h-3.5 w-3.5 text-teal-700" />
+                      Ficha dos Autos e Foro Judicial
+                    </span>
+                    {legalCase.status_origem && (
+                      <span className="text-[11px] bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded font-medium">
+                        Status de Origem: <strong>{legalCase.status_origem}</strong>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-y-3 gap-x-4 bg-slate-50/70 p-4 rounded-lg border border-slate-200 text-xs">
+                    <div>
+                      <span className="text-slate-500 block text-[10px] uppercase font-semibold">
+                        Comarca
+                      </span>
+                      <p className="text-slate-800 font-medium mt-0.5">
+                        {legalCase.comarca || '—'}
+                      </p>
+                    </div>
+
+                    <div>
+                      <span className="text-slate-500 block text-[10px] uppercase font-semibold">
+                        Fórum
+                      </span>
+                      <p className="text-slate-800 font-medium mt-0.5">{legalCase.forum || '—'}</p>
+                    </div>
+
+                    <div>
+                      <span className="text-slate-500 block text-[10px] uppercase font-semibold">
+                        Vara
+                      </span>
+                      <p className="text-slate-800 font-medium mt-0.5">{legalCase.vara || '—'}</p>
+                    </div>
+
+                    <div>
+                      <span className="text-slate-500 block text-[10px] uppercase font-semibold">
+                        Tribunal
+                      </span>
+                      <p className="text-slate-800 font-medium mt-0.5">
+                        {legalCase.tribunal || '—'}
+                      </p>
+                    </div>
+
+                    <div>
+                      <span className="text-slate-500 block text-[10px] uppercase font-semibold">
+                        Instância
+                      </span>
+                      <p className="text-slate-800 font-medium mt-0.5">
+                        {legalCase.instancia || '—'}
+                      </p>
+                    </div>
+
+                    <div>
+                      <span className="text-slate-500 block text-[10px] uppercase font-semibold">
+                        Parte Adversa
+                      </span>
+                      <p className="text-slate-800 font-medium mt-0.5">
+                        {legalCase.adverso || '—'}
+                      </p>
+                    </div>
+
+                    <div>
+                      <span className="text-slate-500 block text-[10px] uppercase font-semibold">
+                        Advogado da Parte Adversa
+                      </span>
+                      <p className="text-slate-800 font-medium mt-0.5">
+                        {legalCase.adv_adverso || '—'}
+                      </p>
+                    </div>
+
+                    <div>
+                      <span className="text-slate-500 block text-[10px] uppercase font-semibold">
+                        Pasta Matriz
+                      </span>
+                      <p className="font-mono text-slate-800 font-medium mt-0.5">
+                        {legalCase.pasta_matriz || '—'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </CardContent>
@@ -631,6 +854,15 @@ export default function LegalCaseDetailPage() {
                               </>
                             )}
                           </Badge>
+
+                          {evt.categoria && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] font-semibold bg-slate-50 text-slate-700 border-slate-300 uppercase tracking-wide"
+                            >
+                              {evt.categoria}
+                            </Badge>
+                          )}
 
                           <span className="text-xs font-semibold text-slate-800 flex items-center gap-1">
                             <Calendar className="h-3 w-3 text-slate-400" />

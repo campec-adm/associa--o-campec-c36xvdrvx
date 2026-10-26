@@ -720,6 +720,7 @@ export interface LegalCaseEvent {
   id: string
   case: string
   tipo: LegalCaseEventTipo
+  categoria?: string
   data: string
   descricao: string
   autor?: string
@@ -738,6 +739,16 @@ export interface LegalCase {
   status: LegalCaseStatus
   registrado_por?: string
   criado_a_partir_da_agenda?: boolean
+  // Novos campos legados da carga do departamento jurídico
+  adverso?: string
+  adv_adverso?: string
+  comarca?: string
+  forum?: string
+  vara?: string
+  tribunal?: string
+  instancia?: string
+  pasta_matriz?: string
+  status_origem?: string
   created: string
   updated: string
   expand?: {
