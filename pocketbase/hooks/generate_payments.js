@@ -1,199 +1,6 @@
 // pocketbase/hooks/generate_payments.js
 // Rotina centralizada de geração de mensalidades (usada pelo endpoint HTTP manual e pelo cron job automático)
 
-/**
- * Executa a rotina de geração de mensalidades para o mês de referência.
- * @param {Object} options
- * @param {string} [options.mesReferencia] - Data ISO ou formato YYYY-MM / YYYY-MM-DD (padrão: mês corrente em UTC/SP)
- * @param {string} [options.formaCobrancaFallback] - 'holerite' | 'debito' | 'boleto'
- * @param {string} [options.memberId] - Opcional, para gerar de um membro específico
- * @param {string} [options.operador] - Nome do operador registrado (ex.: 'sistema (automático)' ou nome do usuário)
- * @param {boolean} [options.notificarAdmin] - Se deve criar notificação em system_notifications para admin
- */
-function executarGeracaoMensalidades(options) {
-  options = options || {}
-  const fallbackForma = options.formaCobrancaFallback || 'holerite'
-  const memberId = options.memberId || null
-  const operadorNome = options.operador || 'sistema (automático)'
-  const notificarAdmin = options.notificarAdmin !== false
-
-  // Determinar mês de referência
-  let d
-  if (options.mesReferencia) {
-    d = new Date(options.mesReferencia)
-  } else {
-    // Se não fornecido, calcular para o dia 1º do mês corrente (respeitando fuso de SP UTC-3)
-    const nowUtc = new Date()
-    const spOffsetMs = -3 * 60 * 60 * 1000
-    const nowSp = new Date(nowUtc.getTime() + spOffsetMs)
-    d = new Date(Date.UTC(nowSp.getUTCFullYear(), nowSp.getUTCMonth(), 1, 0, 0, 0, 0))
-  }
-
-  const ano = d.getUTCFullYear()
-  const mes = String(d.getUTCMonth() + 1).padStart(2, '0')
-  const refDateStr = ano + '-' + mes + '-01 00:00:00.000Z'
-  const mesFormatado = mes + '/' + ano
-
-  console.log(
-    '[Mensalidades] Iniciando geração para ' +
-      mesFormatado +
-      ' | Operador: ' +
-      operadorNome +
-      ' | MemberId: ' +
-      (memberId || 'todos'),
-  )
-
-  const paymentsCol = $app.findCollectionByNameOrId('payments')
-
-  // Filtro de associados: somente ativos (members é 100% ativa, vínculo associado)
-  // Membros com vínculo funcionário ou diretoria têm isenção estatutária
-  let filter = "vinculo = 'associado'"
-  if (memberId) {
-    filter += " && id = '" + memberId.replace(/'/g, '') + "'"
-  }
-
-  // Buscar todos os associados elegíveis em lotes paginados
-  let eligibleMembers = []
-  let page = 0
-  const pageSize = 500
-  while (true) {
-    const batch = $app.findRecordsByFilter('members', filter, 'nome', pageSize, page * pageSize)
-    if (!batch || batch.length === 0) break
-    eligibleMembers = eligibleMembers.concat(batch)
-    if (batch.length < pageSize) break
-    page++
-  }
-
-  let createdCount = 0
-  let skippedCount = 0
-  let totalValor = 0
-
-  for (let i = 0; i < eligibleMembers.length; i++) {
-    const m = eligibleMembers[i]
-    const mid = m.id
-
-    // Verificar se já existe mensalidade para este associado neste mês de referência (idempotência)
-    const checkFilter = "member = '" + mid + "' && mes_referencia ~ '" + ano + '-' + mes + "'"
-    let existing = []
-    try {
-      existing = $app.findRecordsByFilter('payments', checkFilter, '', 1, 0)
-    } catch (_) {}
-
-    if (existing && existing.length > 0) {
-      skippedCount++
-      continue
-    }
-
-    // Mapear forma de cobrança a partir da forma de desconto do cadastro do associado:
-    // 1 -> holerite, 2 -> debito, 3 -> boleto
-    let formaAssociado = fallbackForma
-    const fd = m.getInt('formadesconto')
-    if (fd === 1) {
-      formaAssociado = 'holerite'
-    } else if (fd === 2) {
-      formaAssociado = 'debito'
-    } else if (fd === 3) {
-      formaAssociado = 'boleto'
-    }
-
-    const valorMensal = m.getFloat('valormensal') || 105.0
-
-    const payment = new Record(paymentsCol)
-    payment.set('member', mid)
-    payment.set('mes_referencia', refDateStr)
-    payment.set('valor', valorMensal)
-    payment.set('desconto', 0)
-    payment.set('status', 'pendente')
-    payment.set('forma_cobranca', formaAssociado)
-    payment.set('origem', 'lote')
-    payment.set('operador', operadorNome)
-    payment.set(
-      'observacao',
-      operadorNome === 'sistema (automático)'
-        ? 'Gerado automaticamente pelo sistema (automação mensal)'
-        : 'Gerado manualmente em lote por ' + operadorNome,
-    )
-
-    $app.save(payment)
-    createdCount++
-    totalValor += valorMensal
-  }
-
-  console.log(
-    '[Mensalidades] Geração concluída para ' +
-      mesFormatado +
-      ': ' +
-      createdCount +
-      ' criadas, ' +
-      skippedCount +
-      ' puladas de ' +
-      eligibleMembers.length +
-      ' elegíveis. Total: R$ ' +
-      totalValor.toFixed(2),
-  )
-
-  // Notificar no sino os usuários admin com o resumo
-  if (notificarAdmin) {
-    try {
-      const sysNotifCol = $app.findCollectionByNameOrId('system_notifications')
-      const notif = new Record(sysNotifCol)
-      notif.set('tipo', 'automacao_mensalidade')
-      notif.set(
-        'titulo',
-        'Automação mensal: ' + createdCount + ' mensalidades criadas para ' + mesFormatado,
-      )
-      let msg =
-        'A geração automática de mensalidades para ' +
-        mesFormatado +
-        ' concluiu com ' +
-        createdCount +
-        ' lançamentos criados'
-      if (skippedCount > 0) {
-        msg += ' e ' + skippedCount + ' associados pulados (já possuíam lançamento prévio).'
-      } else {
-        msg += ' (todos os associados ativos foram contemplados).'
-      }
-      notif.set('mensagem', msg)
-      notif.set(
-        'detalhe',
-        'Operador: ' +
-          operadorNome +
-          ' • Total: R$ ' +
-          totalValor.toFixed(2) +
-          ' • Elegíveis: ' +
-          eligibleMembers.length,
-      )
-      notif.set('link', '/mensalidades')
-      notif.set('lida', false)
-      notif.set('destinatario_perfil', 'admin')
-      notif.set(
-        'dados_json',
-        JSON.stringify({
-          mes_referencia: refDateStr,
-          mes_formatado: mesFormatado,
-          created: createdCount,
-          skipped: skippedCount,
-          total_eligible: eligibleMembers.length,
-          total_valor: totalValor,
-          operador: operadorNome,
-        }),
-      )
-      $app.save(notif)
-    } catch (errNotif) {
-      console.warn('[Mensalidades] Falha ao registrar notificação no sistema:', errNotif)
-    }
-  }
-
-  return {
-    success: true,
-    created: createdCount,
-    skipped: skippedCount,
-    total_eligible: eligibleMembers.length,
-    mes_referencia: refDateStr,
-    operador: operadorNome,
-  }
-}
-
 // 1. Cron Job: Todo dia 1º do mês às 06:00 (horário de Brasília / São Paulo, ~09:00 UTC)
 // Executado com cronAdd no pb_hooks
 cronAdd('automacao_mensal_mensalidades', '0 9 1 * *', () => {
@@ -201,11 +8,84 @@ cronAdd('automacao_mensal_mensalidades', '0 9 1 * *', () => {
     '[Cron] Iniciando job agendado de automação mensal de mensalidades (dia 1º do mês)...',
   )
   try {
-    const result = executarGeracaoMensalidades({
-      operador: 'sistema (automático)',
-      notificarAdmin: true,
-    })
-    console.log('[Cron] Job de mensalidades finalizado com sucesso:', JSON.stringify(result))
+    const nowUtc = new Date()
+    const spOffsetMs = -3 * 60 * 60 * 1000
+    const nowSp = new Date(nowUtc.getTime() + spOffsetMs)
+    const d = new Date(Date.UTC(nowSp.getUTCFullYear(), nowSp.getUTCMonth(), 1, 0, 0, 0, 0))
+
+    const ano = d.getUTCFullYear()
+    const mes = String(d.getUTCMonth() + 1).padStart(2, '0')
+    const refDateStr = ano + '-' + mes + '-01 00:00:00.000Z'
+    const mesFormatado = mes + '/' + ano
+    const operadorNome = 'sistema (automático)'
+
+    const paymentsCol = $app.findCollectionByNameOrId('payments')
+    let eligibleMembers = []
+    let page = 0
+    const pageSize = 500
+    while (true) {
+      const batch = $app.findRecordsByFilter(
+        'members',
+        "vinculo = 'associado'",
+        'nome',
+        pageSize,
+        page * pageSize,
+      )
+      if (!batch || batch.length === 0) break
+      eligibleMembers = eligibleMembers.concat(batch)
+      if (batch.length < pageSize) break
+      page++
+    }
+
+    let createdCount = 0
+    let skippedCount = 0
+    let totalValor = 0
+
+    for (let i = 0; i < eligibleMembers.length; i++) {
+      const m = eligibleMembers[i]
+      const mid = m.id
+      const checkFilter = "member = '" + mid + "' && mes_referencia ~ '" + ano + '-' + mes + "'"
+      let existing = []
+      try {
+        existing = $app.findRecordsByFilter('payments', checkFilter, '', 1, 0)
+      } catch (_) {}
+
+      if (existing && existing.length > 0) {
+        skippedCount++
+        continue
+      }
+
+      let formaAssociado = 'holerite'
+      const fd = m.getInt('formadesconto')
+      if (fd === 1) formaAssociado = 'holerite'
+      else if (fd === 2) formaAssociado = 'debito'
+      else if (fd === 3) formaAssociado = 'boleto'
+
+      const valorMensal = m.getFloat('valormensal') || 105.0
+
+      const payment = new Record(paymentsCol)
+      payment.set('member', mid)
+      payment.set('mes_referencia', refDateStr)
+      payment.set('valor', valorMensal)
+      payment.set('desconto', 0)
+      payment.set('status', 'pendente')
+      payment.set('forma_cobranca', formaAssociado)
+      payment.set('origem', 'lote')
+      payment.set('operador', operadorNome)
+      payment.set('observacao', 'Gerado automaticamente pelo sistema (automação mensal)')
+
+      $app.save(payment)
+      createdCount++
+      totalValor += valorMensal
+    }
+
+    console.log(
+      '[Cron] Job de mensalidades finalizado com sucesso: ' +
+        createdCount +
+        ' criadas, ' +
+        skippedCount +
+        ' puladas',
+    )
   } catch (err) {
     console.error('[Cron] Erro fatal no job de mensalidades:', err)
   }
@@ -237,15 +117,84 @@ routerAdd(
     }
 
     try {
-      const result = executarGeracaoMensalidades({
-        mesReferencia: mesReferencia,
-        formaCobrancaFallback: formaCobranca,
-        memberId: memberId,
-        operador: operadorNome,
-        notificarAdmin: true,
-      })
+      const d = new Date(mesReferencia)
+      const ano = d.getUTCFullYear()
+      const mes = String(d.getUTCMonth() + 1).padStart(2, '0')
+      const refDateStr = ano + '-' + mes + '-01 00:00:00.000Z'
+      const mesFormatado = mes + '/' + ano
 
-      return e.json(200, result)
+      const paymentsCol = $app.findCollectionByNameOrId('payments')
+      let filter = "vinculo = 'associado'"
+      if (memberId) {
+        filter += " && id = '" + memberId.replace(/'/g, '') + "'"
+      }
+
+      let eligibleMembers = []
+      let page = 0
+      const pageSize = 500
+      while (true) {
+        const batch = $app.findRecordsByFilter('members', filter, 'nome', pageSize, page * pageSize)
+        if (!batch || batch.length === 0) break
+        eligibleMembers = eligibleMembers.concat(batch)
+        if (batch.length < pageSize) break
+        page++
+      }
+
+      let createdCount = 0
+      let skippedCount = 0
+      let totalValor = 0
+
+      for (let i = 0; i < eligibleMembers.length; i++) {
+        const m = eligibleMembers[i]
+        const mid = m.id
+        const checkFilter = "member = '" + mid + "' && mes_referencia ~ '" + ano + '-' + mes + "'"
+        let existing = []
+        try {
+          existing = $app.findRecordsByFilter('payments', checkFilter, '', 1, 0)
+        } catch (_) {}
+
+        if (existing && existing.length > 0) {
+          skippedCount++
+          continue
+        }
+
+        let formaAssociado = formaCobranca
+        const fd = m.getInt('formadesconto')
+        if (fd === 1) formaAssociado = 'holerite'
+        else if (fd === 2) formaAssociado = 'debito'
+        else if (fd === 3) formaAssociado = 'boleto'
+
+        const valorMensal = m.getFloat('valormensal') || 105.0
+
+        const payment = new Record(paymentsCol)
+        payment.set('member', mid)
+        payment.set('mes_referencia', refDateStr)
+        payment.set('valor', valorMensal)
+        payment.set('desconto', 0)
+        payment.set('status', 'pendente')
+        payment.set('forma_cobranca', formaAssociado)
+        payment.set('origem', 'lote')
+        payment.set('operador', operadorNome)
+        payment.set(
+          'observacao',
+          operadorNome === 'sistema (automático)'
+            ? 'Gerado automaticamente pelo sistema (automação mensal)'
+            : 'Gerado manualmente em lote por ' + operadorNome,
+        )
+
+        $app.save(payment)
+        createdCount++
+        totalValor += valorMensal
+      }
+
+      return e.json(200, {
+        success: true,
+        created: createdCount,
+        skipped: skippedCount,
+        total_eligible: eligibleMembers.length,
+        mes_referencia: refDateStr,
+        operador: operadorNome,
+      })
     } catch (err) {
       console.error('[Mensalidades] Erro na rota de geração:', err)
       return e.json(500, {
@@ -253,6 +202,263 @@ routerAdd(
         message: 'Erro ao gerar mensalidades: ' + (err.message || String(err)),
       })
     }
+  },
+  $apis.requireAuth(),
+)
+
+// Endpoint autenticado para Registro Manual de Pagamento de Mensalidade com FIFO
+// POST /backend/v1/mensalidades/registrar-manual
+routerAdd(
+  'POST',
+  '/backend/v1/mensalidades/registrar-manual',
+  (e) => {
+    const reqInfo = e.requestInfo()
+    const body = reqInfo.body || {}
+    const authRecord = e.auth
+
+    const memberId = String(body.member_id || '').trim()
+    const rawValor = parseFloat(body.valor)
+    const rawJuros = parseFloat(body.juros_multa || 0)
+    const dataPagamentoRaw = String(body.data_pagamento || '').trim()
+    const formaCobranca = String(body.forma_cobranca || 'boleto')
+      .toLowerCase()
+      .trim()
+    const mesReferenciaAlvo = String(body.mes_referencia || '').trim() // ex.: '2026-09' ou 'auto'
+    const observacao = String(body.observacao || '').trim()
+
+    if (!memberId) {
+      return e.json(400, { success: false, error: 'O associado (member_id) é obrigatório.' })
+    }
+
+    let memberRec = null
+    try {
+      memberRec = $app.findRecordById('members', memberId)
+    } catch (_) {
+      return e.json(404, { success: false, error: 'Associado não encontrado no sistema.' })
+    }
+
+    const memberNome = memberRec.getString('nome') || 'Associado'
+    const memberCpf = memberRec.getString('cpf') || ''
+    const baseMensalidade = memberRec.getFloat('valormensal') || 105.0
+    const valorPago = !isNaN(rawValor) && rawValor > 0 ? rawValor : baseMensalidade
+    const jurosMulta = !isNaN(rawJuros) && rawJuros >= 0 ? rawJuros : 0
+
+    const userName = authRecord
+      ? authRecord.getString('nome_completo') || authRecord.getString('name') || authRecord.email
+      : 'Operador'
+
+    // Data de pagamento efetiva
+    let dataPagamentoIso = new Date().toISOString()
+    if (dataPagamentoRaw) {
+      try {
+        const d = new Date(dataPagamentoRaw)
+        if (!isNaN(d.getTime())) {
+          dataPagamentoIso = d.toISOString()
+        }
+      } catch (_) {}
+    }
+
+    // Buscar todos os pagamentos existentes do associado
+    let existingPayments = []
+    try {
+      existingPayments = $app.findRecordsByFilter(
+        'payments',
+        "member = '" + memberRec.id + "'",
+        'mes_referencia',
+        500,
+        0,
+      )
+    } catch (_) {}
+
+    // Separar os meses já pagos e os em aberto
+    const paidMonths = {} // YYYY-MM -> true
+    const openPaymentsMap = {} // YYYY-MM -> Record
+
+    for (let i = 0; i < existingPayments.length; i++) {
+      const p = existingPayments[i]
+      const mesRefStr = p.getString('mes_referencia') || ''
+      if (!mesRefStr) continue
+      const yyyyMm = mesRefStr.substring(0, 7)
+      const st = p.getString('status')
+      if (st === 'pago') {
+        paidMonths[yyyyMm] = true
+      } else if (st === 'pendente' || st === 'atrasado') {
+        if (!openPaymentsMap[yyyyMm]) {
+          openPaymentsMap[yyyyMm] = p
+        }
+      }
+    }
+
+    // Função auxiliar para manipular competências (YYYY-MM)
+    const addMonths = (yyyyMm, count) => {
+      const parts = yyyyMm.split('-')
+      let y = parseInt(parts[0], 10)
+      let m = parseInt(parts[1], 10) - 1 + count
+      const d = new Date(Date.UTC(y, m, 1))
+      const ny = d.getUTCFullYear()
+      const nm = String(d.getUTCMonth() + 1).padStart(2, '0')
+      return `${ny}-${nm}`
+    }
+
+    // Determinar competência de início
+    const isExplicitComp = mesReferenciaAlvo && mesReferenciaAlvo !== 'auto'
+    let startMonth = ''
+
+    if (isExplicitComp) {
+      startMonth = mesReferenciaAlvo.substring(0, 7)
+    } else {
+      // FIFO: Encontrar a competência mais antiga em aberto ou não criada
+      let oldestOpenInDb = ''
+      const openKeys = Object.keys(openPaymentsMap).sort()
+      if (openKeys.length > 0) {
+        oldestOpenInDb = openKeys[0]
+      }
+
+      let latestPaid = ''
+      const paidKeys = Object.keys(paidMonths).sort()
+      if (paidKeys.length > 0) {
+        latestPaid = paidKeys[paidKeys.length - 1]
+      }
+
+      let candidateFromPaid = ''
+      if (latestPaid) {
+        candidateFromPaid = addMonths(latestPaid, 1)
+      } else {
+        const adesao = memberRec.getString('adesao') || memberRec.getString('data_inclusao') || ''
+        if (adesao) {
+          candidateFromPaid = adesao.substring(0, 7)
+        } else {
+          const now = new Date()
+          candidateFromPaid = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+        }
+      }
+
+      if (oldestOpenInDb && candidateFromPaid) {
+        startMonth = oldestOpenInDb < candidateFromPaid ? oldestOpenInDb : candidateFromPaid
+      } else {
+        startMonth = oldestOpenInDb || candidateFromPaid
+      }
+    }
+
+    if (!isExplicitComp) {
+      let iter = 0
+      while (paidMonths[startMonth] && iter < 120) {
+        startMonth = addMonths(startMonth, 1)
+        iter++
+      }
+    }
+
+    // Calcular quantas competências o valor pago cobre
+    const valorPrincipal = Math.max(0, valorPago - jurosMulta)
+    let qtdCompetencias = 1
+    if (baseMensalidade > 0 && valorPrincipal >= baseMensalidade * 1.5) {
+      qtdCompetencias = Math.max(1, Math.round(valorPrincipal / baseMensalidade))
+    }
+
+    const quitadasList = []
+    let currentComp = startMonth
+    const paymentsCol = $app.findCollectionByNameOrId('payments')
+
+    for (let c = 0; c < qtdCompetencias; c++) {
+      let safetyCounter = 0
+      while (paidMonths[currentComp] && safetyCounter < 120) {
+        currentComp = addMonths(currentComp, 1)
+        safetyCounter++
+      }
+
+      const refDateIso = `${currentComp}-01 00:00:00.000Z`
+      let recToSave = openPaymentsMap[currentComp] || null
+
+      const isFirst = c === 0
+      const encargoParcela = isFirst ? jurosMulta : 0
+      const totalPagoParcela = baseMensalidade + encargoParcela
+
+      let obsFinal = observacao
+        ? `Baixa manual por ${userName}: ${observacao}`
+        : `Baixa manual de mensalidade por ${userName}`
+
+      if (encargoParcela > 0.009) {
+        const jurosFmt = encargoParcela.toFixed(2).replace('.', ',')
+        obsFinal += ` (juros/multa R$ ${jurosFmt})`
+      }
+
+      if (recToSave) {
+        recToSave.set('status', 'pago')
+        recToSave.set('data_pagamento', dataPagamentoIso)
+        recToSave.set('forma_cobranca', formaCobranca)
+        recToSave.set('operador', userName)
+        recToSave.set('origem', 'manual')
+        recToSave.set('observacao', obsFinal)
+        recToSave.set('valor', baseMensalidade)
+        recToSave.set('juros_multa', encargoParcela)
+        recToSave.set('valor_total_pago', totalPagoParcela)
+        if (!recToSave.getString('cpf') && memberCpf) recToSave.set('cpf', memberCpf)
+        if (!recToSave.getString('nome') && memberNome) recToSave.set('nome', memberNome)
+        $app.save(recToSave)
+      } else {
+        const newPay = new Record(paymentsCol)
+        newPay.set('member', memberRec.id)
+        newPay.set('cpf', memberCpf)
+        newPay.set('nome', memberNome)
+        newPay.set('mes_referencia', refDateIso)
+        newPay.set('valor', baseMensalidade)
+        newPay.set('desconto', 0)
+        newPay.set('status', 'pago')
+        newPay.set('forma_cobranca', formaCobranca)
+        newPay.set('data_pagamento', dataPagamentoIso)
+        newPay.set('operador', userName)
+        newPay.set('origem', 'manual')
+        newPay.set('observacao', obsFinal)
+        newPay.set('juros_multa', encargoParcela)
+        newPay.set('valor_total_pago', totalPagoParcela)
+        $app.save(newPay)
+        recToSave = newPay
+      }
+
+      paidMonths[currentComp] = true
+      delete openPaymentsMap[currentComp]
+      quitadasList.push({
+        id: recToSave.id,
+        mes_referencia: currentComp,
+        valor: baseMensalidade,
+        valor_total_pago: totalPagoParcela,
+        juros_multa: encargoParcela,
+      })
+
+      currentComp = addMonths(currentComp, 1)
+    }
+
+    const remanescentesAbertas = Object.keys(openPaymentsMap).sort()
+
+    const formatCompPt = (compStr) => {
+      const parts = compStr.split('-')
+      if (parts.length === 2) {
+        return `${parts[1]}/${parts[0]}`
+      }
+      return compStr
+    }
+
+    const quitadasNomes = quitadasList.map((q) => formatCompPt(q.mes_referencia)).join(', ')
+    let msgRetorno = `Pagamento registrado com sucesso! Competência(s) quitada(s): ${quitadasNomes}.`
+    if (remanescentesAbertas.length > 0) {
+      const abertasNomes = remanescentesAbertas.map(formatCompPt).join(', ')
+      msgRetorno += ` Permanece(m) em aberto: ${abertasNomes}.`
+    }
+
+    return e.json(200, {
+      success: true,
+      message: msgRetorno,
+      quitadas: quitadasList,
+      em_aberto: remanescentesAbertas.map((c) => ({
+        mes_referencia: c,
+        payment_id: openPaymentsMap[c] ? openPaymentsMap[c].id : null,
+      })),
+      member: {
+        id: memberRec.id,
+        nome: memberNome,
+        cpf: memberCpf,
+      },
+    })
   },
   $apis.requireAuth(),
 )

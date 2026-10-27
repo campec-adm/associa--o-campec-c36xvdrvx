@@ -1,12 +1,17 @@
 import pb from '@/lib/pocketbase/client'
 import { Payment } from '@/types/association'
 
+// Cache em memória e deduplicação de requisições ativas para getPayments
+const paymentsRequestCache = new Map<string, { timestamp: number; promise: Promise<any> }>()
+const CACHE_TTL_MS = 1500 // 1.5s de deduplicação e cache rápido
+
 export async function getPayments(
   page = 1,
   perPage = 25,
   status?: string,
   forma?: string,
   mesReferencia?: string,
+  forceRefresh = false,
 ) {
   const filters: string[] = []
 
@@ -23,12 +28,50 @@ export async function getPayments(
   }
 
   const filter = filters.length > 0 ? filters.join(' && ') : ''
+  const cacheKey = `${page}_${perPage}_${filter}`
 
-  return await pb.collection('payments').getList<Payment>(page, perPage, {
-    filter,
-    sort: '-mes_referencia',
-    expand: 'member',
+  const now = Date.now()
+  const cached = paymentsRequestCache.get(cacheKey)
+  if (!forceRefresh && cached && now - cached.timestamp < CACHE_TTL_MS) {
+    return await cached.promise
+  }
+
+  // Função interna com retry e backoff exponencial em caso de 429
+  const executeWithRetry = async (attempt = 0): Promise<any> => {
+    try {
+      return await pb.collection('payments').getList<Payment>(page, perPage, {
+        filter,
+        sort: '-mes_referencia',
+        expand: 'member',
+      })
+    } catch (err: any) {
+      const isRateLimit =
+        err?.status === 429 ||
+        err?.statusCode === 429 ||
+        (err?.message && String(err.message).includes('429')) ||
+        (err?.message && String(err.message).toLowerCase().includes('too many requests'))
+
+      if (isRateLimit && attempt < 3) {
+        const delayMs = Math.min(3000, 400 * Math.pow(2, attempt) + Math.random() * 200)
+        await new Promise((resolve) => setTimeout(resolve, delayMs))
+        return executeWithRetry(attempt + 1)
+      }
+      throw err
+    }
+  }
+
+  const reqPromise = executeWithRetry().finally(() => {
+    // Mantém a chave no cache por CACHE_TTL_MS mesmo após resolução
+    setTimeout(() => {
+      const cur = paymentsRequestCache.get(cacheKey)
+      if (cur && cur.promise === reqPromise) {
+        paymentsRequestCache.delete(cacheKey)
+      }
+    }, CACHE_TTL_MS)
   })
+
+  paymentsRequestCache.set(cacheKey, { timestamp: now, promise: reqPromise })
+  return await reqPromise
 }
 
 export async function getMemberPayments(memberId: string) {
@@ -71,13 +114,55 @@ export async function generateBatchPayments(
   })
 }
 
-export async function getUnmatchedAsaasPayments(page = 1, perPage = 25, status = 'pendente') {
+// Cache e retry para unmatched
+const unmatchedRequestCache = new Map<string, { timestamp: number; promise: Promise<any> }>()
+
+export async function getUnmatchedAsaasPayments(
+  page = 1,
+  perPage = 25,
+  status = 'pendente',
+  forceRefresh = false,
+) {
   const filter = status && status !== 'todos' ? `status = '${status}'` : ''
-  return await pb.collection('unmatched_asaas_payments').getList(page, perPage, {
-    filter,
-    sort: '-created',
-    expand: 'member_candidato,payment_conciliado',
+  const cacheKey = `${page}_${perPage}_${filter}`
+  const now = Date.now()
+  const cached = unmatchedRequestCache.get(cacheKey)
+  if (!forceRefresh && cached && now - cached.timestamp < CACHE_TTL_MS) {
+    return await cached.promise
+  }
+
+  const executeWithRetry = async (attempt = 0): Promise<any> => {
+    try {
+      return await pb.collection('unmatched_asaas_payments').getList(page, perPage, {
+        filter,
+        sort: '-created',
+        expand: 'member_candidato,payment_conciliado',
+      })
+    } catch (err: any) {
+      const isRateLimit =
+        err?.status === 429 ||
+        err?.statusCode === 429 ||
+        (err?.message && String(err.message).includes('429'))
+      if (isRateLimit && attempt < 3) {
+        const delayMs = Math.min(3000, 400 * Math.pow(2, attempt) + Math.random() * 200)
+        await new Promise((resolve) => setTimeout(resolve, delayMs))
+        return executeWithRetry(attempt + 1)
+      }
+      throw err
+    }
+  }
+
+  const reqPromise = executeWithRetry().finally(() => {
+    setTimeout(() => {
+      const cur = unmatchedRequestCache.get(cacheKey)
+      if (cur && cur.promise === reqPromise) {
+        unmatchedRequestCache.delete(cacheKey)
+      }
+    }, CACHE_TTL_MS)
   })
+
+  unmatchedRequestCache.set(cacheKey, { timestamp: now, promise: reqPromise })
+  return await reqPromise
 }
 
 export async function conciliarAsaasUnmatched(params: {
@@ -112,6 +197,49 @@ export async function ignoreUnmatchedAsaasPayment(id: string, motivo?: string) {
       motivo: motivo || '',
     },
   })
+}
+
+export interface RegistrarPagamentoManualParams {
+  member_id: string
+  valor?: number
+  juros_multa?: number
+  data_pagamento?: string
+  forma_cobranca?: string
+  mes_referencia?: string // 'auto' ou 'YYYY-MM'
+  observacao?: string
+}
+
+export interface RegistrarPagamentoManualResult {
+  success: boolean
+  message: string
+  quitadas: Array<{
+    id: string
+    mes_referencia: string
+    valor: number
+    valor_total_pago: number
+    juros_multa: number
+  }>
+  em_aberto: Array<{
+    mes_referencia: string
+    payment_id?: string | null
+  }>
+  member: {
+    id: string
+    nome: string
+    cpf: string
+  }
+}
+
+export async function registrarPagamentoManual(
+  params: RegistrarPagamentoManualParams,
+): Promise<RegistrarPagamentoManualResult> {
+  return await pb.send<RegistrarPagamentoManualResult>(
+    '/backend/v1/mensalidades/registrar-manual',
+    {
+      method: 'POST',
+      body: params,
+    },
+  )
 }
 
 export interface SyncAsaasResult {

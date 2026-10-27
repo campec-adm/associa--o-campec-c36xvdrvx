@@ -112,10 +112,7 @@ routerAdd(
 
     const formatMoedaPtBr = (num) => {
       if (num === null || num === undefined || isNaN(num)) return '0,00'
-      return Number(num).toLocaleString('pt-BR', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      })
+      return Number(num).toFixed(2).replace('.', ',')
     }
 
     let paymentToUpdate = null
