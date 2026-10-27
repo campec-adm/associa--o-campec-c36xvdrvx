@@ -33,6 +33,7 @@ import {
   executeLegacyImport,
   ParsedLegacyBatch,
   LegacyCounters,
+  DiscardedLineDetail,
 } from '@/services/legalLegacyImportService'
 
 interface LegalLegacyImportModalProps {
@@ -80,7 +81,14 @@ export default function LegalLegacyImportModal({
     casosGravados: number
     eventosGravados: number
     erros: string[]
+    descartadasDetalhes: DiscardedLineDetail[]
   } | null>(null)
+
+  // Filtro de linhas puladas no relatório
+  const [reportFilterOrigem, setReportFilterOrigem] = useState<
+    'todos' | 'acoes' | 'andamentos' | 'consultas'
+  >('todos')
+  const [reportSearch, setReportSearch] = useState('')
 
   const acoesInputRef = useRef<HTMLInputElement>(null)
   const andamentosInputRef = useRef<HTMLInputElement>(null)
@@ -162,6 +170,7 @@ export default function LegalLegacyImportModal({
         casosGravados: res.casosCriadosCount,
         eventosGravados: res.eventosCriadosCount,
         erros: res.erros,
+        descartadasDetalhes: parsedBatch.preview.total.descartadasDetalhes || [],
       })
 
       setStep('report')
@@ -805,6 +814,125 @@ export default function LegalLegacyImportModal({
                 </table>
               </div>
 
+              {/* Relatório Individual de Linhas Puladas / Descartadas */}
+              {finalReport.descartadasDetalhes && finalReport.descartadasDetalhes.length > 0 && (
+                <div className="border border-amber-200 rounded-xl overflow-hidden bg-amber-50/30">
+                  <div className="bg-amber-100/70 px-4 py-3 border-b border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="h-4 w-4 text-amber-700" />
+                      <span className="font-bold text-slate-800 text-xs">
+                        Relatório Individual de Linhas Puladas / Descartadas (
+                        {finalReport.descartadasDetalhes.length})
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={reportFilterOrigem}
+                        onChange={(e) => setReportFilterOrigem(e.target.value as any)}
+                        className="bg-white border border-amber-300 text-slate-700 rounded px-2 py-1 text-[11px] font-medium"
+                      >
+                        <option value="todos">Todos os arquivos</option>
+                        <option value="acoes">Ações / Processos</option>
+                        <option value="andamentos">Andamentos</option>
+                        <option value="consultas">Consultas</option>
+                      </select>
+
+                      <input
+                        type="text"
+                        placeholder="Buscar por motivo, linha, CPF..."
+                        value={reportSearch}
+                        onChange={(e) => setReportSearch(e.target.value)}
+                        className="bg-white border border-amber-300 text-slate-700 rounded px-2 py-1 text-[11px] placeholder:text-slate-400 w-44"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="max-h-72 overflow-y-auto">
+                    <table className="w-full text-[11px] text-left">
+                      <thead className="bg-amber-100/50 text-slate-700 font-semibold uppercase text-[10px] sticky top-0 border-b border-amber-200">
+                        <tr>
+                          <th className="py-2 px-3 w-16 text-center">Linha</th>
+                          <th className="py-2 px-3 w-28">Arquivo</th>
+                          <th className="py-2 px-3 w-32">Identificador</th>
+                          <th className="py-2 px-3">Motivo do Descarte / Pulada</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-amber-100 bg-white">
+                        {finalReport.descartadasDetalhes
+                          .filter((item) => {
+                            if (
+                              reportFilterOrigem !== 'todos' &&
+                              item.origem !== reportFilterOrigem
+                            )
+                              return false
+                            if (reportSearch.trim()) {
+                              const q = reportSearch.toLowerCase()
+                              const matchMotivo = item.motivo.toLowerCase().includes(q)
+                              const matchLinha = String(item.linhaNumero).includes(q)
+                              const matchCpf = (item.cpf || '').toLowerCase().includes(q)
+                              const matchNome = (item.nome || '').toLowerCase().includes(q)
+                              const matchProc = (item.processo || '').toLowerCase().includes(q)
+                              const matchAssunto = (item.assunto || '').toLowerCase().includes(q)
+                              return (
+                                matchMotivo ||
+                                matchLinha ||
+                                matchCpf ||
+                                matchNome ||
+                                matchProc ||
+                                matchAssunto
+                              )
+                            }
+                            return true
+                          })
+                          .map((item, idx) => (
+                            <tr key={idx} className="hover:bg-amber-50/50">
+                              <td className="py-2 px-3 text-center font-mono font-bold text-slate-700">
+                                #{item.linhaNumero}
+                              </td>
+                              <td className="py-2 px-3 font-semibold text-slate-800">
+                                {item.origem === 'acoes' && (
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px] bg-teal-50 text-teal-800 border-teal-300 font-normal"
+                                  >
+                                    Ações
+                                  </Badge>
+                                )}
+                                {item.origem === 'andamentos' && (
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px] bg-purple-50 text-purple-800 border-purple-300 font-normal"
+                                  >
+                                    Andamentos
+                                  </Badge>
+                                )}
+                                {item.origem === 'consultas' && (
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px] bg-blue-50 text-blue-800 border-blue-300 font-normal"
+                                  >
+                                    Consultas
+                                  </Badge>
+                                )}
+                              </td>
+                              <td
+                                className="py-2 px-3 font-mono text-[10px] text-slate-600 truncate max-w-[140px]"
+                                title={item.processo || item.cpf || item.assunto}
+                              >
+                                {item.processo || item.cpf || item.assunto || '—'}
+                              </td>
+                              <td className="py-2 px-3 text-slate-700 leading-snug">
+                                {item.motivo}
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
               {finalReport.erros.length > 0 && (
                 <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-red-900 text-xs space-y-1">
                   <span className="font-bold block">
@@ -819,6 +947,57 @@ export default function LegalLegacyImportModal({
               )}
             </div>
           )}
+
+          {/* Lista de descartadas também na etapa preview para o operador conferir antes de gravar */}
+          {step === 'preview' &&
+            parsedBatch &&
+            parsedBatch.preview.total.descartadasDetalhes &&
+            parsedBatch.preview.total.descartadasDetalhes.length > 0 && (
+              <div className="border border-amber-200 rounded-xl overflow-hidden bg-amber-50/20 mt-4">
+                <div className="bg-amber-100/60 px-4 py-2.5 border-b border-amber-200 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 text-amber-700" />
+                    <span className="font-bold text-slate-800 text-xs">
+                      Prévia das Linhas que Serão Puladas / Descartadas (
+                      {parsedBatch.preview.total.descartadasDetalhes.length})
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-amber-800">
+                    Registros duplicados ou inválidos que não serão gravados
+                  </span>
+                </div>
+                <div className="max-h-56 overflow-y-auto">
+                  <table className="w-full text-[11px] text-left">
+                    <thead className="bg-amber-100/40 text-slate-700 font-semibold uppercase text-[10px] sticky top-0 border-b border-amber-200">
+                      <tr>
+                        <th className="py-1.5 px-3 w-16 text-center">Linha</th>
+                        <th className="py-1.5 px-3 w-28">Origem</th>
+                        <th className="py-1.5 px-3 w-32">Identificador</th>
+                        <th className="py-1.5 px-3">Motivo do Descarte</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-amber-100 bg-white">
+                      {parsedBatch.preview.total.descartadasDetalhes
+                        .slice(0, 100)
+                        .map((item, idx) => (
+                          <tr key={idx} className="hover:bg-amber-50/50">
+                            <td className="py-1.5 px-3 text-center font-mono font-bold text-slate-700">
+                              #{item.linhaNumero}
+                            </td>
+                            <td className="py-1.5 px-3 font-semibold text-slate-800">
+                              <span className="capitalize">{item.origem}</span>
+                            </td>
+                            <td className="py-1.5 px-3 font-mono text-[10px] text-slate-600 truncate max-w-[140px]">
+                              {item.processo || item.cpf || item.assunto || '—'}
+                            </td>
+                            <td className="py-1.5 px-3 text-slate-700">{item.motivo}</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
         </div>
 
         {/* Footer Navigation */}

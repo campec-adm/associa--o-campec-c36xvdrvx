@@ -73,10 +73,8 @@ export function runSyntheticParserTests(): {
 
   const ancientDate = parseAaaaMmDd('19800104')
   assert(
-    'Data antiga 19800104 (< 1990) -> data em branco com texto preservado',
-    ancientDate.validDateIso === '' &&
-      ancientDate.isAncientOrInvalid &&
-      ancientDate.originalDateText === '19800104',
+    'Data 19800104 convertida com data real para ISO 1980-01-04',
+    ancientDate.validDateIso === '1980-01-04' && !ancientDate.isAncientOrInvalid,
   )
 
   const invalidDate = parseAaaaMmDd('ABC123')

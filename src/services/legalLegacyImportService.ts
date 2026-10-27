@@ -3,6 +3,16 @@ import { LegalCase, LegalCaseEvent, LegalCaseStatus, Member } from '@/types/asso
 import { normalizeCpf, isValidCpf } from '@/lib/cpf'
 import { parseCsvWithHeaders, detectLegacyFileType, LegacyFileType } from './legalCsvParser'
 
+export interface DiscardedLineDetail {
+  origem: 'acoes' | 'andamentos' | 'consultas'
+  linhaNumero: number // 1-based (ex.: linha no arquivo com cabeçalho = linha 2)
+  cpf?: string
+  nome?: string
+  processo?: string
+  assunto?: string
+  motivo: string
+}
+
 export interface LegacyCounters {
   linhasLidas: number
   casosCriar: number
@@ -10,6 +20,7 @@ export interface LegacyCounters {
   linhasDuplicadasPuladas: number
   cpfsCasadosMembers: number
   linhasComProblema: number
+  descartadasDetalhes: DiscardedLineDetail[]
 }
 
 export interface LegacyPreviewResult {
@@ -103,8 +114,9 @@ export function parseAaaaMmDd(rawVal?: string): {
     }
   }
 
-  // Verifica ano mínimo 1990
-  if (yyyy < 1990 || mm < 1 || mm > 12 || dd < 1 || dd > 31) {
+  // Aceita datas válidas no calendário a partir de 1900 até 2099
+  // O usuário solicitou que datas de 1980/2013 reais do arquivo sejam preservadas como data original
+  if (yyyy < 1900 || yyyy > 2099 || mm < 1 || mm > 12 || dd < 1 || dd > 31) {
     return {
       validDateIso: '',
       originalDateText: String(rawVal || '').trim(),
@@ -194,15 +206,18 @@ export async function fetchExistingCasesIndex(): Promise<{
   byProcessAndCpf: Map<string, LegalCase>
   byProcessOnly: Map<string, LegalCase>
   byCpfAssuntoData: Set<string>
+  consultasDedupeKeys: Set<string>
   allCases: LegalCase[]
 }> {
   const byProcessAndCpf = new Map<string, LegalCase>()
   const byProcessOnly = new Map<string, LegalCase>()
   const byCpfAssuntoData = new Set<string>()
+  const consultasDedupeKeys = new Set<string>()
 
   try {
     const cases = await pb.collection('legal_cases').getFullList<LegalCase>({
-      fields: 'id,member,member_cpf,member_nome,tipo,numero_processo,assunto,status,created',
+      fields:
+        'id,member,member_cpf,member_nome,tipo,numero_processo,assunto,status,created,data_inclusao_original',
     })
 
     for (const c of cases) {
@@ -215,9 +230,16 @@ export async function fetchExistingCasesIndex(): Promise<{
         byProcessOnly.set(proc, c)
       }
       if (c.tipo === 'consulta' && cpf) {
-        const dateStr = c.created ? c.created.slice(0, 10) : ''
+        // Data original gravada tem prioridade; se não houver, usa created
+        const origDateStr = (c.data_inclusao_original || '').slice(0, 10)
+        const createdDateStr = (c.created || '').slice(0, 10)
+        const dateStr = origDateStr || createdDateStr
+
         const assuntoNorm = (c.assunto || '').trim().toLowerCase()
         byCpfAssuntoData.add(`${cpf}::${assuntoNorm}::${dateStr}`)
+        if (origDateStr) {
+          byCpfAssuntoData.add(`${cpf}::${assuntoNorm}::${origDateStr}`)
+        }
       }
     }
 
@@ -225,6 +247,7 @@ export async function fetchExistingCasesIndex(): Promise<{
       byProcessAndCpf,
       byProcessOnly,
       byCpfAssuntoData,
+      consultasDedupeKeys,
       allCases: cases,
     }
   } catch (err) {
@@ -233,6 +256,7 @@ export async function fetchExistingCasesIndex(): Promise<{
       byProcessAndCpf,
       byProcessOnly,
       byCpfAssuntoData,
+      consultasDedupeKeys,
       allCases: [],
     }
   }
@@ -241,8 +265,15 @@ export async function fetchExistingCasesIndex(): Promise<{
 /**
  * Carrega eventos existentes no banco para dedupe prévio
  */
-export async function fetchExistingEventsIndex(): Promise<Set<string>> {
-  const set = new Set<string>()
+export async function fetchExistingEventsIndex(): Promise<{
+  byProcessDescData: Set<string>
+  consultasByCpfParecerData: Set<string>
+  consultasByCpfParecerOnly: Set<string>
+}> {
+  const byProcessDescData = new Set<string>()
+  const consultasByCpfParecerData = new Set<string>()
+  const consultasByCpfParecerOnly = new Set<string>()
+
   try {
     const events = await pb.collection('legal_case_events').getFullList<LegalCaseEvent>({
       fields: 'id,case,data,descricao,categoria',
@@ -251,16 +282,30 @@ export async function fetchExistingEventsIndex(): Promise<Set<string>> {
     for (const ev of events) {
       const caseItem = (ev.expand as { case?: LegalCase } | undefined)?.case
       const proc = (caseItem?.numero_processo || '').trim().toLowerCase()
+      const caseCpf = normalizeCpf(caseItem?.member_cpf || '')
       const dataStr = (ev.data || '').slice(0, 10)
       const descNorm = (ev.descricao || '').trim().toLowerCase()
+
       if (proc && descNorm) {
-        set.add(`${proc}::${descNorm}::${dataStr}`)
+        byProcessDescData.add(`${proc}::${descNorm}::${dataStr}`)
+        // Também indexa sem data estrita para evitar duplicar observação idêntica no mesmo processo
+        byProcessDescData.add(`${proc}::${descNorm}`)
+      }
+
+      // Se o evento pertencer a uma consulta (ou tiver categoria CONSULTA ou caso sem número de processo)
+      if (caseCpf && descNorm) {
+        consultasByCpfParecerData.add(`${caseCpf}::${descNorm}::${dataStr}`)
+        consultasByCpfParecerOnly.add(`${caseCpf}::${descNorm}`)
       }
     }
   } catch (err) {
     console.warn('Erro ao carregar eventos existentes para dedupe:', err)
   }
-  return set
+  return {
+    byProcessDescData,
+    consultasByCpfParecerData,
+    consultasByCpfParecerOnly,
+  }
 }
 
 /**
@@ -303,6 +348,7 @@ export async function analyzeLegacyFiles(files: {
     linhasDuplicadasPuladas: 0,
     cpfsCasadosMembers: 0,
     linhasComProblema: 0,
+    descartadasDetalhes: [],
   }
 
   const andamentosCounters: LegacyCounters = {
@@ -312,6 +358,7 @@ export async function analyzeLegacyFiles(files: {
     linhasDuplicadasPuladas: 0,
     cpfsCasadosMembers: 0,
     linhasComProblema: 0,
+    descartadasDetalhes: [],
   }
 
   const consultasCounters: LegacyCounters = {
@@ -321,6 +368,7 @@ export async function analyzeLegacyFiles(files: {
     linhasDuplicadasPuladas: 0,
     cpfsCasadosMembers: 0,
     linhasComProblema: 0,
+    descartadasDetalhes: [],
   }
 
   const warnings: string[] = []
@@ -339,6 +387,7 @@ export async function analyzeLegacyFiles(files: {
   const localCasesByProcAndCpf = new Map<string, PreparedLegacyCase>()
   const localCasesByProcOnly = new Map<string, PreparedLegacyCase>()
   const localCasesByCpfAssuntoData = new Set<string>()
+  const localConsultasByCpfParecer = new Set<string>()
   const localEventsSet = new Set<string>()
 
   // ----------------------------------------------------
@@ -358,6 +407,7 @@ export async function analyzeLegacyFiles(files: {
     acoesCounters.linhasLidas = table.rows.length
 
     for (let i = 0; i < table.rows.length; i++) {
+      const lineNum = i + 2 // linha física 1-based no CSV (1 é cabeçalho)
       const row = table.rows[i]
       const rawCpf = row['cpf'] || ''
       const rawNome = row['nonme'] || row['nome'] || ''
@@ -381,6 +431,15 @@ export async function analyzeLegacyFiles(files: {
       // Se CPF ou processo ou nome estiverem vazios
       if (!rawProcesso.trim() && !rawNome.trim()) {
         acoesCounters.linhasComProblema++
+        acoesCounters.descartadasDetalhes.push({
+          origem: 'acoes',
+          linhaNumero: lineNum,
+          cpf: rawCpf,
+          nome: rawNome,
+          processo: rawProcesso,
+          assunto: rawNatureza,
+          motivo: 'Linha sem número de processo e sem nome do associado',
+        })
         continue
       }
 
@@ -404,6 +463,17 @@ export async function analyzeLegacyFiles(files: {
 
       if (isDuplicateInDb || isDuplicateInSession) {
         acoesCounters.linhasDuplicadasPuladas++
+        acoesCounters.descartadasDetalhes.push({
+          origem: 'acoes',
+          linhaNumero: lineNum,
+          cpf: rawCpf,
+          nome: rawNome,
+          processo: rawProcesso,
+          assunto: rawNatureza,
+          motivo: isDuplicateInSession
+            ? `Processo duplicado no próprio arquivo de ações (${rawProcesso.trim()})`
+            : `Processo já existente no banco de dados (${rawProcesso.trim()})`,
+        })
         continue
       }
 
@@ -482,6 +552,7 @@ export async function analyzeLegacyFiles(files: {
     andamentosCounters.linhasLidas = table.rows.length
 
     for (let i = 0; i < table.rows.length; i++) {
+      const lineNum = i + 2 // linha física 1-based no CSV
       const row = table.rows[i]
       const rawCpf = row['cpf'] || ''
       const rawNome = row['nome'] || ''
@@ -495,11 +566,20 @@ export async function analyzeLegacyFiles(files: {
 
       if (!rawProcesso.trim() && !rawObservacao.trim()) {
         andamentosCounters.linhasComProblema++
+        andamentosCounters.descartadasDetalhes.push({
+          origem: 'andamentos',
+          linhaNumero: lineNum,
+          cpf: rawCpf,
+          nome: rawNome,
+          processo: rawProcesso,
+          assunto: rawOrigem,
+          motivo: 'Linha sem número de processo e sem texto de observação',
+        })
         continue
       }
 
-      // No arquivo de ANDAMENTOS: se a coluna data_inclusao vier vazia ou antiga,
-      // extrair data embutida no texto da observação no padrão "Data de origem: AAAAMMDD"
+      // No arquivo de ANDAMENTOS: se a coluna data_inclusao vier preenchida, usar como data original
+      // Se não vier ou vier inválida, tentar extrair "Data de origem: AAAAMMDD"
       let parsedDate = parseAaaaMmDd(rawDataInclusao)
       let desc = rawObservacao.trim()
 
@@ -510,20 +590,6 @@ export async function analyzeLegacyFiles(files: {
           const parsedEmbedded = parseAaaaMmDd(rawEmbedded)
           if (parsedEmbedded.validDateIso) {
             parsedDate = parsedEmbedded
-          } else {
-            // Mesmo anterior a 1990 (ex: 19800127), validar calendário e aceitar como data real do evento
-            const yyyy = parseInt(matchOrigin[1], 10)
-            const mm = parseInt(matchOrigin[2], 10)
-            const dd = parseInt(matchOrigin[3], 10)
-            if (yyyy >= 1900 && yyyy <= 2099 && mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
-              const mmStr = String(mm).padStart(2, '0')
-              const ddStr = String(dd).padStart(2, '0')
-              parsedDate = {
-                validDateIso: `${yyyy}-${mmStr}-${ddStr}`,
-                originalDateText: rawEmbedded,
-                isAncientOrInvalid: false,
-              }
-            }
           }
         }
       }
@@ -533,16 +599,36 @@ export async function analyzeLegacyFiles(files: {
       }
 
       const eventDate = parsedDate.validDateIso || new Date().toISOString().slice(0, 10)
-      const eventDedupeKey = `${rawProcesso.trim().toLowerCase()}::${desc.toLowerCase()}::${eventDate}`
+      const descNorm = desc.toLowerCase().trim()
+      const procNorm = rawProcesso.trim().toLowerCase()
 
-      // Dedupe de evento por processo + descricao + data
-      if (existingEvents.has(eventDedupeKey) || localEventsSet.has(eventDedupeKey)) {
+      const eventDedupeKeyStrict = `${procNorm}::${descNorm}::${eventDate}`
+      const eventDedupeKeyWithoutDate = `${procNorm}::${descNorm}`
+
+      // Dedupe de evento por processo + observação (e data original)
+      const isDupInDb =
+        existingEvents.byProcessDescData.has(eventDedupeKeyStrict) ||
+        existingEvents.byProcessDescData.has(eventDedupeKeyWithoutDate)
+      const isDupInSession =
+        localEventsSet.has(eventDedupeKeyStrict) || localEventsSet.has(eventDedupeKeyWithoutDate)
+
+      if (isDupInDb || isDupInSession) {
         andamentosCounters.linhasDuplicadasPuladas++
+        andamentosCounters.descartadasDetalhes.push({
+          origem: 'andamentos',
+          linhaNumero: lineNum,
+          cpf: rawCpf,
+          nome: rawNome,
+          processo: rawProcesso,
+          assunto: rawOrigem,
+          motivo: isDupInSession
+            ? `Andamento duplicado no próprio arquivo para o processo ${rawProcesso.trim()}`
+            : `Andamento com mesmo processo e observação já gravado no histórico`,
+        })
         continue
       }
 
       // Verificar se o processo já existe na base ou se foi criado nesta mesma sessão
-      const procNorm = rawProcesso.trim().toLowerCase()
       const procAndCpfKey = `${procNorm}::${cpfDigits}`
       const existingCaseInDb =
         existingCases.byProcessAndCpf.get(procAndCpfKey) ||
@@ -593,7 +679,7 @@ export async function analyzeLegacyFiles(files: {
       }
 
       const preparedEvent: PreparedLegacyEvent = {
-        key: eventDedupeKey,
+        key: eventDedupeKeyStrict,
         processoNumero: rawProcesso.trim(),
         cpf: cpfDigits,
         nome: rawNome.trim(),
@@ -604,7 +690,8 @@ export async function analyzeLegacyFiles(files: {
       }
 
       eventsToCreate.push(preparedEvent)
-      localEventsSet.add(eventDedupeKey)
+      localEventsSet.add(eventDedupeKeyStrict)
+      localEventsSet.add(eventDedupeKeyWithoutDate)
       andamentosCounters.eventosCriar++
     }
   }
@@ -626,6 +713,7 @@ export async function analyzeLegacyFiles(files: {
     consultasCounters.linhasLidas = table.rows.length
 
     for (let i = 0; i < table.rows.length; i++) {
+      const lineNum = i + 2 // linha física 1-based no CSV
       const row = table.rows[i]
       const rawCpf = row['cpf'] || ''
       const rawNome = row['nome'] || ''
@@ -636,8 +724,32 @@ export async function analyzeLegacyFiles(files: {
 
       const { clean: cpfDigits, isCnpj, isValidLength } = sanitizeCpf(rawCpf)
 
+      // Regra 1: Parecer e assunto ambos em branco
       if (!rawAssunto.trim() && !rawParecer.trim()) {
         consultasCounters.linhasComProblema++
+        consultasCounters.descartadasDetalhes.push({
+          origem: 'consultas',
+          linhaNumero: lineNum,
+          cpf: rawCpf,
+          nome: rawNome,
+          assunto: rawAssunto,
+          motivo: 'Linha sem assunto e sem texto de parecer',
+        })
+        continue
+      }
+
+      // Se o parecer for vazio ou contiver apenas espaços, alertar o operador
+      const parecerTrimmed = rawParecer.trim()
+      if (parecerTrimmed.length === 0) {
+        consultasCounters.linhasComProblema++
+        consultasCounters.descartadasDetalhes.push({
+          origem: 'consultas',
+          linhaNumero: lineNum,
+          cpf: rawCpf,
+          nome: rawNome,
+          assunto: rawAssunto,
+          motivo: 'Parecer vazio na consulta',
+        })
         continue
       }
 
@@ -653,40 +765,54 @@ export async function analyzeLegacyFiles(files: {
       const parsedDate = parseAaaaMmDd(rawDataInclusao)
       const dataStr = parsedDate.validDateIso || ''
 
-      // Dedupe de CONSULTAS:
-      // Caso repetido por CPF + assunto + data é pulado e contado como duplicado.
-      // REGRA: "dentro de CONSULTAS, o mesmo CPF pode ter vários assuntos na mesma data — nesse caso são consultas distintas, não deduplicar."
-      const assuntoNorm = rawAssunto.trim().toLowerCase()
-      const consultaKey = `${cpfDigits}::${assuntoNorm}::${dataStr}`
-
-      if (
-        (existingCases.byCpfAssuntoData.has(consultaKey) ||
-          localCasesByCpfAssuntoData.has(consultaKey)) &&
-        assuntoNorm.length > 0
-      ) {
-        consultasCounters.linhasDuplicadasPuladas++
-        continue
-      }
-
-      let parecerDesc = rawParecer.trim()
+      let parecerDesc = parecerTrimmed
       if (parsedDate.isAncientOrInvalid && parsedDate.originalDateText) {
         parecerDesc = `Data de origem: ${parsedDate.originalDateText}\n\n${parecerDesc}`
       }
 
-      let initialEvent: PreparedLegacyCase['initialEvent'] = undefined
-      if (parecerDesc.length > 0) {
-        initialEvent = {
-          tipo: 'atendimento',
-          categoria: 'CONSULTA',
-          descricao: parecerDesc,
-          dataIso: parsedDate.validDateIso || new Date().toISOString().slice(0, 10),
-          autor: rawUsuario.trim(),
-        }
-        consultasCounters.eventosCriar++
+      // Dedupe de CONSULTAS corrigido:
+      // A unicidade é pelo CPF + texto do parecer (e data de origem gravada)
+      // Comparar com a DATA ORIGINAL gravada (data_inclusao_original ou event.data), JAMAIS com data de importação (created).
+      // Usar o texto do parecer como critério de unicidade fundamental.
+      const parecerNorm = parecerDesc.toLowerCase().trim()
+      const parecerSnippet = parecerNorm.length > 200 ? parecerNorm.slice(0, 200) : parecerNorm
+      const cpfAndParecerKey = `${cpfDigits}::${parecerSnippet}`
+      const cpfParecerDateKey = `${cpfDigits}::${parecerSnippet}::${dataStr}`
+
+      const isDupInDb =
+        existingEvents.consultasByCpfParecerOnly.has(cpfAndParecerKey) ||
+        (dataStr && existingEvents.consultasByCpfParecerData.has(cpfParecerDateKey))
+
+      const isDupInSession =
+        localConsultasByCpfParecer.has(cpfAndParecerKey) ||
+        (dataStr && localConsultasByCpfParecer.has(cpfParecerDateKey))
+
+      if (isDupInDb || isDupInSession) {
+        consultasCounters.linhasDuplicadasPuladas++
+        consultasCounters.descartadasDetalhes.push({
+          origem: 'consultas',
+          linhaNumero: lineNum,
+          cpf: rawCpf,
+          nome: rawNome,
+          assunto: rawAssunto,
+          motivo: isDupInSession
+            ? `Consulta com parecer idêntico repetida no próprio arquivo CSV`
+            : `Consulta já existente no banco de dados (mesmo CPF e parecer já gravados)`,
+        })
+        continue
       }
 
+      const initialEvent: PreparedLegacyCase['initialEvent'] = {
+        tipo: 'atendimento',
+        categoria: 'CONSULTA',
+        descricao: parecerDesc,
+        dataIso: parsedDate.validDateIso || new Date().toISOString().slice(0, 10),
+        autor: rawUsuario.trim(),
+      }
+      consultasCounters.eventosCriar++
+
       const preparedConsulta: PreparedLegacyCase = {
-        key: consultaKey,
+        key: cpfParecerDateKey,
         member: memberRelationId,
         member_cpf: cpfDigits,
         member_nome: rawNome.trim() || 'Associado',
@@ -701,7 +827,7 @@ export async function analyzeLegacyFiles(files: {
           : undefined,
         data_inclusao_original: parsedDate.validDateIso
           ? `${parsedDate.validDateIso} 00:00:00.000Z`
-          : initialEvent?.dataIso
+          : initialEvent.dataIso
             ? `${initialEvent.dataIso} 00:00:00.000Z`
             : undefined,
         initialEvent,
@@ -709,8 +835,9 @@ export async function analyzeLegacyFiles(files: {
 
       casesToCreate.push(preparedConsulta)
       consultasCounters.casosCriar++
-      if (assuntoNorm.length > 0) {
-        localCasesByCpfAssuntoData.add(consultaKey)
+      localConsultasByCpfParecer.add(cpfAndParecerKey)
+      if (dataStr) {
+        localConsultasByCpfParecer.add(cpfParecerDateKey)
       }
     }
   }
@@ -735,6 +862,11 @@ export async function analyzeLegacyFiles(files: {
       acoesCounters.linhasComProblema +
       andamentosCounters.linhasComProblema +
       consultasCounters.linhasComProblema,
+    descartadasDetalhes: [
+      ...acoesCounters.descartadasDetalhes,
+      ...andamentosCounters.descartadasDetalhes,
+      ...consultasCounters.descartadasDetalhes,
+    ],
   }
 
   return {
