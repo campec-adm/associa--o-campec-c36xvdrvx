@@ -462,11 +462,15 @@ export default function LegalCaseDetailPage() {
                 <Calendar className="h-3 w-3" /> Data de Adesão
               </span>
               <p className="text-slate-800 font-medium mt-0.5">
-                {member?.data_inclusao
-                  ? new Date(member.data_inclusao).toLocaleDateString('pt-BR')
-                  : member?.created
-                    ? new Date(member.created).toLocaleDateString('pt-BR')
-                    : 'Não informada'}
+                {member?.adesao
+                  ? (() => {
+                      const clean = String(member.adesao).slice(0, 10)
+                      const parts = clean.split('-')
+                      return parts.length === 3
+                        ? `${parts[2]}/${parts[1]}/${parts[0]}`
+                        : new Date(member.adesao).toLocaleDateString('pt-BR')
+                    })()
+                  : 'Não informada'}
               </p>
             </div>
           </div>
