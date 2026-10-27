@@ -54,12 +54,37 @@ import {
 import { formatCpf } from '@/lib/cpf'
 import { ServiceItem, Appointment, ServiceType, ProfessionalSchedule } from '@/types/association'
 import { useRealtime } from '@/hooks/use-realtime'
+import { isUserDiretoriaOrAdmin } from '@/services/notifications'
 
 export default function ServicesPage() {
   const navigate = useNavigate()
   const { toast } = useToast()
   const { user, perfil } = useAuth()
   const isProfissional = perfil === 'profissional'
+  const isAdmin = perfil === 'admin'
+  const [isDiretoria, setIsDiretoria] = useState(false)
+
+  // Verifica se o usuário autenticado é diretoria ou admin
+  useEffect(() => {
+    let active = true
+    if (user && perfil !== 'admin') {
+      isUserDiretoriaOrAdmin(user.member_cpf, perfil)
+        .then((res) => {
+          if (active) setIsDiretoria(res)
+        })
+        .catch(() => {
+          if (active) setIsDiretoria(false)
+        })
+    } else {
+      setIsDiretoria(false)
+    }
+    return () => {
+      active = false
+    }
+  }, [user, perfil])
+
+  // Apenas Diretoria (Admin/Membro Diretoria) e Profissional têm acesso ao Jurídico
+  const canAccessLegal = isAdmin || isDiretoria || isProfissional
 
   const [services, setServices] = useState<ServiceItem[]>([])
   const [appointments, setAppointments] = useState<Appointment[]>([])
@@ -936,30 +961,39 @@ export default function ServicesPage() {
                               <Trash2 className="h-3 w-3" />
                             </button>
                           </div>
-                          {/* Nome do agendado clicável que abre o Jurídico */}
+                          {/* Nome do agendado: clicável para abrir o Jurídico SOMENTE para Diretoria e Profissional */}
                           <div className="mt-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const rawCpf = app.cpf_cliente || app.expand?.member?.cpf || ''
-                                const clientName =
-                                  app.nome_cliente || app.expand?.member?.nome || ''
-                                if (rawCpf) {
-                                  navigate(
-                                    `/juridico?cpf=${encodeURIComponent(rawCpf)}&nome=${encodeURIComponent(clientName)}`,
-                                  )
-                                } else {
-                                  navigate(`/juridico?nome=${encodeURIComponent(clientName)}`)
-                                }
-                              }}
-                              className="font-semibold text-slate-900 hover:text-teal-700 hover:underline line-clamp-1 text-left flex items-center gap-1 group/name cursor-pointer transition-colors"
-                              title="Clique para abrir o caso no Departamento Jurídico"
-                            >
-                              <span className="truncate">
+                            {canAccessLegal ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const rawCpf = app.cpf_cliente || app.expand?.member?.cpf || ''
+                                  const clientName =
+                                    app.nome_cliente || app.expand?.member?.nome || ''
+                                  if (rawCpf) {
+                                    navigate(
+                                      `/juridico?cpf=${encodeURIComponent(rawCpf)}&nome=${encodeURIComponent(clientName)}`,
+                                    )
+                                  } else {
+                                    navigate(`/juridico?nome=${encodeURIComponent(clientName)}`)
+                                  }
+                                }}
+                                className="font-semibold text-slate-900 hover:text-teal-700 hover:underline line-clamp-1 text-left flex items-center gap-1 group/name cursor-pointer transition-colors"
+                                title="Clique para abrir o caso no Departamento Jurídico"
+                              >
+                                <span className="truncate">
+                                  {app.nome_cliente || app.expand?.member?.nome || 'Associado'}
+                                </span>
+                                <Scale className="h-3 w-3 text-teal-600 opacity-60 group-hover/name:opacity-100 shrink-0" />
+                              </button>
+                            ) : (
+                              <div
+                                className="font-semibold text-slate-900 line-clamp-1 text-left"
+                                title={app.nome_cliente || app.expand?.member?.nome || 'Associado'}
+                              >
                                 {app.nome_cliente || app.expand?.member?.nome || 'Associado'}
-                              </span>
-                              <Scale className="h-3 w-3 text-teal-600 opacity-60 group-hover/name:opacity-100 shrink-0" />
-                            </button>
+                              </div>
+                            )}
                           </div>
                           <div className="text-[11px] text-teal-800 capitalize line-clamp-1">
                             {app.expand?.service?.prestador} ({app.expand?.service?.tipo})
@@ -975,28 +1009,30 @@ export default function ServicesPage() {
                               <Eye className="h-3 w-3 text-teal-700" />
                               <span>Detalhes</span>
                             </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => {
-                                const rawCpf = app.cpf_cliente || app.expand?.member?.cpf || ''
-                                const clientName =
-                                  app.nome_cliente || app.expand?.member?.nome || ''
-                                if (rawCpf) {
-                                  navigate(
-                                    `/juridico?cpf=${encodeURIComponent(rawCpf)}&nome=${encodeURIComponent(clientName)}`,
-                                  )
-                                } else {
-                                  navigate(`/juridico?nome=${encodeURIComponent(clientName)}`)
-                                }
-                              }}
-                              className="h-6 px-1.5 text-[10px] gap-1 font-semibold text-teal-800 hover:bg-teal-100/70 hover:text-teal-950"
-                              title="Abrir no Jurídico"
-                            >
-                              <Scale className="h-3 w-3 text-teal-700" />
-                              <span>Jurídico</span>
-                            </Button>
+                            {canAccessLegal && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => {
+                                  const rawCpf = app.cpf_cliente || app.expand?.member?.cpf || ''
+                                  const clientName =
+                                    app.nome_cliente || app.expand?.member?.nome || ''
+                                  if (rawCpf) {
+                                    navigate(
+                                      `/juridico?cpf=${encodeURIComponent(rawCpf)}&nome=${encodeURIComponent(clientName)}`,
+                                    )
+                                  } else {
+                                    navigate(`/juridico?nome=${encodeURIComponent(clientName)}`)
+                                  }
+                                }}
+                                className="h-6 px-1.5 text-[10px] gap-1 font-semibold text-teal-800 hover:bg-teal-100/70 hover:text-teal-950"
+                                title="Abrir no Jurídico"
+                              >
+                                <Scale className="h-3 w-3 text-teal-700" />
+                                <span>Jurídico</span>
+                              </Button>
+                            )}
                           </div>
                         </div>
                       )
@@ -1344,36 +1380,44 @@ export default function ServicesPage() {
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-slate-500">Nome do Agendado:</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const rawCpf =
-                            selectedAppointment.cpf_cliente ||
-                            selectedAppointment.expand?.member?.cpf ||
-                            ''
-                          const clientName =
-                            selectedAppointment.nome_cliente ||
-                            selectedAppointment.expand?.member?.nome ||
-                            ''
-                          setDetailModalOpen(false)
-                          if (rawCpf) {
-                            navigate(
-                              `/juridico?cpf=${encodeURIComponent(rawCpf)}&nome=${encodeURIComponent(clientName)}`,
-                            )
-                          } else {
-                            navigate(`/juridico?nome=${encodeURIComponent(clientName)}`)
-                          }
-                        }}
-                        className="font-semibold text-[#0F3A4D] hover:underline hover:text-teal-700 flex items-center gap-1 cursor-pointer text-right"
-                        title="Abrir caso no Departamento Jurídico"
-                      >
-                        <span>
+                      {canAccessLegal ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const rawCpf =
+                              selectedAppointment.cpf_cliente ||
+                              selectedAppointment.expand?.member?.cpf ||
+                              ''
+                            const clientName =
+                              selectedAppointment.nome_cliente ||
+                              selectedAppointment.expand?.member?.nome ||
+                              ''
+                            setDetailModalOpen(false)
+                            if (rawCpf) {
+                              navigate(
+                                `/juridico?cpf=${encodeURIComponent(rawCpf)}&nome=${encodeURIComponent(clientName)}`,
+                              )
+                            } else {
+                              navigate(`/juridico?nome=${encodeURIComponent(clientName)}`)
+                            }
+                          }}
+                          className="font-semibold text-[#0F3A4D] hover:underline hover:text-teal-700 flex items-center gap-1 cursor-pointer text-right"
+                          title="Abrir caso no Departamento Jurídico"
+                        >
+                          <span>
+                            {selectedAppointment.nome_cliente ||
+                              selectedAppointment.expand?.member?.nome ||
+                              'Não informado'}
+                          </span>
+                          <Scale className="h-3 w-3 text-teal-600 shrink-0" />
+                        </button>
+                      ) : (
+                        <span className="font-semibold text-[#0F3A4D] text-right">
                           {selectedAppointment.nome_cliente ||
                             selectedAppointment.expand?.member?.nome ||
                             'Não informado'}
                         </span>
-                        <Scale className="h-3 w-3 text-teal-600 shrink-0" />
-                      </button>
+                      )}
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-slate-500">Tipo de Vínculo:</span>

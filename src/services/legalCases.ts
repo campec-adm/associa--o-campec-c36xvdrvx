@@ -7,6 +7,7 @@ import {
   LegalCaseEventTipo,
   Member,
   Payment,
+  User,
 } from '@/types/association'
 import { normalizeCpf, formatCpf } from '@/lib/cpf'
 import {
@@ -815,4 +816,21 @@ export async function exportLegalCasesToCsv(casesList?: LegalCase[]): Promise<{
   URL.revokeObjectURL(url)
 
   return { totalExported: rows.length, fileName }
+}
+
+/**
+ * Verifica se um usuário autenticado tem permissão para acessar o módulo / dados do Jurídico.
+ * Regra do negócio: Apenas Diretoria (admin ou membro ativo da diretoria) e Profissional (dono da agenda de serviços).
+ * Atendentes e analistas NÃO têm acesso.
+ */
+export function canUserAccessLegal(
+  perfil?: string,
+  user?: Partial<User> | null,
+  isDiretoriaMember?: boolean,
+): boolean {
+  if (!perfil) return false
+  if (perfil === 'admin') return true
+  if (perfil === 'profissional') return true
+  if (isDiretoriaMember) return true
+  return false
 }

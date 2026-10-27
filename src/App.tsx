@@ -88,11 +88,16 @@ const App = () => (
             <Route path="/diretoria" element={<DiretoriaPage />} />
             {/* 2.2 Quadro de Funcionários */}
             <Route path="/funcionarios" element={<EmployeesPage />} />
-            {/* 2.2.1 Departamento Jurídico (Restrito Admin) */}
+            {/* 2.2.1 Departamento Jurídico (Restrito à Diretoria/Admin e ao Profissional) */}
             <Route
               path="/juridico"
               element={
-                <ProtectedRoute allowedPerfis={['admin']}>
+                <ProtectedRoute
+                  allowedPerfis={['admin', 'profissional']}
+                  allowDiretoria={true}
+                  redirectTo="/servicos"
+                  deniedMessage="Acesso restrito: os dados jurídicos são acessíveis exclusivamente pela diretoria e pelo profissional responsável."
+                >
                   <LegalCasesPage />
                 </ProtectedRoute>
               }
@@ -100,11 +105,16 @@ const App = () => (
             <Route
               path="/juridico/:id"
               element={
-                <ProtectedRoute allowedPerfis={['admin']}>
+                <ProtectedRoute
+                  allowedPerfis={['admin', 'profissional']}
+                  allowDiretoria={true}
+                  redirectTo="/servicos"
+                  deniedMessage="Acesso restrito: os dados jurídicos são acessíveis exclusivamente pela diretoria e pelo profissional responsável."
+                >
                   <LegalCaseDetailPage />
                 </ProtectedRoute>
               }
-            />
+            />{' '}
             {/* 2.3 Dependentes e Beneficiários */}{' '}
             <Route path="/dependentes" element={<DependentsPage />} />
             {/* 2.4 Adesões e Recadastramento (Admin, Analista & Atendente) */}

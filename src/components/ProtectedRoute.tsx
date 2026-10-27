@@ -4,15 +4,44 @@ import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/contexts/AuthContext'
 import { PerfilType } from '@/types/association'
 import { Loader2 } from 'lucide-react'
+import { isUserDiretoriaOrAdmin } from '@/services/notifications'
 
 interface ProtectedRouteProps {
   children: React.ReactNode
   allowedPerfis?: PerfilType[]
+  allowDiretoria?: boolean
+  redirectTo?: string
+  deniedMessage?: string
 }
 
-export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedPerfis }) => {
+export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
+  children,
+  allowedPerfis,
+  allowDiretoria,
+  redirectTo = '/',
+  deniedMessage,
+}) => {
   const { isAuthenticated, isLoading, perfil, user } = useAuth()
   const location = useLocation()
+  const [isDiretoria, setIsDiretoria] = React.useState<boolean | null>(null)
+
+  React.useEffect(() => {
+    let active = true
+    if (allowDiretoria && user && perfil !== 'admin') {
+      isUserDiretoriaOrAdmin(user.member_cpf, perfil)
+        .then((res) => {
+          if (active) setIsDiretoria(res)
+        })
+        .catch(() => {
+          if (active) setIsDiretoria(false)
+        })
+    } else {
+      setIsDiretoria(false)
+    }
+    return () => {
+      active = false
+    }
+  }, [allowDiretoria, user, perfil])
 
   if (isLoading) {
     return (
@@ -60,8 +89,34 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
     )
   }
 
-  if (allowedPerfis && !allowedPerfis.includes(perfil)) {
-    return <Navigate to="/" replace />
+  // Se precisa verificar se é membro da diretoria e ainda está checando
+  if (allowDiretoria && perfil !== 'admin' && isDiretoria === null) {
+    return (
+      <div className="flex h-screen w-full items-center justify-center bg-[#F5F7FA]">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="h-10 w-10 animate-spin text-[#0F3A4D]" />
+          <p className="text-sm font-medium text-[#5A6D7E]">Verificando permissões de acesso...</p>
+        </div>
+      </div>
+    )
+  }
+
+  const hasPerfilAccess = allowedPerfis ? allowedPerfis.includes(perfil) : true
+  const hasDiretoriaAccess = allowDiretoria ? Boolean(isDiretoria) : false
+
+  if (allowedPerfis && !hasPerfilAccess && !hasDiretoriaAccess) {
+    return (
+      <Navigate
+        to={redirectTo}
+        state={{
+          accessDenied: true,
+          message:
+            deniedMessage || 'Acesso restrito: você não possui permissão para acessar este módulo.',
+          from: location,
+        }}
+        replace
+      />
+    )
   }
 
   return <>{children}</>

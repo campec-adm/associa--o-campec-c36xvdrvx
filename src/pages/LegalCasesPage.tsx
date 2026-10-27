@@ -41,6 +41,7 @@ import AdimplenciaBadge from '@/components/legal/AdimplenciaBadge'
 import NewLegalCaseModal from '@/components/legal/NewLegalCaseModal'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
+import { isUserDiretoriaOrAdmin } from '@/services/notifications'
 import LegalLegacyImportModal from '@/components/legal/LegalLegacyImportModal'
 import { Upload } from 'lucide-react'
 
@@ -61,9 +62,47 @@ export default function LegalCasesPage() {
   // Cache de adimplência por ID/CPF do associado
   const [adimplenciaMap, setAdimplenciaMap] = useState<Record<string, AdimplenciaStatus>>({})
 
-  // Modal Novo Caso
-  const { user } = useAuth()
-  const isAdmin = user?.perfil === 'admin'
+  // Modal Novo Caso e Permissão
+  const { user, perfil } = useAuth()
+  const isAdmin = perfil === 'admin'
+  const isProfissional = perfil === 'profissional'
+  const [isDiretoria, setIsDiretoria] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    let active = true
+    if (user && perfil !== 'admin') {
+      isUserDiretoriaOrAdmin(user.member_cpf, perfil)
+        .then((res) => {
+          if (active) setIsDiretoria(res)
+        })
+        .catch(() => {
+          if (active) setIsDiretoria(false)
+        })
+    } else {
+      setIsDiretoria(false)
+    }
+    return () => {
+      active = false
+    }
+  }, [user, perfil])
+
+  // Guarda adicional em nível de página com redirecionamento e toast
+  useEffect(() => {
+    if (isDiretoria === null && perfil !== 'admin') {
+      return // Aguarda verificação da diretoria
+    }
+
+    const hasAccess = isAdmin || isProfissional || Boolean(isDiretoria)
+    if (!hasAccess) {
+      toast({
+        title: 'Acesso restrito',
+        description:
+          'A consulta aos dados jurídicos é permitida exclusivamente à diretoria e ao profissional responsável.',
+        variant: 'destructive',
+      })
+      navigate('/servicos', { replace: true })
+    }
+  }, [isAdmin, isProfissional, isDiretoria, perfil, navigate, toast])
 
   const [newCaseModalOpen, setNewCaseModalOpen] = useState(false)
   const [legacyImportModalOpen, setLegacyImportModalOpen] = useState(false)

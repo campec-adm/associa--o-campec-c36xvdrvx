@@ -30,6 +30,7 @@ import {
   Scale,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
+import { isUserDiretoriaOrAdmin } from '@/services/notifications'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { ChangePasswordModal } from '@/components/ChangePasswordModal'
@@ -40,6 +41,7 @@ type SubNavItem = {
   label: string
   icon: React.ComponentType<{ className?: string }>
   roles: string[]
+  allowDiretoria?: boolean
 }
 
 type NavGroupItem = {
@@ -56,6 +58,7 @@ type SingleNavItem = {
   label: string
   icon: React.ComponentType<{ className?: string }>
   roles: string[]
+  allowDiretoria?: boolean
 }
 
 type NavEntry = SingleNavItem | NavGroupItem
@@ -65,6 +68,25 @@ export default function Layout() {
   const location = useLocation()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [changePasswordOpen, setChangePasswordOpen] = useState(false)
+  const [isDiretoria, setIsDiretoria] = useState<boolean>(false)
+
+  React.useEffect(() => {
+    let active = true
+    if (user && perfil !== 'admin') {
+      isUserDiretoriaOrAdmin(user.member_cpf, perfil)
+        .then((res) => {
+          if (active) setIsDiretoria(res)
+        })
+        .catch(() => {
+          if (active) setIsDiretoria(false)
+        })
+    } else {
+      setIsDiretoria(false)
+    }
+    return () => {
+      active = false
+    }
+  }, [user, perfil])
 
   // Obrigatoriedade de troca de senha no primeiro acesso ou após reset pelo admin
   const mustChangePassword = Boolean(user?.must_change_password)
@@ -187,7 +209,8 @@ export default function Layout() {
           to: '/juridico',
           label: 'Jurídico',
           icon: Scale,
-          roles: ['admin'],
+          roles: ['admin', 'profissional'],
+          allowDiretoria: true,
         },
       ],
     },
@@ -251,13 +274,21 @@ export default function Layout() {
   }
 
   // Filtragem com base nos perfis do usuário logado
+  const isItemVisible = (roles: string[], allowDiretoria?: boolean) => {
+    if (roles.includes(perfil)) return true
+    if (allowDiretoria && isDiretoria) return true
+    return false
+  }
+
   const filteredNavEntries = navEntries
     .map((entry) => {
       if (entry.type === 'single') {
-        return entry.roles.includes(perfil) ? entry : null
+        return isItemVisible(entry.roles, entry.allowDiretoria) ? entry : null
       }
       // Para grupos: filtrar subitens permitidos
-      const accessibleSubItems = entry.items.filter((item) => item.roles.includes(perfil))
+      const accessibleSubItems = entry.items.filter((item) =>
+        isItemVisible(item.roles, item.allowDiretoria),
+      )
       // Se não houver subitens visíveis, não exibe o grupo
       if (accessibleSubItems.length === 0) return null
       return {
@@ -666,7 +697,7 @@ export default function Layout() {
         {/* Footer */}
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.174</span>
+            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.175</span>
             <div className="flex items-center gap-4">
               <span className="text-[#2E9E6B] font-medium">● Base conectada</span>
               <a href="#" className="hover:text-slate-700 hover:underline">
