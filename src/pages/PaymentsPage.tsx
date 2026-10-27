@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   CreditCard,
@@ -59,6 +59,7 @@ import {
 } from '@/types/association'
 import { useRealtime } from '@/hooks/use-realtime'
 import { UnmatchedAsaasDetailModal } from '@/components/UnmatchedAsaasDetailModal'
+import { RegistrarPagamentoManualModal } from '@/components/RegistrarPagamentoManualModal'
 import { formatCompetenciaExtenso, formatCompetenciaAbrev } from '@/lib/competencia'
 
 export default function PaymentsPage() {
@@ -83,6 +84,8 @@ export default function PaymentsPage() {
   // Modais
   const [generateModalOpen, setGenerateModalOpen] = useState(false)
   const [paymentModalOpen, setPaymentModalOpen] = useState(false)
+  const [manualPaymentModalOpen, setManualPaymentModalOpen] = useState(false)
+  const [selectedPaymentForManual, setSelectedPaymentForManual] = useState<Payment | null>(null)
   const [viewDocModalOpen, setViewDocModalOpen] = useState(false)
   const [docType, setDocType] = useState<'holerite' | 'boleto' | 'debito' | 'cartao'>('holerite')
   const [selectedPaymentForDoc, setSelectedPaymentForDoc] = useState<Payment | null>(null)
@@ -159,13 +162,30 @@ export default function PaymentsPage() {
     fetchUnmatchedList()
   }, [fetchUnmatchedList])
 
+  // Realtime com debounce de 1500ms para evitar tempestade de re-fetch quando múltiplos registros mudam
+  const paymentsDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const unmatchedDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
   useRealtime('payments', () => {
-    fetchPaymentsList()
+    if (paymentsDebounceRef.current) clearTimeout(paymentsDebounceRef.current)
+    paymentsDebounceRef.current = setTimeout(() => {
+      fetchPaymentsList()
+    }, 1500)
   })
 
   useRealtime('unmatched_asaas_payments', () => {
-    fetchUnmatchedList()
+    if (unmatchedDebounceRef.current) clearTimeout(unmatchedDebounceRef.current)
+    unmatchedDebounceRef.current = setTimeout(() => {
+      fetchUnmatchedList()
+    }, 1500)
   })
+
+  useEffect(() => {
+    return () => {
+      if (paymentsDebounceRef.current) clearTimeout(paymentsDebounceRef.current)
+      if (unmatchedDebounceRef.current) clearTimeout(unmatchedDebounceRef.current)
+    }
+  }, [])
 
   const handleOpenSyncConfirm = () => {
     setConfirmSyncModalOpen(true)
@@ -280,21 +300,13 @@ export default function PaymentsPage() {
     }
   }
 
-  const handleMarkAsPaid = async (payment: Payment) => {
-    try {
-      await updatePayment(payment.id, {
-        status: 'pago',
-        data_pagamento: new Date().toISOString(),
-      })
-      toast({ title: 'Sucesso', description: 'Pagamento registrado com sucesso!' })
-      fetchPaymentsList()
-    } catch (err: unknown) {
-      toast({
-        title: 'Erro',
-        description: err instanceof Error ? err.message : 'Falha ao atualizar pagamento.',
-        variant: 'destructive',
-      })
-    }
+  const handleOpenManualPayment = (payment?: Payment) => {
+    setSelectedPaymentForManual(payment || null)
+    setManualPaymentModalOpen(true)
+  }
+
+  const handleMarkAsPaid = (payment: Payment) => {
+    handleOpenManualPayment(payment)
   }
 
   const handleOpenDoc = (payment: Payment, type: 'holerite' | 'boleto' | 'debito' | 'cartao') => {
@@ -402,10 +414,19 @@ export default function PaymentsPage() {
           </Button>
 
           <Button
-            onClick={() => setGenerateModalOpen(true)}
+            onClick={() => handleOpenManualPayment()}
             className="bg-[#2E9E6B] text-white hover:bg-[#258257] gap-2 h-10 shadow-sm"
           >
-            <Sparkles className="h-4 w-4" />
+            <DollarSign className="h-4 w-4" />
+            Baixa Manual (FIFO)
+          </Button>
+
+          <Button
+            onClick={() => setGenerateModalOpen(true)}
+            variant="outline"
+            className="bg-white text-slate-700 hover:bg-slate-50 gap-2 h-10 shadow-xs border-slate-300"
+          >
+            <Sparkles className="h-4 w-4 text-emerald-600" />
             Gerar Mensalidades
           </Button>
         </div>
@@ -1119,6 +1140,20 @@ export default function PaymentsPage() {
         membersList={membersList}
         onSuccess={() => {
           fetchUnmatchedList()
+          fetchPaymentsList()
+        }}
+      />
+
+      {/* Modal: Registro Manual de Pagamento de Mensalidade com FIFO */}
+      <RegistrarPagamentoManualModal
+        open={manualPaymentModalOpen}
+        onOpenChange={setManualPaymentModalOpen}
+        membersList={membersList}
+        preSelectedPayment={selectedPaymentForManual}
+        preSelectedMemberId={
+          selectedPaymentForManual?.expand?.member?.id || selectedPaymentForManual?.member
+        }
+        onSuccess={() => {
           fetchPaymentsList()
         }}
       />

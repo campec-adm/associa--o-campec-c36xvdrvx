@@ -2,8 +2,13 @@ import pb from '@/lib/pocketbase/client'
 import { Payment } from '@/types/association'
 
 // Cache em memória e deduplicação de requisições ativas para getPayments
-const paymentsRequestCache = new Map<string, { timestamp: number; promise: Promise<any> }>()
-const CACHE_TTL_MS = 1500 // 1.5s de deduplicação e cache rápido
+const paymentsRequestCache = new Map<
+  string,
+  { timestamp: number; promise: Promise<any>; result?: any }
+>()
+// In-flight deduplication map para garantir que requisições idênticas em andamento nunca dupliquem
+const paymentsInFlightMap = new Map<string, Promise<any>>()
+const CACHE_TTL_MS = 3000 // 3 segundos de cache rápido para absorver rajadas
 
 export async function getPayments(
   page = 1,
@@ -32,11 +37,20 @@ export async function getPayments(
 
   const now = Date.now()
   const cached = paymentsRequestCache.get(cacheKey)
-  if (!forceRefresh && cached && now - cached.timestamp < CACHE_TTL_MS) {
-    return await cached.promise
+  if (!forceRefresh && cached) {
+    if (now - cached.timestamp < CACHE_TTL_MS) {
+      if (cached.result) return cached.result
+      return await cached.promise
+    }
   }
 
-  // Função interna com retry e backoff exponencial em caso de 429
+  // Deduplicação estrita de requisições em voo (in-flight)
+  const inFlight = paymentsInFlightMap.get(cacheKey)
+  if (inFlight) {
+    return await inFlight
+  }
+
+  // Função com retry e backoff exponencial com jitter em caso de 429
   const executeWithRetry = async (attempt = 0): Promise<any> => {
     try {
       return await pb.collection('payments').getList<Payment>(page, perPage, {
@@ -51,8 +65,11 @@ export async function getPayments(
         (err?.message && String(err.message).includes('429')) ||
         (err?.message && String(err.message).toLowerCase().includes('too many requests'))
 
-      if (isRateLimit && attempt < 3) {
-        const delayMs = Math.min(3000, 400 * Math.pow(2, attempt) + Math.random() * 200)
+      if (isRateLimit && attempt < 4) {
+        // Backoff exponencial com jitter: 500ms, 1000ms, 2000ms, 4000ms (+ jitter aleatório)
+        const baseDelay = 500 * Math.pow(2, attempt)
+        const jitter = Math.random() * 250
+        const delayMs = Math.min(5000, baseDelay + jitter)
         await new Promise((resolve) => setTimeout(resolve, delayMs))
         return executeWithRetry(attempt + 1)
       }
@@ -60,16 +77,26 @@ export async function getPayments(
     }
   }
 
-  const reqPromise = executeWithRetry().finally(() => {
-    // Mantém a chave no cache por CACHE_TTL_MS mesmo após resolução
-    setTimeout(() => {
-      const cur = paymentsRequestCache.get(cacheKey)
-      if (cur && cur.promise === reqPromise) {
-        paymentsRequestCache.delete(cacheKey)
+  const reqPromise = (async () => {
+    try {
+      const data = await executeWithRetry()
+      const entry = paymentsRequestCache.get(cacheKey)
+      if (entry) {
+        entry.result = data
       }
-    }, CACHE_TTL_MS)
-  })
+      return data
+    } finally {
+      paymentsInFlightMap.delete(cacheKey)
+      setTimeout(() => {
+        const cur = paymentsRequestCache.get(cacheKey)
+        if (cur && cur.promise === reqPromise) {
+          paymentsRequestCache.delete(cacheKey)
+        }
+      }, CACHE_TTL_MS)
+    }
+  })()
 
+  paymentsInFlightMap.set(cacheKey, reqPromise)
   paymentsRequestCache.set(cacheKey, { timestamp: now, promise: reqPromise })
   return await reqPromise
 }
@@ -115,7 +142,11 @@ export async function generateBatchPayments(
 }
 
 // Cache e retry para unmatched
-const unmatchedRequestCache = new Map<string, { timestamp: number; promise: Promise<any> }>()
+const unmatchedRequestCache = new Map<
+  string,
+  { timestamp: number; promise: Promise<any>; result?: any }
+>()
+const unmatchedInFlightMap = new Map<string, Promise<any>>()
 
 export async function getUnmatchedAsaasPayments(
   page = 1,
@@ -127,8 +158,16 @@ export async function getUnmatchedAsaasPayments(
   const cacheKey = `${page}_${perPage}_${filter}`
   const now = Date.now()
   const cached = unmatchedRequestCache.get(cacheKey)
-  if (!forceRefresh && cached && now - cached.timestamp < CACHE_TTL_MS) {
-    return await cached.promise
+  if (!forceRefresh && cached) {
+    if (now - cached.timestamp < CACHE_TTL_MS) {
+      if (cached.result) return cached.result
+      return await cached.promise
+    }
+  }
+
+  const inFlight = unmatchedInFlightMap.get(cacheKey)
+  if (inFlight) {
+    return await inFlight
   }
 
   const executeWithRetry = async (attempt = 0): Promise<any> => {
@@ -142,9 +181,12 @@ export async function getUnmatchedAsaasPayments(
       const isRateLimit =
         err?.status === 429 ||
         err?.statusCode === 429 ||
-        (err?.message && String(err.message).includes('429'))
-      if (isRateLimit && attempt < 3) {
-        const delayMs = Math.min(3000, 400 * Math.pow(2, attempt) + Math.random() * 200)
+        (err?.message && String(err.message).includes('429')) ||
+        (err?.message && String(err.message).toLowerCase().includes('too many requests'))
+      if (isRateLimit && attempt < 4) {
+        const baseDelay = 500 * Math.pow(2, attempt)
+        const jitter = Math.random() * 250
+        const delayMs = Math.min(5000, baseDelay + jitter)
         await new Promise((resolve) => setTimeout(resolve, delayMs))
         return executeWithRetry(attempt + 1)
       }
@@ -152,15 +194,26 @@ export async function getUnmatchedAsaasPayments(
     }
   }
 
-  const reqPromise = executeWithRetry().finally(() => {
-    setTimeout(() => {
-      const cur = unmatchedRequestCache.get(cacheKey)
-      if (cur && cur.promise === reqPromise) {
-        unmatchedRequestCache.delete(cacheKey)
+  const reqPromise = (async () => {
+    try {
+      const data = await executeWithRetry()
+      const entry = unmatchedRequestCache.get(cacheKey)
+      if (entry) {
+        entry.result = data
       }
-    }, CACHE_TTL_MS)
-  })
+      return data
+    } finally {
+      unmatchedInFlightMap.delete(cacheKey)
+      setTimeout(() => {
+        const cur = unmatchedRequestCache.get(cacheKey)
+        if (cur && cur.promise === reqPromise) {
+          unmatchedRequestCache.delete(cacheKey)
+        }
+      }, CACHE_TTL_MS)
+    }
+  })()
 
+  unmatchedInFlightMap.set(cacheKey, reqPromise)
   unmatchedRequestCache.set(cacheKey, { timestamp: now, promise: reqPromise })
   return await reqPromise
 }
@@ -207,6 +260,7 @@ export interface RegistrarPagamentoManualParams {
   forma_cobranca?: string
   mes_referencia?: string // 'auto' ou 'YYYY-MM'
   observacao?: string
+  qtd_competencias?: number
 }
 
 export interface RegistrarPagamentoManualResult {

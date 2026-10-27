@@ -258,16 +258,13 @@ routerAdd(
       } catch (_) {}
     }
 
-    // Buscar todos os pagamentos existentes do associado
+    // Buscar todos os pagamentos existentes do associado (por ID ou CPF)
     let existingPayments = []
     try {
-      existingPayments = $app.findRecordsByFilter(
-        'payments',
-        "member = '" + memberRec.id + "'",
-        'mes_referencia',
-        500,
-        0,
-      )
+      const filterStr = memberCpf
+        ? "member = '" + memberRec.id + "' || cpf = '" + memberCpf + "'"
+        : "member = '" + memberRec.id + "'"
+      existingPayments = $app.findRecordsByFilter('payments', filterStr, 'mes_referencia', 500, 0)
     } catch (_) {}
 
     // Separar os meses já pagos e os em aberto
@@ -300,58 +297,66 @@ routerAdd(
       return `${ny}-${nm}`
     }
 
-    // Determinar competência de início
-    const isExplicitComp = mesReferenciaAlvo && mesReferenciaAlvo !== 'auto'
-    let startMonth = ''
+    // FIFO ESTRITO: Encontrar a competência mais antiga não quitada
+    // 1. Menor mês em aberto já registrado no banco (pendente/atrasado)
+    let oldestOpenInDb = ''
+    const openKeys = Object.keys(openPaymentsMap).sort()
+    if (openKeys.length > 0) {
+      oldestOpenInDb = openKeys[0]
+    }
 
-    if (isExplicitComp) {
-      startMonth = mesReferenciaAlvo.substring(0, 7)
+    // 2. Próximo mês imediatamente após a última competência paga
+    let latestPaid = ''
+    const paidKeys = Object.keys(paidMonths).sort()
+    if (paidKeys.length > 0) {
+      latestPaid = paidKeys[paidKeys.length - 1]
+    }
+
+    let candidateFromPaid = ''
+    if (latestPaid) {
+      candidateFromPaid = addMonths(latestPaid, 1)
     } else {
-      // FIFO: Encontrar a competência mais antiga em aberto ou não criada
-      let oldestOpenInDb = ''
-      const openKeys = Object.keys(openPaymentsMap).sort()
-      if (openKeys.length > 0) {
-        oldestOpenInDb = openKeys[0]
-      }
-
-      let latestPaid = ''
-      const paidKeys = Object.keys(paidMonths).sort()
-      if (paidKeys.length > 0) {
-        latestPaid = paidKeys[paidKeys.length - 1]
-      }
-
-      let candidateFromPaid = ''
-      if (latestPaid) {
-        candidateFromPaid = addMonths(latestPaid, 1)
+      const adesao = memberRec.getString('adesao') || memberRec.getString('data_inclusao') || ''
+      if (adesao) {
+        candidateFromPaid = adesao.substring(0, 7)
       } else {
-        const adesao = memberRec.getString('adesao') || memberRec.getString('data_inclusao') || ''
-        if (adesao) {
-          candidateFromPaid = adesao.substring(0, 7)
-        } else {
-          const now = new Date()
-          candidateFromPaid = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-        }
-      }
-
-      if (oldestOpenInDb && candidateFromPaid) {
-        startMonth = oldestOpenInDb < candidateFromPaid ? oldestOpenInDb : candidateFromPaid
-      } else {
-        startMonth = oldestOpenInDb || candidateFromPaid
+        const now = new Date()
+        candidateFromPaid = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
       }
     }
 
-    if (!isExplicitComp) {
-      let iter = 0
-      while (paidMonths[startMonth] && iter < 120) {
-        startMonth = addMonths(startMonth, 1)
-        iter++
+    let oldestUnpaid = ''
+    if (oldestOpenInDb && candidateFromPaid) {
+      oldestUnpaid = oldestOpenInDb < candidateFromPaid ? oldestOpenInDb : candidateFromPaid
+    } else {
+      oldestUnpaid = oldestOpenInDb || candidateFromPaid
+    }
+
+    // Avançar se porventura estiver marcada como paga
+    let iter = 0
+    while (paidMonths[oldestUnpaid] && iter < 120) {
+      oldestUnpaid = addMonths(oldestUnpaid, 1)
+      iter++
+    }
+
+    // Regra FIFO: Quitar primeiro a competência mais antiga em aberto (09/2026 antes de 10/2026)
+    // Se for enviado mes_referencia específico que seja mais antigo que oldestUnpaid (e não pago), respeita;
+    // caso contrário, a regra FIFO obriga a começar pela mais antiga em aberto (oldestUnpaid).
+    const isExplicitComp = mesReferenciaAlvo && mesReferenciaAlvo !== 'auto'
+    let startMonth = oldestUnpaid
+    if (isExplicitComp) {
+      const expMonth = mesReferenciaAlvo.substring(0, 7)
+      if (expMonth < oldestUnpaid && !paidMonths[expMonth]) {
+        startMonth = expMonth
       }
     }
 
-    // Calcular quantas competências o valor pago cobre
+    // Calcular quantas competências o valor pago cobre (ou se qtd_competencias for enviada)
     const valorPrincipal = Math.max(0, valorPago - jurosMulta)
     let qtdCompetencias = 1
-    if (baseMensalidade > 0 && valorPrincipal >= baseMensalidade * 1.5) {
+    if (body.qtd_competencias && parseInt(body.qtd_competencias, 10) > 0) {
+      qtdCompetencias = parseInt(body.qtd_competencias, 10)
+    } else if (baseMensalidade > 0 && valorPrincipal >= baseMensalidade * 1.5) {
       qtdCompetencias = Math.max(1, Math.round(valorPrincipal / baseMensalidade))
     }
 
