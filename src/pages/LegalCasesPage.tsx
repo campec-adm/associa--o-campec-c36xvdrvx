@@ -465,6 +465,7 @@ export default function LegalCasesPage() {
                     <th className="py-3 px-3">Tipo</th>
                     <th className="py-3 px-3">Assunto</th>
                     <th className="py-3 px-3">Status</th>
+                    <th className="py-3 px-3">Inclusão</th>
                     <th className="py-3 px-3">Último Evento</th>
                     <th className="py-3 px-3 text-center">Histórico</th>
                     <th className="py-3 px-4 text-right">Ação</th>
@@ -528,6 +529,20 @@ export default function LegalCasesPage() {
 
                         {/* Status */}
                         <td className="py-3 px-3 whitespace-nowrap">{getStatusBadge(c.status)}</td>
+
+                        {/* Data de Inclusão */}
+                        <td className="py-3 px-3 whitespace-nowrap text-slate-700 font-medium">
+                          <div className="flex items-center gap-1 text-[11px]">
+                            <Calendar className="h-3 w-3 text-slate-400 shrink-0" />
+                            <span>
+                              {c.data_inclusao_original
+                                ? new Date(c.data_inclusao_original).toLocaleDateString('pt-BR')
+                                : c.created
+                                  ? new Date(c.created).toLocaleDateString('pt-BR')
+                                  : '—'}
+                            </span>
+                          </div>
+                        </td>
 
                         {/* Último Evento */}
                         <td className="py-3 px-3 max-w-[190px]">

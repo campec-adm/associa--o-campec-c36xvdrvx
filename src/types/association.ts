@@ -752,6 +752,7 @@ export interface LegalCase {
   instancia?: string
   pasta_matriz?: string
   status_origem?: string
+  data_inclusao_original?: string
   created: string
   updated: string
   expand?: {

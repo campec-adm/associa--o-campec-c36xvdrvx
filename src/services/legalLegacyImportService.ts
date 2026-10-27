@@ -37,6 +37,7 @@ export interface PreparedLegacyCase {
   status_origem: string
   registrado_por: string
   createdIso?: string
+  data_inclusao_original?: string
   adverso?: string
   adv_adverso?: string
   comarca?: string
@@ -439,6 +440,11 @@ export async function analyzeLegacyFiles(files: {
         createdIso: parsedDate.validDateIso
           ? `${parsedDate.validDateIso}T12:00:00.000Z`
           : undefined,
+        data_inclusao_original: parsedDate.validDateIso
+          ? `${parsedDate.validDateIso} 00:00:00.000Z`
+          : initialEvent?.dataIso
+            ? `${initialEvent.dataIso} 00:00:00.000Z`
+            : undefined,
         adverso: rawAdverso.trim(),
         adv_adverso: rawAdvAdverso.trim(),
         comarca: rawComarca.trim(),
@@ -492,9 +498,36 @@ export async function analyzeLegacyFiles(files: {
         continue
       }
 
-      const parsedDate = parseAaaaMmDd(rawDataInclusao)
-
+      // No arquivo de ANDAMENTOS: se a coluna data_inclusao vier vazia ou antiga,
+      // extrair data embutida no texto da observação no padrão "Data de origem: AAAAMMDD"
+      let parsedDate = parseAaaaMmDd(rawDataInclusao)
       let desc = rawObservacao.trim()
+
+      if (!parsedDate.validDateIso) {
+        const matchOrigin = desc.match(/Data de origem:\s*(\d{4})(\d{2})(\d{2})/i)
+        if (matchOrigin) {
+          const rawEmbedded = `${matchOrigin[1]}${matchOrigin[2]}${matchOrigin[3]}`
+          const parsedEmbedded = parseAaaaMmDd(rawEmbedded)
+          if (parsedEmbedded.validDateIso) {
+            parsedDate = parsedEmbedded
+          } else {
+            // Mesmo anterior a 1990 (ex: 19800127), validar calendário e aceitar como data real do evento
+            const yyyy = parseInt(matchOrigin[1], 10)
+            const mm = parseInt(matchOrigin[2], 10)
+            const dd = parseInt(matchOrigin[3], 10)
+            if (yyyy >= 1900 && yyyy <= 2099 && mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+              const mmStr = String(mm).padStart(2, '0')
+              const ddStr = String(dd).padStart(2, '0')
+              parsedDate = {
+                validDateIso: `${yyyy}-${mmStr}-${ddStr}`,
+                originalDateText: rawEmbedded,
+                isAncientOrInvalid: false,
+              }
+            }
+          }
+        }
+      }
+
       if (parsedDate.isAncientOrInvalid && parsedDate.originalDateText) {
         desc = `Data de origem: ${parsedDate.originalDateText}\n\n${desc}`
       }
@@ -542,6 +575,9 @@ export async function analyzeLegacyFiles(files: {
           registrado_por: rawOperador.trim(),
           createdIso: parsedDate.validDateIso
             ? `${parsedDate.validDateIso}T12:00:00.000Z`
+            : undefined,
+          data_inclusao_original: parsedDate.validDateIso
+            ? `${parsedDate.validDateIso} 00:00:00.000Z`
             : undefined,
         }
 
@@ -663,6 +699,11 @@ export async function analyzeLegacyFiles(files: {
         createdIso: parsedDate.validDateIso
           ? `${parsedDate.validDateIso}T12:00:00.000Z`
           : undefined,
+        data_inclusao_original: parsedDate.validDateIso
+          ? `${parsedDate.validDateIso} 00:00:00.000Z`
+          : initialEvent?.dataIso
+            ? `${initialEvent.dataIso} 00:00:00.000Z`
+            : undefined,
         initialEvent,
       }
 
@@ -770,6 +811,7 @@ export async function executeLegacyImport(
         status_origem: c.status_origem,
         registrado_por: c.registrado_por,
         criado_a_partir_da_agenda: false,
+        data_inclusao_original: c.data_inclusao_original || null,
         adverso: c.adverso || '',
         adv_adverso: c.adv_adverso || '',
         comarca: c.comarca || '',

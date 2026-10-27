@@ -723,6 +723,12 @@ export async function exportLegalCasesToCsv(casesList?: LegalCase[]): Promise<{
 
       const telefone = member?.telefone || ''
       const email = member?.email || ''
+      // Data de inclusão: prioriza a data de inclusão original do caso (da carga legada ou primeiro evento)
+      const dataInclusaoFormatada = c.data_inclusao_original
+        ? new Date(c.data_inclusao_original).toLocaleDateString('pt-BR')
+        : c.created
+          ? new Date(c.created).toLocaleDateString('pt-BR')
+          : ''
       const dataCriacao = c.created ? new Date(c.created).toLocaleDateString('pt-BR') : ''
 
       const statusMap: Record<LegalCaseStatus, string> = {
@@ -756,6 +762,7 @@ export async function exportLegalCasesToCsv(casesList?: LegalCase[]): Promise<{
         escapeCsv(c.adverso || ''),
         escapeCsv(c.adv_adverso || ''),
         escapeCsv(c.pasta_matriz || ''),
+        escapeCsv(dataInclusaoFormatada),
         escapeCsv(dataCriacao),
         escapeCsv(atendimentosCount),
         escapeCsv(emailsCount),
@@ -784,6 +791,7 @@ export async function exportLegalCasesToCsv(casesList?: LegalCase[]): Promise<{
     'Parte Adversa',
     'Advogado Parte Adversa',
     'Pasta Matriz',
+    'Data de Inclusão',
     'Data de Criação',
     'Qtd Atendimentos',
     'Qtd E-mails',

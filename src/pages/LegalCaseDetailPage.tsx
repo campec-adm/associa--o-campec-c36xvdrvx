@@ -672,14 +672,18 @@ export default function LegalCaseDetailPage() {
 
               <div>
                 <span className="text-slate-500 block text-[11px] uppercase font-semibold">
-                  Data de Abertura do Caso
+                  Data de Inclusão
                 </span>
                 <p className="text-slate-800 font-medium text-sm mt-0.5">
-                  {new Date(legalCase.created).toLocaleDateString('pt-BR')} às{' '}
-                  {new Date(legalCase.created).toLocaleTimeString('pt-BR', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
+                  {legalCase.data_inclusao_original
+                    ? new Date(legalCase.data_inclusao_original).toLocaleDateString('pt-BR')
+                    : new Date(legalCase.created).toLocaleDateString('pt-BR')}
+                  {legalCase.data_inclusao_original && (
+                    <span className="text-[11px] text-slate-400 block font-normal">
+                      Registrado no sistema em{' '}
+                      {new Date(legalCase.created).toLocaleDateString('pt-BR')}
+                    </span>
+                  )}
                 </p>
               </div>
 
