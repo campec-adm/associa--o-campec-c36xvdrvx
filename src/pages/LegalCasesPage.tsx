@@ -88,11 +88,16 @@ export default function LegalCasesPage() {
 
   // Guarda adicional em nível de página com redirecionamento e toast
   useEffect(() => {
-    if (isDiretoria === null && perfil !== 'admin') {
-      return // Aguarda verificação da diretoria
+    // Admin e Profissional têm acesso direto garantido, não aguardam diretoria
+    if (isAdmin || isProfissional) {
+      return
     }
 
-    const hasAccess = isAdmin || isProfissional || Boolean(isDiretoria)
+    if (isDiretoria === null) {
+      return // Aguarda verificação da diretoria para outros perfis
+    }
+
+    const hasAccess = Boolean(isDiretoria)
     if (!hasAccess) {
       toast({
         title: 'Acesso restrito',
@@ -102,7 +107,7 @@ export default function LegalCasesPage() {
       })
       navigate('/servicos', { replace: true })
     }
-  }, [isAdmin, isProfissional, isDiretoria, perfil, navigate, toast])
+  }, [isAdmin, isProfissional, isDiretoria, navigate, toast])
 
   const [newCaseModalOpen, setNewCaseModalOpen] = useState(false)
   const [legacyImportModalOpen, setLegacyImportModalOpen] = useState(false)

@@ -30,6 +30,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       usuario_sistema: Boolean(m.usuario_sistema ?? true),
       must_change_password: Boolean(m.must_change_password),
       avatar: String(m.avatar || ''),
+      member_id: m.member_id ? String(m.member_id) : undefined,
+      member_cpf: m.member_cpf ? String(m.member_cpf) : undefined,
+      member_nome: m.member_nome ? String(m.member_nome) : undefined,
+      service_id: m.service_id ? String(m.service_id) : undefined,
       created: String(m.created || ''),
       updated: String(m.updated || ''),
     }
@@ -42,7 +46,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
           const authRefreshData = await pb.collection('users').authRefresh<User>()
           if (authRefreshData?.record) {
-            setUser(authRefreshData.record)
+            setUser(mapAuthModel(authRefreshData.record))
             return
           }
         } catch (refreshErr: unknown) {
@@ -61,7 +65,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         const refreshed = await pb.collection('users').getOne<User>(pb.authStore.record.id)
-        setUser(refreshed)
+        setUser(mapAuthModel(refreshed))
       } catch (err: unknown) {
         const status =
           err && typeof err === 'object' && 'status' in err
@@ -88,26 +92,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }
 
   useEffect(() => {
-    if (pb.authStore.isValid && pb.authStore.record) {
-      setUser(mapAuthModel(pb.authStore.record))
-      refreshUser()
-    } else {
-      setUser(null)
+    let active = true
+
+    const initializeAuth = async () => {
+      if (pb.authStore.isValid && pb.authStore.record) {
+        // Seta imediatamente o model que já está persistido no storage local (com mapeamento completo)
+        setUser(mapAuthModel(pb.authStore.record))
+        try {
+          await refreshUser()
+        } catch (err) {
+          console.warn('[AuthContext] Falha ao renovar usuário no init:', err)
+        }
+      } else {
+        setUser(null)
+      }
+      if (active) {
+        setIsLoading(false)
+      }
     }
-    setIsLoading(false)
+
+    initializeAuth()
 
     const unsubscribe = pb.authStore.onChange((_token, model) => {
-      setUser(mapAuthModel(model))
+      if (active) {
+        setUser(mapAuthModel(model))
+      }
     })
 
     return () => {
+      active = false
       unsubscribe()
     }
   }, [])
 
   const login = async (email: string, pass: string) => {
     const authData = await pb.collection('users').authWithPassword<User>(email, pass)
-    setUser(authData.record)
+    setUser(mapAuthModel(authData.record))
   }
 
   const logout = () => {

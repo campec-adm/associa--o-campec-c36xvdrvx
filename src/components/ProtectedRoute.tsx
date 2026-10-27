@@ -5,6 +5,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { PerfilType } from '@/types/association'
 import { Loader2 } from 'lucide-react'
 import { isUserDiretoriaOrAdmin } from '@/services/notifications'
+import { useToast } from '@/hooks/use-toast'
 
 interface ProtectedRouteProps {
   children: React.ReactNode
@@ -18,16 +19,24 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   children,
   allowedPerfis,
   allowDiretoria,
-  redirectTo = '/',
+  redirectTo = '/servicos',
   deniedMessage,
 }) => {
   const { isAuthenticated, isLoading, perfil, user } = useAuth()
   const location = useLocation()
+  const { toast } = useToast()
   const [isDiretoria, setIsDiretoria] = React.useState<boolean | null>(null)
+  const deniedToastFiredRef = React.useRef(false)
 
   React.useEffect(() => {
     let active = true
+    // Se o perfil é admin ou se o perfil já está explicitamente na lista de allowedPerfis,
+    // não precisamos consultar a coleção 'diretoria'
     if (allowDiretoria && user && perfil !== 'admin') {
+      if (allowedPerfis && allowedPerfis.includes(perfil)) {
+        setIsDiretoria(false)
+        return
+      }
       isUserDiretoriaOrAdmin(user.member_cpf, perfil)
         .then((res) => {
           if (active) setIsDiretoria(res)
@@ -41,7 +50,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     return () => {
       active = false
     }
-  }, [allowDiretoria, user, perfil])
+  }, [allowDiretoria, user, perfil, allowedPerfis])
 
   if (isLoading) {
     return (
@@ -105,13 +114,29 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   const hasDiretoriaAccess = allowDiretoria ? Boolean(isDiretoria) : false
 
   if (allowedPerfis && !hasPerfilAccess && !hasDiretoriaAccess) {
+    const finalMessage =
+      deniedMessage || 'Acesso restrito: você não possui permissão para acessar este módulo.'
+
+    if (!deniedToastFiredRef.current) {
+      deniedToastFiredRef.current = true
+      toast({
+        title: 'Acesso Restrito',
+        description: finalMessage,
+        variant: 'destructive',
+      })
+    }
+
+    // Se o usuário tentar acessar um módulo restrito e a rota destino padrão for '/',
+    // evitamos jogar na raiz silenciosamente para perfis que utilizam a agenda
+    const targetRedirect =
+      redirectTo === '/' && perfil === 'profissional' ? '/servicos' : redirectTo
+
     return (
       <Navigate
-        to={redirectTo}
+        to={targetRedirect}
         state={{
           accessDenied: true,
-          message:
-            deniedMessage || 'Acesso restrito: você não possui permissão para acessar este módulo.',
+          message: finalMessage,
           from: location,
         }}
         replace
