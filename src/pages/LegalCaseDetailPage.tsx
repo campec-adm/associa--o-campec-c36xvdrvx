@@ -43,11 +43,22 @@ import {
 import {
   getLegalCaseById,
   updateLegalCase,
+  deleteLegalCase,
   getLegalCaseEvents,
   deleteLegalCaseEvent,
   getMemberAdimplenciaFull,
   AdimplenciaStatus,
 } from '@/services/legalCases'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { formatCpf } from '@/lib/cpf'
 import AdimplenciaBadge from '@/components/legal/AdimplenciaBadge'
 import NewLegalCaseEventModal from '@/components/legal/NewLegalCaseEventModal'
@@ -110,6 +121,11 @@ export default function LegalCaseDetailPage() {
   const [adimplencia, setAdimplencia] = useState<AdimplenciaStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadingAdimplencia, setLoadingAdimplencia] = useState(false)
+
+  // Exclusão de caso (restrito a admin ou diretoria)
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [deletingCase, setDeletingCase] = useState(false)
+  const isDiretorOrAdmin = isAdmin || Boolean(isDiretoria)
 
   // Modo edição de controle
   const [isEditing, setIsEditing] = useState(false)
@@ -272,6 +288,29 @@ export default function LegalCaseDetailPage() {
     setIsEditing(false)
   }
 
+  // Exclusão do caso jurídico (admin/diretoria)
+  const handleConfirmDeleteCase = async () => {
+    if (!id || !isDiretorOrAdmin) return
+    setDeletingCase(true)
+    try {
+      await deleteLegalCase(id)
+      toast({
+        title: 'Caso excluído com sucesso',
+        description: 'O caso jurídico e seus eventos foram removidos.',
+      })
+      navigate('/juridico')
+    } catch (err: unknown) {
+      console.error('Erro ao excluir caso jurídico:', err)
+      toast({
+        title: 'Falha ao excluir caso',
+        description: err instanceof Error ? err.message : 'Não foi possível excluir o caso.',
+        variant: 'destructive',
+      })
+      setDeletingCase(false)
+      setDeleteModalOpen(false)
+    }
+  }
+
   // Exclusão de evento do histórico
   const handleDeleteEvent = async (eventId: string) => {
     if (!confirm('Deseja excluir este registro do histórico?')) return
@@ -327,6 +366,21 @@ export default function LegalCaseDetailPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          {isDiretorOrAdmin && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setDeleteModalOpen(true)}
+              disabled={deletingCase}
+              className="text-xs gap-1.5 border-red-300 text-red-700 hover:bg-red-50 hover:text-red-800"
+              title="Excluir este caso jurídico e seus eventos vinculados"
+            >
+              <Trash2 className="h-3.5 w-3.5 text-red-600" />
+              Excluir Caso
+            </Button>
+          )}
+
           {!isEditing ? (
             <Button
               type="button"
@@ -987,6 +1041,54 @@ export default function LegalCaseDetailPage() {
         caseId={legalCase.id}
         onSuccess={fetchCaseData}
       />
+
+      {/* Confirmação de Exclusão do Caso (Restrito a Admin/Diretoria) */}
+      <AlertDialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
+        <AlertDialogContent className="max-w-[480px]">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-red-900 flex items-center gap-2">
+              <Trash2 className="h-5 w-5 text-red-600" />
+              Excluir Caso Jurídico
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-xs text-slate-600 space-y-2 text-left">
+              <p>
+                Tem certeza que deseja excluir o caso jurídico de{' '}
+                <strong>{legalCase.member_nome}</strong> (
+                {legalCase.tipo === 'processo' ? 'Processo' : 'Consulta'} &bull; &ldquo;
+                {legalCase.assunto}&rdquo;)?
+              </p>
+              {events.length > 0 ? (
+                <p className="p-2.5 rounded bg-amber-50 border border-amber-200 text-amber-900 font-medium">
+                  Atenção: Este caso possui <strong>{events.length}</strong> evento(s) no histórico
+                  que também serão removidos definitivamente.
+                </p>
+              ) : (
+                <p className="p-2.5 rounded bg-slate-50 border border-slate-200 text-slate-700">
+                  Este caso não possui eventos registrados no histórico.
+                </p>
+              )}
+              <p className="text-red-700 font-medium">Esta ação é irreversível.</p>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingCase} className="text-xs">
+              Cancelar
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDeleteCase}
+              disabled={deletingCase}
+              className="bg-red-600 hover:bg-red-700 text-white text-xs gap-1.5"
+            >
+              {deletingCase ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
+              {deletingCase ? 'Excluindo...' : 'Sim, Excluir Caso'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

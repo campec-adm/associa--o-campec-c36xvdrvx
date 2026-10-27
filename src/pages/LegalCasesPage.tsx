@@ -34,7 +34,15 @@ import {
   batchGetMemberAdimplencia,
   AdimplenciaStatus,
   findLegalCaseByCpf,
+  findLegalCasesByCpf,
 } from '@/services/legalCases'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog'
 import { searchMembersAutocomplete } from '@/services/diretoria'
 import { formatCpf, normalizeCpf } from '@/lib/cpf'
 import AdimplenciaBadge from '@/components/legal/AdimplenciaBadge'
@@ -116,6 +124,12 @@ export default function LegalCasesPage() {
   const [initialNomeForModal, setInitialNomeForModal] = useState<string>('')
   const [fromAgendaModal, setFromAgendaModal] = useState(false)
 
+  // Modal de Seleção quando houver múltiplos casos para o mesmo CPF da Agenda
+  const [multipleCasesModalOpen, setMultipleCasesModalOpen] = useState(false)
+  const [candidateCases, setCandidateCases] = useState<LegalCase[]>([])
+  const [candidateMemberName, setCandidateMemberName] = useState('')
+  const [candidateCpf, setCandidateCpf] = useState('')
+
   // Carregar casos
   const fetchCases = useCallback(async () => {
     setLoading(true)
@@ -169,20 +183,37 @@ export default function LegalCasesPage() {
       const clean = normalizeCpf(cpfParam)
       if (!clean) return
 
-      // 1. Verificar se já existe caso aberto para este CPF
+      // 1. Verificar se já existem casos cadastrados para este CPF
       try {
-        const existingCase = await findLegalCaseByCpf(clean)
-        if (existingCase) {
-          // Já existe caso: redirecionar para o detalhe desse caso
-          toast({
-            title: 'Caso localizado',
-            description: `Abrindo caso jurídico de ${existingCase.member_nome}.`,
-          })
+        const matchingCases = await findLegalCasesByCpf(clean)
+
+        if (matchingCases.length > 1) {
+          // Mais de um caso: abrir modal de seleção com a lista de casos do associado
+          const targetName =
+            searchParams.get('nome') || matchingCases[0]?.member_nome || 'Associado'
+          setCandidateCases(matchingCases)
+          setCandidateMemberName(targetName)
+          setCandidateCpf(clean)
+          setMultipleCasesModalOpen(true)
+
           // Limpa query param para não reabrir em loop
           searchParams.delete('cpf')
           searchParams.delete('nome')
           setSearchParams(searchParams, { replace: true })
-          navigate(`/juridico/${existingCase.id}`)
+          return
+        }
+
+        if (matchingCases.length === 1) {
+          // Exatamente um caso: manter comportamento atual de abrir direto
+          const singleCase = matchingCases[0]
+          toast({
+            title: 'Caso localizado',
+            description: `Abrindo caso jurídico de ${singleCase.member_nome}.`,
+          })
+          searchParams.delete('cpf')
+          searchParams.delete('nome')
+          setSearchParams(searchParams, { replace: true })
+          navigate(`/juridico/${singleCase.id}`)
           return
         }
 
@@ -646,6 +677,157 @@ export default function LegalCasesPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Modal de Seleção de Caso (quando houver múltiplos casos para o associado da Agenda) */}
+      <Dialog open={multipleCasesModalOpen} onOpenChange={setMultipleCasesModalOpen}>
+        <DialogContent className="max-w-[720px] rounded-xl border-t-4 border-t-[#0F3A4D] p-6 shadow-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-[#0F3A4D] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Scale className="h-5 w-5 text-teal-700" />
+                <span>Casos Jurídicos do Associado</span>
+              </div>
+              <Badge className="bg-teal-50 text-teal-900 border-teal-200 text-xs">
+                {candidateCases.length} casos encontrados
+              </Badge>
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 text-xs">
+            <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <span className="text-slate-500 block text-[10px] uppercase font-semibold">
+                  Associado / Agendado
+                </span>
+                <span className="font-bold text-slate-900 text-sm">{candidateMemberName}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block text-[10px] uppercase font-semibold">
+                  CPF
+                </span>
+                <span className="font-mono text-slate-800 font-semibold">
+                  {candidateCpf ? formatCpf(candidateCpf) : 'Não informado'}
+                </span>
+              </div>
+            </div>
+
+            <p className="text-slate-600">
+              Foram localizados múltiplos registros de consulta ou processo para este associado.
+              Selecione qual caso deseja visualizar:
+            </p>
+
+            <div className="max-h-80 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100 bg-white">
+              {candidateCases.map((c, idx) => {
+                const dataInclusao = c.data_inclusao_original
+                  ? new Date(c.data_inclusao_original).toLocaleDateString('pt-BR')
+                  : c.created
+                    ? new Date(c.created).toLocaleDateString('pt-BR')
+                    : '—'
+
+                return (
+                  <div
+                    key={c.id}
+                    onClick={() => {
+                      setMultipleCasesModalOpen(false)
+                      navigate(`/juridico/${c.id}`)
+                    }}
+                    className="p-3.5 hover:bg-teal-50/60 cursor-pointer transition-colors flex items-center justify-between gap-3 group"
+                  >
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {idx === 0 && (
+                          <Badge className="bg-emerald-100 text-emerald-900 border-emerald-300 text-[10px] font-bold">
+                            Mais recente
+                          </Badge>
+                        )}
+                        <Badge
+                          className={
+                            c.tipo === 'processo'
+                              ? 'bg-purple-50 text-purple-800 border-purple-200 text-[10px]'
+                              : 'bg-teal-50 text-teal-800 border-teal-200 text-[10px]'
+                          }
+                        >
+                          {c.tipo === 'processo' ? 'Processo' : 'Consulta'}
+                        </Badge>
+                        {getStatusBadge(c.status)}
+                        {c.status_origem && (
+                          <span className="text-[10px] text-slate-400 font-medium">
+                            ({c.status_origem})
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="font-semibold text-slate-900 group-hover:text-teal-900 text-xs">
+                        {c.assunto}
+                      </div>
+
+                      <div className="flex items-center gap-4 text-[11px] text-slate-500">
+                        <span>
+                          Inclusão: <strong>{dataInclusao}</strong>
+                        </span>
+                        {c.registrado_por && (
+                          <span>
+                            Responsável: <strong>{c.registrado_por}</strong>
+                          </span>
+                        )}
+                        {c.numero_processo && (
+                          <span className="font-mono">
+                            Proc: <strong>{c.numero_processo}</strong>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-8 text-xs font-semibold border-teal-300 text-teal-800 hover:bg-teal-100/70 shrink-0 gap-1"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setMultipleCasesModalOpen(false)
+                        navigate(`/juridico/${c.id}`)
+                      }}
+                    >
+                      <span>Abrir</span>
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+
+          <DialogFooter className="flex flex-row items-center justify-between sm:justify-between pt-2 border-t border-slate-100">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setMultipleCasesModalOpen(false)
+                setInitialCpfForModal(formatCpf(candidateCpf))
+                setInitialNomeForModal(candidateMemberName)
+                setFromAgendaModal(true)
+                setNewCaseModalOpen(true)
+              }}
+              className="text-xs text-teal-800 border-teal-300 hover:bg-teal-50 gap-1"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Criar Novo Caso</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setMultipleCasesModalOpen(false)}
+              className="text-xs text-slate-600"
+            >
+              Fechar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Modal Criar Novo Caso */}
       <NewLegalCaseModal

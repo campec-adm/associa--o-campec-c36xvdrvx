@@ -503,7 +503,7 @@ export async function getLegalCaseById(id: string): Promise<LegalCase> {
 }
 
 /**
- * Busca caso jurídico existente por CPF
+ * Busca caso jurídico existente por CPF (caso único mais recente por data de inclusão/criação)
  */
 export async function findLegalCaseByCpf(cpf: string): Promise<LegalCase | null> {
   const clean = normalizeCpf(cpf)
@@ -511,12 +511,30 @@ export async function findLegalCaseByCpf(cpf: string): Promise<LegalCase | null>
   try {
     const res = await pb.collection('legal_cases').getList<LegalCase>(1, 1, {
       filter: `member_cpf = '${clean}' || member_cpf = '${formatCpf(clean)}'`,
-      sort: '-created',
+      sort: '-data_inclusao_original,-created',
       expand: 'member',
     })
     return res.items[0] || null
   } catch {
     return null
+  }
+}
+
+/**
+ * Busca todos os casos jurídicos vinculados a um CPF (ordenados pelos mais recentes)
+ */
+export async function findLegalCasesByCpf(cpf: string): Promise<LegalCase[]> {
+  const clean = normalizeCpf(cpf)
+  if (!clean) return []
+  try {
+    return await pb.collection('legal_cases').getFullList<LegalCase>({
+      filter: `member_cpf = '${clean}' || member_cpf = '${formatCpf(clean)}'`,
+      sort: '-data_inclusao_original,-created',
+      expand: 'member',
+    })
+  } catch (err) {
+    console.warn('Erro ao buscar casos por CPF:', err)
+    return []
   }
 }
 
@@ -654,6 +672,26 @@ export async function createLegalCaseEvent(data: {
  */
 export async function deleteLegalCaseEvent(id: string): Promise<boolean> {
   return await pb.collection('legal_case_events').delete(id)
+}
+
+/**
+ * Exclusão de caso jurídico e de seus eventos vinculados
+ */
+export async function deleteLegalCase(id: string): Promise<boolean> {
+  // 1. Remover eventos vinculados primeiro
+  try {
+    const events = await pb.collection('legal_case_events').getFullList<LegalCaseEvent>({
+      filter: `case = '${id}'`,
+    })
+    for (const evt of events) {
+      await pb.collection('legal_case_events').delete(evt.id)
+    }
+  } catch (err) {
+    console.warn('Erro ao remover eventos vinculados do caso:', err)
+  }
+
+  // 2. Remover o caso jurídico
+  return await pb.collection('legal_cases').delete(id)
 }
 
 /**
