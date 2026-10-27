@@ -40,6 +40,9 @@ import { formatCpf, normalizeCpf } from '@/lib/cpf'
 import AdimplenciaBadge from '@/components/legal/AdimplenciaBadge'
 import NewLegalCaseModal from '@/components/legal/NewLegalCaseModal'
 import { useToast } from '@/hooks/use-toast'
+import { useAuth } from '@/contexts/AuthContext'
+import LegalLegacyImportModal from '@/components/legal/LegalLegacyImportModal'
+import { Upload } from 'lucide-react'
 
 export default function LegalCasesPage() {
   const navigate = useNavigate()
@@ -59,7 +62,11 @@ export default function LegalCasesPage() {
   const [adimplenciaMap, setAdimplenciaMap] = useState<Record<string, AdimplenciaStatus>>({})
 
   // Modal Novo Caso
+  const { user } = useAuth()
+  const isAdmin = user?.perfil === 'admin'
+
   const [newCaseModalOpen, setNewCaseModalOpen] = useState(false)
+  const [legacyImportModalOpen, setLegacyImportModalOpen] = useState(false)
   const [initialMemberForModal, setInitialMemberForModal] = useState<Member | null>(null)
   const [initialCpfForModal, setInitialCpfForModal] = useState<string>('')
   const [initialNomeForModal, setInitialNomeForModal] = useState<string>('')
@@ -241,6 +248,19 @@ export default function LegalCasesPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          {isAdmin && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setLegacyImportModalOpen(true)}
+              className="text-xs gap-1.5 border-teal-300 hover:bg-teal-50 text-teal-900 font-semibold"
+            >
+              <Upload className="h-3.5 w-3.5 text-teal-700" />
+              Importar carga legada
+            </Button>
+          )}
+
           <Button
             type="button"
             variant="outline"
@@ -577,6 +597,17 @@ export default function LegalCasesPage() {
         initialNome={initialNomeForModal}
         fromAgenda={fromAgendaModal}
       />
+
+      {/* Modal de Importação de Carga Legada */}
+      {isAdmin && (
+        <LegalLegacyImportModal
+          open={legacyImportModalOpen}
+          onOpenChange={setLegacyImportModalOpen}
+          onImportComplete={() => {
+            fetchCases()
+          }}
+        />
+      )}
     </div>
   )
 }

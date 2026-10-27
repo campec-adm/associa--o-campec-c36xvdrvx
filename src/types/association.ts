@@ -726,6 +726,9 @@ export interface LegalCaseEvent {
   autor?: string
   created: string
   updated: string
+  expand?: {
+    case?: LegalCase
+  }
 }
 
 export interface LegalCase {
