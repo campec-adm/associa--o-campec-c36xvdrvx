@@ -16,7 +16,7 @@ import {
 } from '@/lib/competencia'
 
 export interface AdimplenciaStatus {
-  status: 'adimplente' | 'inadimplente' | 'isento' | 'nao_socio'
+  status: 'adimplente' | 'inadimplente' | 'isento' | 'nao_socio' | 'nao_calculado'
   label: string
   detalhe?: string
   competenciaMaisAntigaAtraso?: string
@@ -24,17 +24,79 @@ export interface AdimplenciaStatus {
 }
 
 /**
- * Calcula a adimplência completa de um associado ou não sócio:
- * - Isenção vem do vínculo ('funcionario' ou 'diretoria')
- * - Regra consolidada: pendência do mês corrente NÃO conta como atraso
- * - Inadimplência: apenas competências vencidas (meses anteriores) não pagas
- * - Identifica a competência mais antiga em atraso (ex: "03/2026")
+ * Função utilitária de sleep com suporte a backoff
  */
-export async function getMemberAdimplenciaFull(
-  memberId?: string,
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/**
+ * Identifica erro 429 Too Many Requests / Rate Limit
+ */
+function isTooManyRequests(err: unknown): boolean {
+  if (!err) return false
+  const status =
+    (err as { status?: number; statusCode?: number })?.status ||
+    (err as { statusCode?: number })?.statusCode
+  if (status === 429) return true
+  const msg = String((err as { message?: string })?.message || '').toLowerCase()
+  return msg.includes('429') || msg.includes('too many requests') || msg.includes('rate limit')
+}
+
+/**
+ * Executa uma requisição com retry e backoff curto para tratamento resiliente de 429
+ */
+async function retryOn429<T>(fn: () => Promise<T>, maxRetries = 3, baseDelayMs = 300): Promise<T> {
+  let attempt = 0
+  while (true) {
+    try {
+      return await fn()
+    } catch (err) {
+      attempt++
+      if (attempt < maxRetries && isTooManyRequests(err)) {
+        const wait = baseDelayMs * Math.pow(2, attempt - 1) + Math.random() * 100
+        console.warn(
+          `[Adimplência] Rate limit 429 detectado. Tentativa ${attempt}/${maxRetries} após ${wait.toFixed(0)}ms`,
+        )
+        await sleep(wait)
+        continue
+      }
+      throw err
+    }
+  }
+}
+
+/**
+ * Executa tarefas com limite estrito de concorrência (fila de concorrência ~5)
+ */
+async function mapConcurrent<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length)
+  let currentIndex = 0
+
+  const pool = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (currentIndex < items.length) {
+      const idx = currentIndex++
+      results[idx] = await worker(items[idx], idx)
+    }
+  })
+
+  await Promise.all(pool)
+  return results
+}
+
+/**
+ * Computa em memória a adimplência a partir dos dados do associado e da lista de pagamentos pendentes/atrasados.
+ */
+export function computeMemberAdimplenciaFromPayments(
+  memberId?: string | null,
   memberObj?: Partial<Member> | null,
-): Promise<AdimplenciaStatus> {
-  if (!memberId) {
+  unpaidPayments?: Payment[],
+): AdimplenciaStatus {
+  if (!memberId && !memberObj?.id) {
     return {
       status: 'nao_socio',
       label: 'Não Sócio',
@@ -43,13 +105,83 @@ export async function getMemberAdimplenciaFull(
     }
   }
 
+  // Isenção por vínculo
+  if (memberObj?.vinculo === 'funcionario' || memberObj?.vinculo === 'diretoria') {
+    const vinculoLabel = memberObj.vinculo === 'funcionario' ? 'Funcionário' : 'Diretoria'
+    return {
+      status: 'isento',
+      label: `Isento (${vinculoLabel})`,
+      detalhe: `Isento por vínculo de ${vinculoLabel}`,
+      atrasadosCount: 0,
+    }
+  }
+
+  const payments = unpaidPayments || []
+  const referenceDate = new Date()
+  const atrasadas: Payment[] = []
+
+  for (const p of payments) {
+    if (p.status === 'pago') continue
+    const isVencido = isCompetenciaVencida(p.mes_referencia, referenceDate)
+    const isCorrente = isCompetenciaMesCorrente(p.mes_referencia, referenceDate)
+
+    if (isVencido && !isCorrente) {
+      atrasadas.push(p)
+    }
+  }
+
+  if (atrasadas.length > 0) {
+    // Ordena da competência mais antiga para a mais recente
+    atrasadas.sort((a, b) => String(a.mes_referencia).localeCompare(String(b.mes_referencia)))
+    const oldest = atrasadas[0]
+    const compLabel = formatCompetenciaAbrev(oldest.mes_referencia)
+    return {
+      status: 'inadimplente',
+      label: `Inadimplente desde ${compLabel}`,
+      detalhe: `${atrasadas.length} mensalidade(s) vencida(s) em atraso`,
+      competenciaMaisAntigaAtraso: compLabel,
+      atrasadosCount: atrasadas.length,
+    }
+  }
+
+  return {
+    status: 'adimplente',
+    label: 'Adimplente',
+    detalhe: 'Sem pendências vencidas',
+    atrasadosCount: 0,
+  }
+}
+
+/**
+ * Calcula a adimplência completa de um associado ou não sócio:
+ * - Isenção vem do vínculo ('funcionario' ou 'diretoria')
+ * - Regra consolidada: pendência do mês corrente NÃO conta como atraso
+ * - Inadimplência: apenas competências vencidas (meses anteriores) não pagas
+ * - Identifica a competência mais antiga em atraso (ex: "03/2026")
+ * - Usa retry/backoff curto perante 429 e retorna 'nao_calculado' em caso de falha persistente
+ */
+export async function getMemberAdimplenciaFull(
+  memberId?: string,
+  memberObj?: Partial<Member> | null,
+): Promise<AdimplenciaStatus> {
+  if (!memberId && !memberObj?.id) {
+    return {
+      status: 'nao_socio',
+      label: 'Não Sócio',
+      detalhe: 'Não associado',
+      atrasadosCount: 0,
+    }
+  }
+
+  const targetMemberId = memberId || memberObj?.id
+
   try {
     let member = memberObj
     if (!member || !member.vinculo) {
       try {
-        member = await pb.collection('members').getOne<Member>(memberId)
+        member = await retryOn429(() => pb.collection('members').getOne<Member>(targetMemberId!))
       } catch {
-        // Se falhar o getOne, prossegue
+        // Se falhar o getOne, prossegue com memberObj parcial
       }
     }
 
@@ -64,52 +196,197 @@ export async function getMemberAdimplenciaFull(
       }
     }
 
-    const payments = await pb.collection('payments').getFullList<Payment>({
-      filter: `member = '${memberId}' && (status = 'atrasado' || status = 'pendente')`,
-      sort: 'mes_referencia',
-    })
+    const payments = await retryOn429(() =>
+      pb.collection('payments').getFullList<Payment>({
+        filter: `member = '${targetMemberId}' && (status = 'atrasado' || status = 'pendente')`,
+        sort: 'mes_referencia',
+      }),
+    )
 
-    const referenceDate = new Date()
-    const atrasadas: Payment[] = []
-
-    for (const p of payments) {
-      if (p.status === 'pago') continue
-      const isVencido = isCompetenciaVencida(p.mes_referencia, referenceDate)
-      const isCorrente = isCompetenciaMesCorrente(p.mes_referencia, referenceDate)
-
-      if (isVencido && !isCorrente) {
-        atrasadas.push(p)
-      }
-    }
-
-    if (atrasadas.length > 0) {
-      // Ordena pelas competências mais antigas para exibir a mais antiga em atraso
-      const oldest = atrasadas[0]
-      const compLabel = formatCompetenciaAbrev(oldest.mes_referencia)
-      return {
-        status: 'inadimplente',
-        label: `Inadimplente desde ${compLabel}`,
-        detalhe: `${atrasadas.length} mensalidade(s) vencida(s) em atraso`,
-        competenciaMaisAntigaAtraso: compLabel,
-        atrasadosCount: atrasadas.length,
-      }
-    }
-
-    return {
-      status: 'adimplente',
-      label: 'Adimplente',
-      detalhe: 'Sem pendências vencidas',
-      atrasadosCount: 0,
-    }
+    return computeMemberAdimplenciaFromPayments(targetMemberId, member, payments)
   } catch (err) {
     console.warn('Erro ao consultar adimplência do associado:', err)
     return {
-      status: 'adimplente',
-      label: 'Adimplente',
-      detalhe: 'Situação regular',
+      status: 'nao_calculado',
+      label: 'Não calculado',
+      detalhe: 'Não foi possível verificar as mensalidades no momento',
       atrasadosCount: 0,
     }
   }
+}
+
+/**
+ * Calcula a adimplência em LOTE para múltiplos casos/associados de uma vez:
+ * 1. Coleta os member IDs únicos que precisam de verificação (exclui não-sócios e vínculos isentos conhecidos).
+ * 2. Agrupa os IDs em lotes de até ~25-30 para buscar mensalidades pendentes/atrasadas com poucas chamadas PocketBase.
+ * 3. Se houver falha na busca em lote, recorre à busca individual com limite de concorrência (~5) e retry para 429.
+ * 4. Computa em memória e devolve um mapa associando a chave do associado/caso ao seu AdimplenciaStatus.
+ */
+export async function batchGetMemberAdimplencia(
+  targets: Array<{
+    key: string
+    memberId?: string | null
+    memberObj?: Partial<Member> | null
+  }>,
+): Promise<Record<string, AdimplenciaStatus>> {
+  const result: Record<string, AdimplenciaStatus> = {}
+  if (!targets || targets.length === 0) return result
+
+  // 1. Classificação inicial rápida (não-sócios e vínculos conhecidos em memória)
+  const pendingMemberIds = new Set<string>()
+  const memberObjsById: Record<string, Partial<Member>> = {}
+
+  for (const t of targets) {
+    const memId = t.memberId || t.memberObj?.id
+    if (!memId) {
+      result[t.key] = {
+        status: 'nao_socio',
+        label: 'Não Sócio',
+        detalhe: 'Não associado',
+        atrasadosCount: 0,
+      }
+      continue
+    }
+
+    if (t.memberObj) {
+      memberObjsById[memId] = t.memberObj
+    }
+
+    // Isenção já conhecida em memória
+    if (t.memberObj?.vinculo === 'funcionario' || t.memberObj?.vinculo === 'diretoria') {
+      const vinculoLabel = t.memberObj.vinculo === 'funcionario' ? 'Funcionário' : 'Diretoria'
+      result[t.key] = {
+        status: 'isento',
+        label: `Isento (${vinculoLabel})`,
+        detalhe: `Isento por vínculo de ${vinculoLabel}`,
+        atrasadosCount: 0,
+      }
+      continue
+    }
+
+    pendingMemberIds.add(memId)
+  }
+
+  if (pendingMemberIds.size === 0) {
+    return result
+  }
+
+  // 2. Para os que faltam dados de vínculo, tenta preencher via batch de members (se necessário)
+  const idsNeedingMemberFetch = Array.from(pendingMemberIds).filter(
+    (id) => !memberObjsById[id]?.vinculo,
+  )
+  if (idsNeedingMemberFetch.length > 0) {
+    const CHUNK_SIZE = 25
+    for (let i = 0; i < idsNeedingMemberFetch.length; i += CHUNK_SIZE) {
+      const slice = idsNeedingMemberFetch.slice(i, i + CHUNK_SIZE)
+      const filterExpr = slice.map((id) => `id = '${id}'`).join(' || ')
+      try {
+        const membersList = await retryOn429(() =>
+          pb.collection('members').getFullList<Member>({
+            filter: filterExpr,
+            fields: 'id,nome,cpf,vinculo,categoria',
+          }),
+        )
+        for (const m of membersList) {
+          memberObjsById[m.id] = m
+          // Se for isento, resolve de imediato
+          if (m.vinculo === 'funcionario' || m.vinculo === 'diretoria') {
+            const vinculoLabel = m.vinculo === 'funcionario' ? 'Funcionário' : 'Diretoria'
+            const isentoStatus: AdimplenciaStatus = {
+              status: 'isento',
+              label: `Isento (${vinculoLabel})`,
+              detalhe: `Isento por vínculo de ${vinculoLabel}`,
+              atrasadosCount: 0,
+            }
+            // Atribui a todos os targets com este memberId
+            for (const t of targets) {
+              if (t.memberId === m.id || t.memberObj?.id === m.id) {
+                result[t.key] = isentoStatus
+              }
+            }
+            pendingMemberIds.delete(m.id)
+          }
+        }
+      } catch (err) {
+        console.warn('Falha ao buscar dados de membros em lote:', err)
+      }
+    }
+  }
+
+  // 3. Busca das mensalidades não pagas (pendente ou atrasado) agrupadas por member
+  const paymentsByMember: Record<string, Payment[]> = {}
+  const memberIdsForPayments = Array.from(pendingMemberIds)
+
+  if (memberIdsForPayments.length > 0) {
+    const BATCH_SIZE = 25
+    const batchChunks: string[][] = []
+    for (let i = 0; i < memberIdsForPayments.length; i += BATCH_SIZE) {
+      batchChunks.push(memberIdsForPayments.slice(i, i + BATCH_SIZE))
+    }
+
+    // Processa os blocos de pagamentos com fila de concorrência limitada (~5)
+    await mapConcurrent(batchChunks, 5, async (chunk) => {
+      const memberOrFilter = chunk.map((id) => `member = '${id}'`).join(' || ')
+      const fullFilter = `(${memberOrFilter}) && (status = 'atrasado' || status = 'pendente')`
+
+      try {
+        const payments = await retryOn429(() =>
+          pb.collection('payments').getFullList<Payment>({
+            filter: fullFilter,
+            sort: 'mes_referencia',
+          }),
+        )
+        for (const p of payments) {
+          if (p.member) {
+            if (!paymentsByMember[p.member]) paymentsByMember[p.member] = []
+            paymentsByMember[p.member].push(p)
+          }
+        }
+      } catch (err) {
+        console.warn(
+          'Erro ao buscar pagamentos em lote, tentando fallback individual controlado:',
+          err,
+        )
+        // Fallback: busca por membro isolado com concorrência máxima 5
+        await mapConcurrent(chunk, 5, async (id) => {
+          try {
+            const singlePayments = await retryOn429(() =>
+              pb.collection('payments').getFullList<Payment>({
+                filter: `member = '${id}' && (status = 'atrasado' || status = 'pendente')`,
+                sort: 'mes_referencia',
+              }),
+            )
+            paymentsByMember[id] = singlePayments
+          } catch {
+            // Em caso de erro irrecuperável, marca como indefinido para gerar status 'nao_calculado'
+            paymentsByMember[id] = []
+          }
+        })
+      }
+    })
+  }
+
+  // 4. Computa a adimplência para todos os targets restantes
+  for (const t of targets) {
+    if (result[t.key]) continue // já resolvido
+
+    const memId = t.memberId || t.memberObj?.id
+    if (!memId) {
+      result[t.key] = {
+        status: 'nao_socio',
+        label: 'Não Sócio',
+        detalhe: 'Não associado',
+        atrasadosCount: 0,
+      }
+      continue
+    }
+
+    const memObj = memberObjsById[memId] || t.memberObj
+    const unpaid = paymentsByMember[memId] || []
+    result[t.key] = computeMemberAdimplenciaFromPayments(memId, memObj, unpaid)
+  }
+
+  return result
 }
 
 /**
@@ -405,12 +682,23 @@ export async function exportLegalCasesToCsv(casesList?: LegalCase[]): Promise<{
     cases = res
   }
 
+  // Carregar adimplência em lote para todos os casos da exportação
+  const adimplenciaTargets = cases.map((c) => ({
+    key: c.id,
+    memberId: c.member || c.expand?.member?.id,
+    memberObj: c.expand?.member,
+  }))
+  const adimplenciaMap = await batchGetMemberAdimplencia(adimplenciaTargets)
+
   // Enriquecer cada caso com eventos e status de adimplência
   const rows = await Promise.all(
     cases.map(async (c) => {
       const member = c.expand?.member
-      const memberId = c.member || member?.id
-      const adimp = await getMemberAdimplenciaFull(memberId, member)
+      const adimp = adimplenciaMap[c.id] || {
+        status: 'nao_calculado',
+        label: 'Não calculado',
+        atrasadosCount: 0,
+      }
 
       let atendimentosCount = c.eventCount?.atendimentos ?? 0
       let emailsCount = c.eventCount?.emails ?? 0

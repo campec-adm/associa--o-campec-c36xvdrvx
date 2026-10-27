@@ -76,7 +76,21 @@ export const AdimplenciaBadge: React.FC<AdimplenciaBadgeProps> = ({
     )
   }
 
-  // 4. ADIMPLENTE: verde com check
+  // 4. NÃO CALCULADO: cinza neutro discreto com tooltip explicativo
+  if (statusInfo.status === 'nao_calculado') {
+    return (
+      <Badge
+        variant="outline"
+        className={`bg-slate-100 text-slate-600 border-slate-300 font-medium text-xs py-0.5 px-2.5 gap-1.5 ${className}`}
+        title={statusInfo.detalhe || 'Adimplência não calculada no momento'}
+      >
+        {showIcon && <HelpCircle className="h-3.5 w-3.5 text-slate-400" />}
+        <span>Não calculado</span>
+      </Badge>
+    )
+  }
+
+  // 5. ADIMPLENTE: verde com check
   return (
     <Badge
       className={`bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100 font-semibold text-xs py-0.5 px-2.5 gap-1.5 shadow-xs ${className}`}

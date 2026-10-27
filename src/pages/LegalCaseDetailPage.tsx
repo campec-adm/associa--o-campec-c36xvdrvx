@@ -86,8 +86,11 @@ export default function LegalCaseDetailPage() {
   const fetchCaseData = useCallback(async () => {
     if (!id) return
     setLoading(true)
+
+    // 1. Busca do caso jurídico — SOMENTE a falha desta requisição dispara "Caso não encontrado"
+    let caseItem: LegalCase
     try {
-      const caseItem = await getLegalCaseById(id)
+      caseItem = await getLegalCaseById(id)
       setLegalCase(caseItem)
       setEditTipo(caseItem.tipo)
       setEditProcesso(caseItem.numero_processo || '')
@@ -101,32 +104,55 @@ export default function LegalCaseDetailPage() {
       setEditAdverso(caseItem.adverso || '')
       setEditAdvAdverso(caseItem.adv_adverso || '')
       setEditPastaMatriz(caseItem.pasta_matriz || '')
-
-      // Carregar histórico de eventos
-      const eventsList = await getLegalCaseEvents(id)
-      setEvents(eventsList)
-
-      // Carregar status de adimplência do associado
-      const member = caseItem.expand?.member
-      const memberId = caseItem.member || member?.id
-      if (memberId || member) {
-        setLoadingAdimplencia(true)
-        const adimp = await getMemberAdimplenciaFull(memberId, member)
-        setAdimplencia(adimp)
-        setLoadingAdimplencia(false)
-      } else {
-        setAdimplencia(null)
-      }
     } catch (err) {
-      console.error('Erro ao carregar detalhes do caso jurídico:', err)
+      console.error('Erro ao carregar caso jurídico por ID:', err)
       toast({
         title: 'Caso não encontrado',
         description: 'Não foi possível carregar os dados deste caso jurídico.',
         variant: 'destructive',
       })
       navigate('/juridico')
-    } finally {
       setLoading(false)
+      return
+    }
+
+    setLoading(false)
+
+    // 2. Carregar histórico de eventos em paralelo sem derrubar a tela
+    try {
+      const eventsList = await getLegalCaseEvents(id)
+      setEvents(eventsList)
+    } catch (err) {
+      console.warn('Erro ao carregar eventos do caso:', err)
+      setEvents([])
+    }
+
+    // 3. Carregar status de adimplência de forma isolada: falha nunca derruba a página nem mostra alerta destrutivo
+    const member = caseItem.expand?.member
+    const memberId = caseItem.member || member?.id
+    if (memberId || member) {
+      setLoadingAdimplencia(true)
+      try {
+        const adimp = await getMemberAdimplenciaFull(memberId, member)
+        setAdimplencia(adimp)
+      } catch (err) {
+        console.warn('Erro ao calcular adimplência no detalhe do caso:', err)
+        setAdimplencia({
+          status: 'nao_calculado',
+          label: 'Não calculado',
+          detalhe: 'Não foi possível verificar as mensalidades no momento',
+          atrasadosCount: 0,
+        })
+      } finally {
+        setLoadingAdimplencia(false)
+      }
+    } else {
+      setAdimplencia({
+        status: 'nao_socio',
+        label: 'Não Sócio',
+        detalhe: 'Não associado',
+        atrasadosCount: 0,
+      })
     }
   }, [id, navigate, toast])
 

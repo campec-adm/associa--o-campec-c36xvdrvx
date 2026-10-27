@@ -31,7 +31,7 @@ import { LegalCase, LegalCaseStatus, LegalCaseTipo, Member } from '@/types/assoc
 import {
   getLegalCases,
   exportLegalCasesToCsv,
-  getMemberAdimplenciaFull,
+  batchGetMemberAdimplencia,
   AdimplenciaStatus,
   findLegalCaseByCpf,
 } from '@/services/legalCases'
@@ -75,6 +75,7 @@ export default function LegalCasesPage() {
   // Carregar casos
   const fetchCases = useCallback(async () => {
     setLoading(true)
+    let fetchedCases: LegalCase[] = []
     try {
       const res = await getLegalCases({
         search,
@@ -82,20 +83,8 @@ export default function LegalCasesPage() {
         tipo: tipoFilter,
         perPage: 100,
       })
-      setCases(res.items)
-
-      // Carregar adimplência em paralelo para os associados da lista
-      const map: Record<string, AdimplenciaStatus> = {}
-      await Promise.all(
-        res.items.map(async (c) => {
-          const key = c.member || c.member_cpf || c.id
-          if (!map[key]) {
-            const adimp = await getMemberAdimplenciaFull(c.member, c.expand?.member)
-            map[key] = adimp
-          }
-        }),
-      )
-      setAdimplenciaMap((prev) => ({ ...prev, ...map }))
+      fetchedCases = res.items
+      setCases(fetchedCases)
     } catch (err) {
       console.error('Erro ao buscar casos jurídicos:', err)
       toast({
@@ -103,8 +92,23 @@ export default function LegalCasesPage() {
         description: 'Não foi possível carregar os casos jurídicos.',
         variant: 'destructive',
       })
+      setLoading(false)
+      return
     } finally {
       setLoading(false)
+    }
+
+    // Carregar adimplência em LOTE otimizado (sem rajada de chamadas ao backend)
+    try {
+      const targets = fetchedCases.map((c) => ({
+        key: c.member || c.member_cpf || c.id,
+        memberId: c.member || c.expand?.member?.id,
+        memberObj: c.expand?.member,
+      }))
+      const map = await batchGetMemberAdimplencia(targets)
+      setAdimplenciaMap((prev) => ({ ...prev, ...map }))
+    } catch (err) {
+      console.warn('Erro ao carregar adimplência da lista em lote:', err)
     }
   }, [search, statusFilter, tipoFilter, toast])
 
