@@ -474,17 +474,27 @@ export async function getLegalCases(params?: {
  * Busca caso jurídico por ID com dados expandidos do associado
  */
 export async function getLegalCaseById(id: string): Promise<LegalCase> {
-  const caseItem = await pb.collection('legal_cases').getOne<LegalCase>(id, {
-    expand: 'member',
-  })
+  const caseItem = await retryOn429(
+    () =>
+      pb.collection('legal_cases').getOne<LegalCase>(id, {
+        expand: 'member',
+      }),
+    3,
+    300,
+  )
 
   // Se tiver member_cpf mas não tiver member associado, tenta localizar em members
   if (!caseItem.expand?.member && caseItem.member_cpf) {
     try {
       const clean = normalizeCpf(caseItem.member_cpf)
-      const found = await pb
-        .collection('members')
-        .getFirstListItem<Member>(`cpf = '${clean}' || cpf = '${formatCpf(clean)}'`)
+      const found = await retryOn429(
+        () =>
+          pb
+            .collection('members')
+            .getFirstListItem<Member>(`cpf = '${clean}' || cpf = '${formatCpf(clean)}'`),
+        2,
+        200,
+      )
       if (found) {
         caseItem.expand = { ...caseItem.expand, member: found }
         if (!caseItem.member) {
@@ -527,11 +537,16 @@ export async function findLegalCasesByCpf(cpf: string): Promise<LegalCase[]> {
   const clean = normalizeCpf(cpf)
   if (!clean) return []
   try {
-    return await pb.collection('legal_cases').getFullList<LegalCase>({
-      filter: `member_cpf = '${clean}' || member_cpf = '${formatCpf(clean)}'`,
-      sort: '-data_inclusao_original,-created',
-      expand: 'member',
-    })
+    return await retryOn429(
+      () =>
+        pb.collection('legal_cases').getFullList<LegalCase>({
+          filter: `member_cpf = '${clean}' || member_cpf = '${formatCpf(clean)}'`,
+          sort: '-data_inclusao_original,-created',
+          expand: 'member',
+        }),
+      3,
+      300,
+    )
   } catch (err) {
     console.warn('Erro ao buscar casos por CPF:', err)
     return []
@@ -640,10 +655,15 @@ export async function updateLegalCase(
  * Lista de eventos do histórico de um caso (atendimentos e trocas de e-mail)
  */
 export async function getLegalCaseEvents(caseId: string): Promise<LegalCaseEvent[]> {
-  return await pb.collection('legal_case_events').getFullList<LegalCaseEvent>({
-    filter: `case = '${caseId}'`,
-    sort: '-data,-created',
-  })
+  return await retryOn429(
+    () =>
+      pb.collection('legal_case_events').getFullList<LegalCaseEvent>({
+        filter: `case = '${caseId}'`,
+        sort: '-data,-created',
+      }),
+    3,
+    300,
+  )
 }
 
 /**

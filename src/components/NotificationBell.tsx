@@ -46,6 +46,7 @@ export function NotificationBell({
       enabled: isAuthorized,
       userCpf,
       userPerfil: userRole,
+      pollingIntervalMs: 60000,
     })
 
   // Se o perfil não for autorizado a visualizar pendências, oculta o sino

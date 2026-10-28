@@ -223,7 +223,7 @@ export async function getPendingNotifications(options?: {
 
     if (adhesionFilterParts.length > 0) {
       const adhesionFilter = adhesionFilterParts.join(' || ')
-      const adhesionRes = await pb.collection('adhesion_requests').getList<AdhesionRequest>(1, 20, {
+      const adhesionRes = await pb.collection('adhesion_requests').getList<AdhesionRequest>(1, 10, {
         filter: adhesionFilter,
         sort: '-created',
       })
@@ -403,7 +403,7 @@ export async function getPendingNotifications(options?: {
   // Visível para TODA a diretoria (qualquer cargo) e admin
   if (canActAsDiretor) {
     try {
-      const payRes = await pb.collection('benefit_payments').getList<BenefitPayment>(1, 15, {
+      const payRes = await pb.collection('benefit_payments').getList<BenefitPayment>(1, 10, {
         filter: "status = 'aguardando'",
         sort: '-created',
       })
@@ -460,7 +460,7 @@ export async function getPendingNotifications(options?: {
 
     const sysRes = await pb
       .collection('system_notifications')
-      .getList<SystemNotificationRecord>(1, 15, {
+      .getList<SystemNotificationRecord>(1, 10, {
         filter: sysFilterParts.join(' && '),
         sort: '-created',
       })

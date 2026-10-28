@@ -56,13 +56,20 @@ export function useNotifications({
     }
   }, [enabled, userCpf, userPerfil])
 
-  // Refetch ao montar e ao navegar entre rotas
+  // Refetch ao montar e ao navegar entre rotas com defasagem (debounce/delay de 1.2s)
+  // para evitar rajada de consultas simultâneas quando uma tela pesada ou especializada
+  // (como /juridico/:id) é carregada no mesmo instante da navegação.
   useEffect(() => {
     isMountedRef.current = true
-    fetchCounts()
+    const timer = setTimeout(() => {
+      if (isMountedRef.current) {
+        fetchCounts()
+      }
+    }, 1200)
 
     return () => {
       isMountedRef.current = false
+      clearTimeout(timer)
     }
   }, [fetchCounts, location.pathname])
 

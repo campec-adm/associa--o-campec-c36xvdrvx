@@ -19,6 +19,10 @@ import {
   Save,
   X,
   FileText,
+  AlertTriangle,
+  RotateCcw,
+  ExternalLink,
+  FolderOpen,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -46,6 +50,7 @@ import {
   deleteLegalCase,
   getLegalCaseEvents,
   deleteLegalCaseEvent,
+  findLegalCasesByCpf,
   getMemberAdimplenciaFull,
   AdimplenciaStatus,
 } from '@/services/legalCases'
@@ -118,6 +123,10 @@ export default function LegalCaseDetailPage() {
 
   const [legalCase, setLegalCase] = useState<LegalCase | null>(null)
   const [events, setEvents] = useState<LegalCaseEvent[]>([])
+  const [loadingEvents, setLoadingEvents] = useState(false)
+  const [eventsError, setEventsError] = useState<string | null>(null)
+  const [otherCases, setOtherCases] = useState<LegalCase[]>([])
+  const [loadingOtherCases, setLoadingOtherCases] = useState(false)
   const [adimplencia, setAdimplencia] = useState<AdimplenciaStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadingAdimplencia, setLoadingAdimplencia] = useState(false)
@@ -146,11 +155,46 @@ export default function LegalCaseDetailPage() {
   // Modal de novo evento
   const [eventModalOpen, setEventModalOpen] = useState(false)
 
+  const fetchEvents = useCallback(async (caseId: string) => {
+    setLoadingEvents(true)
+    setEventsError(null)
+    try {
+      const eventsList = await getLegalCaseEvents(caseId)
+      setEvents(eventsList)
+      setEventsError(null)
+    } catch (err) {
+      console.error('Erro ao carregar eventos do caso:', err)
+      setEventsError(
+        'Não foi possível carregar o histórico de eventos deste caso no momento (instabilidade temporária ou limite de requisições).',
+      )
+    } finally {
+      setLoadingEvents(false)
+    }
+  }, [])
+
+  const fetchOtherCases = useCallback(async (cpf: string, currentCaseId: string) => {
+    if (!cpf) {
+      setOtherCases([])
+      return
+    }
+    setLoadingOtherCases(true)
+    try {
+      const allCases = await findLegalCasesByCpf(cpf)
+      const others = allCases.filter((c) => c.id !== currentCaseId)
+      setOtherCases(others)
+    } catch (err) {
+      console.warn('Erro ao carregar outros casos do associado:', err)
+      setOtherCases([])
+    } finally {
+      setLoadingOtherCases(false)
+    }
+  }, [])
+
   const fetchCaseData = useCallback(async () => {
     if (!id) return
     setLoading(true)
 
-    // 1. Busca do caso jurídico — SOMENTE a falha desta requisição dispara "Caso não encontrado"
+    // 1. Busca essencial do caso jurídico — SOMENTE a falha desta requisição dispara "Caso não encontrado"
     let caseItem: LegalCase
     try {
       caseItem = await getLegalCaseById(id)
@@ -181,34 +225,40 @@ export default function LegalCaseDetailPage() {
 
     setLoading(false)
 
-    // 2. Carregar histórico de eventos em paralelo sem derrubar a tela
-    try {
-      const eventsList = await getLegalCaseEvents(id)
-      setEvents(eventsList)
-    } catch (err) {
-      console.warn('Erro ao carregar eventos do caso:', err)
-      setEvents([])
+    // 2. Carregar histórico de eventos com retry/backoff já embutido
+    fetchEvents(id)
+
+    // 3. Consultas complementares defasadas (outros casos do CPF e adimplência)
+    // para evitar rajada concorrente com a abertura da página e de eventos
+    const cpfTarget = caseItem.member_cpf || caseItem.expand?.member?.cpf || ''
+    if (cpfTarget) {
+      setTimeout(() => {
+        fetchOtherCases(cpfTarget, id)
+      }, 100)
+    } else {
+      setOtherCases([])
     }
 
-    // 3. Carregar status de adimplência de forma isolada: falha nunca derruba a página nem mostra alerta destrutivo
     const member = caseItem.expand?.member
     const memberId = caseItem.member || member?.id
     if (memberId || member) {
       setLoadingAdimplencia(true)
-      try {
-        const adimp = await getMemberAdimplenciaFull(memberId, member)
-        setAdimplencia(adimp)
-      } catch (err) {
-        console.warn('Erro ao calcular adimplência no detalhe do caso:', err)
-        setAdimplencia({
-          status: 'nao_calculado',
-          label: 'Não calculado',
-          detalhe: 'Não foi possível verificar as mensalidades no momento',
-          atrasadosCount: 0,
-        })
-      } finally {
-        setLoadingAdimplencia(false)
-      }
+      setTimeout(async () => {
+        try {
+          const adimp = await getMemberAdimplenciaFull(memberId, member)
+          setAdimplencia(adimp)
+        } catch (err) {
+          console.warn('Erro ao calcular adimplência no detalhe do caso:', err)
+          setAdimplencia({
+            status: 'nao_calculado',
+            label: 'Não calculado',
+            detalhe: 'Não foi possível verificar as mensalidades no momento',
+            atrasadosCount: 0,
+          })
+        } finally {
+          setLoadingAdimplencia(false)
+        }
+      }, 250)
     } else {
       setAdimplencia({
         status: 'nao_socio',
@@ -217,7 +267,7 @@ export default function LegalCaseDetailPage() {
         atrasadosCount: 0,
       })
     }
-  }, [id, navigate, toast])
+  }, [id, navigate, toast, fetchEvents, fetchOtherCases])
 
   useEffect(() => {
     fetchCaseData()
@@ -433,6 +483,94 @@ export default function LegalCaseDetailPage() {
           </Button>
         </div>
       </div>
+
+      {/* Barra de Navegação: Outros casos do associado (quando existirem mais casos além do aberto) */}
+      {otherCases.length > 0 && (
+        <div className="rounded-xl border border-teal-200 bg-gradient-to-r from-teal-50/90 via-sky-50/60 to-white p-3.5 shadow-xs">
+          <div className="flex items-center justify-between gap-2 mb-2.5">
+            <div className="flex items-center gap-2">
+              <FolderOpen className="h-4 w-4 text-teal-700 shrink-0" />
+              <span className="text-xs font-bold uppercase tracking-wider text-teal-900">
+                Outros casos do associado ({otherCases.length})
+              </span>
+            </div>
+            <span className="text-[11px] text-slate-500 font-medium hidden sm:inline">
+              Clique em um caso para alternar a visualização
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {otherCases.map((other) => {
+              const isProcesso = other.tipo === 'processo'
+              const dateToShow = other.data_inclusao_original
+                ? new Date(other.data_inclusao_original).toLocaleDateString('pt-BR')
+                : new Date(other.created).toLocaleDateString('pt-BR')
+
+              const statusLabel =
+                other.status === 'aberto'
+                  ? 'Aberto'
+                  : other.status === 'acompanhamento'
+                    ? 'Acompanhamento'
+                    : other.status === 'concluido'
+                      ? 'Concluído'
+                      : 'Arquivado'
+
+              const statusColor =
+                other.status === 'aberto'
+                  ? 'bg-amber-100 text-amber-900 border-amber-300'
+                  : other.status === 'acompanhamento'
+                    ? 'bg-blue-100 text-blue-900 border-blue-300'
+                    : other.status === 'concluido'
+                      ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                      : 'bg-slate-100 text-slate-700 border-slate-300'
+
+              return (
+                <button
+                  key={other.id}
+                  type="button"
+                  onClick={() => navigate(`/juridico/${other.id}`)}
+                  className="group flex flex-col justify-between text-left p-2.5 rounded-lg border border-teal-100 bg-white hover:border-teal-400 hover:shadow-sm transition-all cursor-pointer"
+                >
+                  <div className="flex items-start justify-between gap-2 w-full mb-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <Badge
+                        className={`text-[10px] font-bold px-1.5 py-0.2 ${
+                          isProcesso
+                            ? 'bg-indigo-100 text-indigo-900 border-indigo-200'
+                            : 'bg-teal-100 text-teal-900 border-teal-200'
+                        }`}
+                      >
+                        {isProcesso ? 'Processo' : 'Consulta'}
+                      </Badge>
+                      <Badge
+                        variant="outline"
+                        className={`text-[10px] font-medium px-1.5 py-0.2 ${statusColor}`}
+                      >
+                        {statusLabel}
+                      </Badge>
+                    </div>
+
+                    <span className="text-[10px] text-slate-400 font-medium shrink-0 flex items-center gap-1">
+                      <Calendar className="h-3 w-3" />
+                      {dateToShow}
+                    </span>
+                  </div>
+
+                  <p className="text-xs font-semibold text-slate-800 group-hover:text-teal-800 line-clamp-1 transition-colors">
+                    {other.assunto}
+                  </p>
+
+                  {other.numero_processo && (
+                    <p className="text-[10px] font-mono text-slate-500 mt-0.5 line-clamp-1">
+                      Nº {other.numero_processo}
+                    </p>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Nota Obrigatória de Sigilo */}
       <div className="rounded-lg bg-amber-50/80 border border-amber-200/90 p-3.5 text-xs text-amber-950 flex items-start gap-3 shadow-xs">
@@ -926,7 +1064,37 @@ export default function LegalCaseDetailPage() {
         </CardHeader>
 
         <CardContent className="p-5">
-          {events.length === 0 ? (
+          {loadingEvents ? (
+            <div className="py-12 text-center text-slate-400 space-y-2">
+              <Loader2 className="h-8 w-8 animate-spin mx-auto text-teal-600" />
+              <p className="text-sm font-semibold text-slate-600">Carregando histórico...</p>
+              <p className="text-xs text-slate-400">Buscando os eventos registrados neste caso.</p>
+            </div>
+          ) : eventsError ? (
+            <div className="py-10 text-center text-slate-400 space-y-3">
+              <AlertTriangle className="h-10 w-10 mx-auto text-amber-500" />
+              <p className="text-sm font-semibold text-slate-700">
+                Falha ao carregar o histórico de eventos
+              </p>
+              <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
+                {eventsError} Os eventos NÃO foram apagados — o registro permanece gravado e pode
+                ser recarregado.
+              </p>
+              <div className="pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => fetchEvents(legalCase.id)}
+                  disabled={loadingEvents}
+                  className="text-xs gap-1.5 border-amber-300 text-amber-800 hover:bg-amber-50 font-semibold"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Tentar novamente
+                </Button>
+              </div>
+            </div>
+          ) : events.length === 0 ? (
             <div className="py-12 text-center text-slate-400 space-y-2">
               <Clock className="h-8 w-8 mx-auto text-slate-300" />
               <p className="text-sm font-semibold text-slate-600">Nenhum evento registrado ainda</p>
@@ -1039,7 +1207,7 @@ export default function LegalCaseDetailPage() {
         open={eventModalOpen}
         onOpenChange={setEventModalOpen}
         caseId={legalCase.id}
-        onSuccess={fetchCaseData}
+        onSuccess={() => fetchEvents(legalCase.id)}
       />
 
       {/* Confirmação de Exclusão do Caso (Restrito a Admin/Diretoria) */}
