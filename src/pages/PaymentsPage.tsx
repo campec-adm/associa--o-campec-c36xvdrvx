@@ -2,11 +2,8 @@ import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   CreditCard,
-  PlusCircle,
   FileText,
   DollarSign,
-  Download,
-  Filter,
   CheckCircle2,
   Clock,
   AlertCircle,
@@ -16,7 +13,6 @@ import {
   Sparkles,
   Zap,
   RefreshCw,
-  Info,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -40,8 +36,6 @@ import { useToast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
 import {
   getPayments,
-  updatePayment,
-  createPayment,
   generateBatchPayments,
   getUnmatchedAsaasPayments,
   conciliarAsaasUnmatched,
@@ -85,7 +79,6 @@ export default function PaymentsPage() {
 
   // Modais
   const [generateModalOpen, setGenerateModalOpen] = useState(false)
-  const [paymentModalOpen, setPaymentModalOpen] = useState(false)
   const [manualPaymentModalOpen, setManualPaymentModalOpen] = useState(false)
   const [selectedPaymentForManual, setSelectedPaymentForManual] = useState<Payment | null>(null)
   const [viewDocModalOpen, setViewDocModalOpen] = useState(false)
@@ -100,18 +93,14 @@ export default function PaymentsPage() {
   const [batchMemberId, setBatchMemberId] = useState('todos')
   const [isGenerating, setIsGenerating] = useState(false)
 
-  // Estado Registro Pagamento individual
-  const [editingPayment, setEditingPayment] = useState<Payment | null>(null)
-
   // Fila de pagamentos não conciliados do Asaas
   const [unmatchedList, setUnmatchedList] = useState<UnmatchedAsaasPayment[]>([])
-  const [unmatchedLoading, setUnmatchedLoading] = useState(false)
+  const [, setUnmatchedLoading] = useState(false)
   const [unmatchedStatusFilter, setUnmatchedStatusFilter] = useState<
     'pendente' | 'todos' | 'conciliado'
   >('pendente')
   const [unmatchedDetailModalOpen, setUnmatchedDetailModalOpen] = useState(false)
   const [selectedUnmatched, setSelectedUnmatched] = useState<UnmatchedAsaasPayment | null>(null)
-  const [targetMemberForMatch, setTargetMemberForMatch] = useState('')
   const [isConciliating, setIsConciliating] = useState(false)
 
   // Estado Sincronização Asaas
