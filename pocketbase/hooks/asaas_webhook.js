@@ -337,6 +337,8 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
   }
 
   try {
+    const multiPaymentsMap = new Map()
+
     // 4. Localizar a mensalidade correspondente no PocketBase
     // Critérios em ordem de prioridade:
     // a) asaas_payment_id já gravado na coleção payments
@@ -824,7 +826,7 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
         if (chosenCandidate && !ambiguityReason) {
           matchedPayment = chosenCandidate
           if (multiMatchedPayments && multiMatchedPayments.length > 1) {
-            matchedPayment._multiPayments = multiMatchedPayments
+            multiPaymentsMap.set(matchedPayment.id, multiMatchedPayments)
           }
         }
       } else {
@@ -1003,7 +1005,7 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
                 ? 'Cartão de Débito'
                 : billingType || 'Asaas'
 
-      const multiList = matchedPayment._multiPayments || [matchedPayment]
+      const multiList = multiPaymentsMap.get(matchedPayment.id) || [matchedPayment]
       const totalMulti = multiList.length
 
       for (let mIdx = 0; mIdx < multiList.length; mIdx++) {

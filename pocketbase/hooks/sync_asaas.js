@@ -268,6 +268,7 @@ routerAdd(
     let naFilaNaoConciliados = 0
     const details = []
     const operatorName = authRecord.getString('name') || authRecord.email || 'Sincronizador Asaas'
+    const multiPaymentsMap = new Map()
 
     for (let pIdx = 0; pIdx < allPayments.length; pIdx++) {
       const paymentData = allPayments[pIdx]
@@ -875,9 +876,10 @@ routerAdd(
 
           if (chosenCandidate && !ambiguityReason) {
             matchedPayment = chosenCandidate
-            // Armazenar lista múltipla se houver para baixa conjunta no passo E
+            // Armazenar lista múltipla no mapa externo para baixa conjunta no passo E
+            // (evita gravar propriedade custom num Record do PocketBase/goja)
             if (multiMatchedPayments && multiMatchedPayments.length > 1) {
-              matchedPayment._multiPayments = multiMatchedPayments
+              multiPaymentsMap.set(matchedPayment.id, multiMatchedPayments)
             }
           }
         } else {
@@ -1024,7 +1026,7 @@ routerAdd(
               ? 'Cartão de Crédito'
               : billingType || 'Asaas'
 
-      const multiList = matchedPayment._multiPayments || [matchedPayment]
+      const multiList = multiPaymentsMap.get(matchedPayment.id) || [matchedPayment]
       const totalMulti = multiList.length
 
       // Obter nome do associado para o resumo
