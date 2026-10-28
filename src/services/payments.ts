@@ -340,10 +340,7 @@ export interface ReprocessarUnmatchedResult {
 }
 
 export async function reprocessarFilaUnmatchedAsaas(): Promise<ReprocessarUnmatchedResult> {
-  return await pb.send<ReprocessarUnmatchedResult>(
-    '/backend/v1/asaas/unmatched/reprocessar',
-    {
-      method: 'POST',
-    },
-  )
+  return await pb.send<ReprocessarUnmatchedResult>('/backend/v1/asaas/unmatched/reprocessar', {
+    method: 'POST',
+  })
 }

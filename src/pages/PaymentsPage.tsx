@@ -48,6 +48,8 @@ import {
   ignoreUnmatchedAsaasPayment,
   syncAsaasPayments,
   SyncAsaasResult,
+  reprocessarFilaUnmatchedAsaas,
+  ReprocessarUnmatchedResult,
 } from '@/services/payments'
 import { getAllMembersSimple } from '@/services/members'
 import {
@@ -518,7 +520,9 @@ export default function PaymentsPage() {
                 className="h-8 text-xs bg-white border-amber-300 text-amber-900 hover:bg-amber-100 gap-1.5 shadow-xs"
                 title="Reprocessar pendências usando a descrição da cobrança e regras automáticas"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${isReprocessing ? 'animate-spin text-amber-600' : 'text-amber-700'}`} />
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${isReprocessing ? 'animate-spin text-amber-600' : 'text-amber-700'}`}
+                />
                 {isReprocessing ? 'Reprocessando...' : 'Reprocessar Fila'}
               </Button>
               <Select

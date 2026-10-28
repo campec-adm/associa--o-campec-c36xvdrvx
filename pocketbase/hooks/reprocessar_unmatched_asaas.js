@@ -15,18 +15,31 @@ routerAdd(
     } catch (_) {}
 
     const MESES_MAP_PT = {
-      janeiro: 1, jan: 1,
-      fevereiro: 2, fev: 2,
-      marco: 3, marco: 3, mar: 3,
-      abril: 4, abr: 4,
-      maio: 5, mai: 5,
-      junho: 6, jun: 6,
-      julho: 7, jul: 7,
-      agosto: 8, ago: 8,
-      setembro: 9, set: 9,
-      outubro: 10, out: 10,
-      novembro: 11, nov: 11,
-      dezembro: 12, dez: 12,
+      janeiro: 1,
+      jan: 1,
+      fevereiro: 2,
+      fev: 2,
+      marco: 3,
+      marco: 3,
+      mar: 3,
+      abril: 4,
+      abr: 4,
+      maio: 5,
+      mai: 5,
+      junho: 6,
+      jun: 6,
+      julho: 7,
+      jul: 7,
+      agosto: 8,
+      ago: 8,
+      setembro: 9,
+      set: 9,
+      outubro: 10,
+      out: 10,
+      novembro: 11,
+      nov: 11,
+      dezembro: 12,
+      dez: 12,
     }
 
     const normalizeAscii = (str) => {
@@ -139,7 +152,7 @@ routerAdd(
     // Buscar todos os registros pendentes na fila
     const queueRecords = $app.findRecordsByFilter(
       'unmatched_asaas_payments',
-      "status = 'pendente'",
+      "status = 'pendente' && created >= '2026-10-26 00:00:00.000Z'",
       '-created',
       500,
       0,
@@ -164,7 +177,7 @@ routerAdd(
       let desc = qRec.getString('description') || ''
       if (!desc && rawPayload) {
         desc =
-          (rawPayload.description || (rawPayload.payment && rawPayload.payment.description)) || ''
+          rawPayload.description || (rawPayload.payment && rawPayload.payment.description) || ''
         if (desc) {
           qRec.set('description', String(desc).trim())
         }
@@ -183,7 +196,13 @@ routerAdd(
           memberRec = $app.findFirstRecordByData('members', 'cpf', cpf)
         } catch (_) {
           try {
-            const mList = $app.findRecordsByFilter('members', "cpf ~ '" + cpf + "'", '-created', 1, 0)
+            const mList = $app.findRecordsByFilter(
+              'members',
+              "cpf = '" + cpf + "' || cpf ~ '" + cpf + "'",
+              '-created',
+              1,
+              0,
+            )
             if (mList && mList.length > 0) memberRec = mList[0]
           } catch (_) {}
         }
@@ -242,16 +261,18 @@ routerAdd(
         continue
       }
 
-      // Buscar mensalidade existente para esta competência
+      // Buscar mensalidade existente para esta competência (por member ID ou CPF)
       let matchedPayment = null
       try {
-        const pList = $app.findRecordsByFilter(
-          'payments',
-          "member = '" + memberRec.id + "' && mes_referencia ~ '" + targetYearMonth + "'",
-          '-created',
-          5,
-          0,
-        )
+        const payFilter =
+          "(member = '" +
+          memberRec.id +
+          "'" +
+          (cpf ? " || cpf = '" + cpf + "'" : '') +
+          ") && mes_referencia ~ '" +
+          targetYearMonth +
+          "'"
+        const pList = $app.findRecordsByFilter('payments', payFilter, '-created', 5, 0)
         if (pList && pList.length > 0) {
           for (let pIdx = 0; pIdx < pList.length; pIdx++) {
             const st = pList[pIdx].getString('status')
