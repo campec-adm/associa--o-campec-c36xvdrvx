@@ -484,94 +484,6 @@ export default function LegalCaseDetailPage() {
         </div>
       </div>
 
-      {/* Barra de Navegação: Outros casos do associado (quando existirem mais casos além do aberto) */}
-      {otherCases.length > 0 && (
-        <div className="rounded-xl border border-teal-200 bg-gradient-to-r from-teal-50/90 via-sky-50/60 to-white p-3.5 shadow-xs">
-          <div className="flex items-center justify-between gap-2 mb-2.5">
-            <div className="flex items-center gap-2">
-              <FolderOpen className="h-4 w-4 text-teal-700 shrink-0" />
-              <span className="text-xs font-bold uppercase tracking-wider text-teal-900">
-                Outros casos do associado ({otherCases.length})
-              </span>
-            </div>
-            <span className="text-[11px] text-slate-500 font-medium hidden sm:inline">
-              Clique em um caso para alternar a visualização
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {otherCases.map((other) => {
-              const isProcesso = other.tipo === 'processo'
-              const dateToShow = other.data_inclusao_original
-                ? new Date(other.data_inclusao_original).toLocaleDateString('pt-BR')
-                : new Date(other.created).toLocaleDateString('pt-BR')
-
-              const statusLabel =
-                other.status === 'aberto'
-                  ? 'Aberto'
-                  : other.status === 'acompanhamento'
-                    ? 'Acompanhamento'
-                    : other.status === 'concluido'
-                      ? 'Concluído'
-                      : 'Arquivado'
-
-              const statusColor =
-                other.status === 'aberto'
-                  ? 'bg-amber-100 text-amber-900 border-amber-300'
-                  : other.status === 'acompanhamento'
-                    ? 'bg-blue-100 text-blue-900 border-blue-300'
-                    : other.status === 'concluido'
-                      ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
-                      : 'bg-slate-100 text-slate-700 border-slate-300'
-
-              return (
-                <button
-                  key={other.id}
-                  type="button"
-                  onClick={() => navigate(`/juridico/${other.id}`)}
-                  className="group flex flex-col justify-between text-left p-2.5 rounded-lg border border-teal-100 bg-white hover:border-teal-400 hover:shadow-sm transition-all cursor-pointer"
-                >
-                  <div className="flex items-start justify-between gap-2 w-full mb-1.5">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <Badge
-                        className={`text-[10px] font-bold px-1.5 py-0.2 ${
-                          isProcesso
-                            ? 'bg-indigo-100 text-indigo-900 border-indigo-200'
-                            : 'bg-teal-100 text-teal-900 border-teal-200'
-                        }`}
-                      >
-                        {isProcesso ? 'Processo' : 'Consulta'}
-                      </Badge>
-                      <Badge
-                        variant="outline"
-                        className={`text-[10px] font-medium px-1.5 py-0.2 ${statusColor}`}
-                      >
-                        {statusLabel}
-                      </Badge>
-                    </div>
-
-                    <span className="text-[10px] text-slate-400 font-medium shrink-0 flex items-center gap-1">
-                      <Calendar className="h-3 w-3" />
-                      {dateToShow}
-                    </span>
-                  </div>
-
-                  <p className="text-xs font-semibold text-slate-800 group-hover:text-teal-800 line-clamp-1 transition-colors">
-                    {other.assunto}
-                  </p>
-
-                  {other.numero_processo && (
-                    <p className="text-[10px] font-mono text-slate-500 mt-0.5 line-clamp-1">
-                      Nº {other.numero_processo}
-                    </p>
-                  )}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      )}
-
       {/* Nota Obrigatória de Sigilo */}
       <div className="rounded-lg bg-amber-50/80 border border-amber-200/90 p-3.5 text-xs text-amber-950 flex items-start gap-3 shadow-xs">
         <ShieldAlert className="h-4.5 w-4.5 text-amber-700 shrink-0 mt-0.5" />
@@ -682,6 +594,94 @@ export default function LegalCaseDetailPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Barra de Navegação: Outros casos do associado (quando existirem mais casos além do aberto) */}
+      {otherCases.length > 0 && (
+        <div className="rounded-xl border border-teal-200 bg-gradient-to-r from-teal-50/90 via-sky-50/60 to-white p-3.5 shadow-xs">
+          <div className="flex items-center justify-between gap-2 mb-2.5">
+            <div className="flex items-center gap-2">
+              <FolderOpen className="h-4 w-4 text-teal-700 shrink-0" />
+              <span className="text-xs font-bold uppercase tracking-wider text-teal-900">
+                Outros casos do associado ({otherCases.length})
+              </span>
+            </div>
+            <span className="text-[11px] text-slate-500 font-medium hidden sm:inline">
+              Clique em um caso para alternar a visualização
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {otherCases.map((other) => {
+              const isProcesso = other.tipo === 'processo'
+              const dateToShow = other.data_inclusao_original
+                ? new Date(other.data_inclusao_original).toLocaleDateString('pt-BR')
+                : new Date(other.created).toLocaleDateString('pt-BR')
+
+              const statusLabel =
+                other.status === 'aberto'
+                  ? 'Aberto'
+                  : other.status === 'acompanhamento'
+                    ? 'Acompanhamento'
+                    : other.status === 'concluido'
+                      ? 'Concluído'
+                      : 'Arquivado'
+
+              const statusColor =
+                other.status === 'aberto'
+                  ? 'bg-amber-100 text-amber-900 border-amber-300'
+                  : other.status === 'acompanhamento'
+                    ? 'bg-blue-100 text-blue-900 border-blue-300'
+                    : other.status === 'concluido'
+                      ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                      : 'bg-slate-100 text-slate-700 border-slate-300'
+
+              return (
+                <button
+                  key={other.id}
+                  type="button"
+                  onClick={() => navigate(`/juridico/${other.id}`)}
+                  className="group flex flex-col justify-between text-left p-2.5 rounded-lg border border-teal-100 bg-white hover:border-teal-400 hover:shadow-sm transition-all cursor-pointer"
+                >
+                  <div className="flex items-start justify-between gap-2 w-full mb-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <Badge
+                        className={`text-[10px] font-bold px-1.5 py-0.2 ${
+                          isProcesso
+                            ? 'bg-indigo-100 text-indigo-900 border-indigo-200'
+                            : 'bg-teal-100 text-teal-900 border-teal-200'
+                        }`}
+                      >
+                        {isProcesso ? 'Processo' : 'Consulta'}
+                      </Badge>
+                      <Badge
+                        variant="outline"
+                        className={`text-[10px] font-medium px-1.5 py-0.2 ${statusColor}`}
+                      >
+                        {statusLabel}
+                      </Badge>
+                    </div>
+
+                    <span className="text-[10px] text-slate-400 font-medium shrink-0 flex items-center gap-1">
+                      <Calendar className="h-3 w-3" />
+                      {dateToShow}
+                    </span>
+                  </div>
+
+                  <p className="text-xs font-semibold text-slate-800 group-hover:text-teal-800 line-clamp-1 transition-colors">
+                    {other.assunto}
+                  </p>
+
+                  {other.numero_processo && (
+                    <p className="text-[10px] font-mono text-slate-500 mt-0.5 line-clamp-1">
+                      Nº {other.numero_processo}
+                    </p>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Card 2: Campos de Controle Administrativo (Visualização / Edição) */}
       <Card className="shadow-xs border-slate-200">
