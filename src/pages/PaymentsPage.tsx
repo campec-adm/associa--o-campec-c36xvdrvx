@@ -119,6 +119,11 @@ export default function PaymentsPage() {
   const [syncResultModalOpen, setSyncResultModalOpen] = useState(false)
   const [syncResult, setSyncResult] = useState<SyncAsaasResult | null>(null)
 
+  // Estado Reprocessamento da Fila Unmatched
+  const [isReprocessing, setIsReprocessing] = useState(false)
+  const [reprocessResultModalOpen, setReprocessResultModalOpen] = useState(false)
+  const [reprocessResult, setReprocessResult] = useState<ReprocessarUnmatchedResult | null>(null)
+
   const fetchPaymentsList = useCallback(async () => {
     try {
       setLoading(true)
@@ -186,6 +191,30 @@ export default function PaymentsPage() {
       if (unmatchedDebounceRef.current) clearTimeout(unmatchedDebounceRef.current)
     }
   }, [])
+
+  const handleReprocessarFila = async () => {
+    try {
+      setIsReprocessing(true)
+      const res = await reprocessarFilaUnmatchedAsaas()
+      setReprocessResult(res)
+      setReprocessResultModalOpen(true)
+      toast({
+        title: 'Reprocessamento Concluído',
+        description: `${res.conciliados_automaticamente} conciliados automaticamente · ${res.continuam_pendentes} continuam pendentes.`,
+      })
+      fetchUnmatchedList()
+      fetchPaymentsList()
+    } catch (err: unknown) {
+      console.error(err)
+      toast({
+        title: 'Erro no reprocessamento',
+        description: err instanceof Error ? err.message : 'Falha ao reprocessar pendências.',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsReprocessing(false)
+    }
+  }
 
   const handleOpenSyncConfirm = () => {
     setConfirmSyncModalOpen(true)
@@ -481,6 +510,17 @@ export default function PaymentsPage() {
             </div>
 
             <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleReprocessarFila}
+                disabled={isReprocessing}
+                className="h-8 text-xs bg-white border-amber-300 text-amber-900 hover:bg-amber-100 gap-1.5 shadow-xs"
+                title="Reprocessar pendências usando a descrição da cobrança e regras automáticas"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isReprocessing ? 'animate-spin text-amber-600' : 'text-amber-700'}`} />
+                {isReprocessing ? 'Reprocessando...' : 'Reprocessar Fila'}
+              </Button>
               <Select
                 value={unmatchedStatusFilter}
                 onValueChange={(val) =>

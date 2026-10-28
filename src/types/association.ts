@@ -402,6 +402,7 @@ export interface UnmatchedAsaasPayment {
   motivo?: string
   raw_payload?: Record<string, unknown>
   member_candidato?: string
+  description?: string
   payment_conciliado?: string
   conciliado_por?: string
   data_conciliacao?: string

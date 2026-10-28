@@ -321,3 +321,29 @@ export async function syncAsaasPayments(days = 60): Promise<SyncAsaasResult> {
     body: { days },
   })
 }
+
+export interface ReprocessarUnmatchedResult {
+  success: boolean
+  total_processados: number
+  conciliados_automaticamente: number
+  continuam_pendentes: number
+  detalhes: Array<{
+    id: string
+    cpf?: string
+    associado?: string
+    cliente?: string
+    competencia?: string
+    metodo?: string
+    descricao?: string
+    status: string
+  }>
+}
+
+export async function reprocessarFilaUnmatchedAsaas(): Promise<ReprocessarUnmatchedResult> {
+  return await pb.send<ReprocessarUnmatchedResult>(
+    '/backend/v1/asaas/unmatched/reprocessar',
+    {
+      method: 'POST',
+    },
+  )
+}

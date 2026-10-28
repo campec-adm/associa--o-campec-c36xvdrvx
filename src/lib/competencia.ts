@@ -45,6 +45,174 @@ export interface ParsedCompetencia {
   yearMonth: string // "YYYY-MM"
 }
 
+const MESES_MAP_PT: Record<string, number> = {
+  janeiro: 1,
+  jan: 1,
+  fevereiro: 2,
+  fev: 2,
+  marco: 3,
+  março: 3,
+  mar: 3,
+  abril: 4,
+  abr: 4,
+  maio: 5,
+  mai: 5,
+  junho: 6,
+  jun: 6,
+  julho: 7,
+  jul: 7,
+  agosto: 8,
+  ago: 8,
+  setembro: 9,
+  set: 9,
+  outubro: 10,
+  out: 10,
+  novembro: 11,
+  nov: 11,
+  dezembro: 12,
+  dez: 12,
+}
+
+/**
+ * Normaliza string removendo acentos e convertendo para minúsculas
+ */
+function normalizeAscii(str: string): string {
+  return str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+}
+
+/**
+ * Extrai competência (ano, mês 1..12 e "YYYY-MM") a partir da descrição de cobrança Asaas.
+ * Exemplos aceitos:
+ * - "Mensalidade Associativa referente ao mês 11"
+ * - "Mensalidade Associativa referente ao mês 10/2026"
+ * - "Mensalidade Associativa referente ao mês novembro"
+ * - "Mensalidade Associativa referente ao mês nov/2026"
+ * - "Mensalidade referente ao mês de Outubro de 2026"
+ * - "Referente ao mês 12/26"
+ *
+ * Se o ano não vier especificado, usa o ano de fallback (data de vencimento/pagamento).
+ */
+export function extractCompetenciaFromDescription(
+  description?: string | null,
+  fallbackDate?: string | Date | null,
+): ParsedCompetencia | null {
+  if (!description) return null
+  const descRaw = String(description).trim()
+  if (!descRaw) return null
+
+  // Ano padrão a partir do fallbackDate
+  let defaultYear = new Date().getFullYear()
+  if (fallbackDate) {
+    try {
+      const d = typeof fallbackDate === 'string' ? new Date(fallbackDate) : fallbackDate
+      if (!isNaN(d.getTime())) {
+        defaultYear = d.getUTCFullYear()
+      }
+    } catch {
+      /* intentionally ignored */
+    }
+  }
+
+  const norm = normalizeAscii(descRaw)
+
+  // 1. Procurar padrão específico de competência associativa:
+  // "referente ao mes [de]? <mes> [/ [de]? <ano>]?"
+  // ou "referente a competencia <mes>..."
+  const regexPatterns = [
+    // Padrão com "mes" ou "competencia":
+    // ex: "referente ao mes 10/2026", "referente ao mes 11", "referente ao mes de novembro de 2026"
+    /(?:referente\s+(?:ao?\s+)?(?:mes|competencia)(?:\s+de)?)\s+([a-z0-9/.\s-]+)/i,
+    // Padrão genérico "mensalidade [associativa]? [de]? <mes>..."
+    /(?:mensalidade(?:\s+associativa)?(?:\s+de)?)\s+([a-z0-9/.\s-]+)/i,
+  ]
+
+  for (const regex of regexPatterns) {
+    const match = norm.match(regex)
+    if (match && match[1]) {
+      const targetStr = match[1].trim()
+
+      // Tentar formato numérico mes/ano: ex "10/2026" ou "10-2026" ou "10/26"
+      const matchNumYear = targetStr.match(/^(\d{1,2})[/-](\d{2,4})/)
+      if (matchNumYear) {
+        const m = parseInt(matchNumYear[1], 10)
+        let y = parseInt(matchNumYear[2], 10)
+        if (y < 100) y += 2000
+        if (m >= 1 && m <= 12 && y >= 2000 && y <= 2100) {
+          return {
+            year: y,
+            month: m,
+            yearMonth: `${y}-${String(m).padStart(2, '0')}`,
+          }
+        }
+      }
+
+      // Tentar formato numérico apenas mês: ex "11" ou "09"
+      const matchNumOnly = targetStr.match(/^(\d{1,2})(?:\b|[^\d])/)?.[1]
+      if (matchNumOnly) {
+        const m = parseInt(matchNumOnly, 10)
+        if (m >= 1 && m <= 12) {
+          return {
+            year: defaultYear,
+            month: m,
+            yearMonth: `${defaultYear}-${String(m).padStart(2, '0')}`,
+          }
+        }
+      }
+
+      // Tentar formato nome do mês por extenso/abrev: ex "novembro", "nov/2026", "outubro de 2026"
+      const matchNamed = targetStr.match(/^([a-zç]+)(?:(?:\s+de\s+|[/-])(\d{2,4}))?/)
+      if (matchNamed) {
+        const nomeMes = matchNamed[1]
+        const m = MESES_MAP_PT[nomeMes]
+        if (m) {
+          let y = defaultYear
+          if (matchNamed[2]) {
+            let parsedY = parseInt(matchNamed[2], 10)
+            if (parsedY < 100) parsedY += 2000
+            if (parsedY >= 2000 && parsedY <= 2100) {
+              y = parsedY
+            }
+          }
+          return {
+            year: y,
+            month: m,
+            yearMonth: `${y}-${String(m).padStart(2, '0')}`,
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Fallback amplo: se qualquer mês por extenso aparecer no texto
+  // Ex: "Mensalidade Associativa Novembro 2026"
+  for (const [nome, mNum] of Object.entries(MESES_MAP_PT)) {
+    // Buscar palavra exata do mês
+    const wordRegex = new RegExp(`\\b${nome}\\b(?:\\s+(?:de\\s+)?(\\d{2,4}))?`, 'i')
+    const wordMatch = norm.match(wordRegex)
+    if (wordMatch) {
+      let y = defaultYear
+      if (wordMatch[1]) {
+        let parsedY = parseInt(wordMatch[1], 10)
+        if (parsedY < 100) parsedY += 2000
+        if (parsedY >= 2000 && parsedY <= 2100) {
+          y = parsedY
+        }
+      }
+      return {
+        year: y,
+        month: mNum,
+        yearMonth: `${y}-${String(mNum).padStart(2, '0')}`,
+      }
+    }
+  }
+
+  return null
+}
+
 /**
  * Extrai ano e mês (1 a 12) de qualquer string de data/competência
  * (ex: "2026-10-01", "2026-10-01 00:00:00.000Z", "2026-10", "202610")

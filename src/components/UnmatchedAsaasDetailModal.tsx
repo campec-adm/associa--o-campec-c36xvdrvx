@@ -368,6 +368,14 @@ export function UnmatchedAsaasDetailModal({
                       {item.asaas_payment_id}
                     </span>
                   </div>
+                  {item.description && (
+                    <div className="rounded bg-sky-50 border border-sky-200 p-2 text-[11px] text-sky-950">
+                      <span className="font-bold text-sky-900 block">
+                        Descrição Asaas (Competência):
+                      </span>
+                      <span className="font-medium">{item.description}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between items-center">
                     <span className="text-slate-500">Valor Pago:</span>
                     <span className="font-mono font-bold text-sm text-[#0F3A4D]">

@@ -112,6 +112,7 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
 
   const asaasPaymentId = String(paymentData.id || '').trim()
   const externalRef = String(paymentData.externalReference || '').trim()
+  const rawDescription = String(paymentData.description || body.description || '').trim()
   let asaasCustomerId = String(paymentData.customer || '').trim()
 
   // Valores financeiros do payload do Asaas
@@ -158,6 +159,142 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
   const formatMoedaPtBr = (num) => {
     if (num === null || num === undefined || isNaN(num)) return '0,00'
     return Number(num).toFixed(2).replace('.', ',')
+  }
+
+  // Helper para extrair competência da descrição Asaas (ex: "Mensalidade Associativa referente ao mês X")
+  const MESES_MAP_PT = {
+    janeiro: 1,
+    jan: 1,
+    fevereiro: 2,
+    fev: 2,
+    marco: 3,
+    marco: 3,
+    mar: 3,
+    abril: 4,
+    abr: 4,
+    maio: 5,
+    mai: 5,
+    junho: 6,
+    jun: 6,
+    julho: 7,
+    jul: 7,
+    agosto: 8,
+    ago: 8,
+    setembro: 9,
+    set: 9,
+    outubro: 10,
+    out: 10,
+    novembro: 11,
+    nov: 11,
+    dezembro: 12,
+    dez: 12,
+  }
+
+  const normalizeAscii = (str) => {
+    if (!str) return ''
+    return String(str)
+      .toLowerCase()
+      .replace(/[áàâãä]/g, 'a')
+      .replace(/[éèêë]/g, 'e')
+      .replace(/[íìîï]/g, 'i')
+      .replace(/[óòôõö]/g, 'o')
+      .replace(/[úùûü]/g, 'u')
+      .replace(/[ç]/g, 'c')
+      .trim()
+  }
+
+  const parseCompetenciaFromDesc = (desc, fallbackDateStr) => {
+    if (!desc) return null
+    let defaultYear = new Date().getFullYear()
+    if (fallbackDateStr) {
+      try {
+        const d = new Date(fallbackDateStr)
+        if (!isNaN(d.getTime())) {
+          defaultYear = d.getUTCFullYear()
+        }
+      } catch (_) {}
+    }
+
+    const norm = normalizeAscii(desc)
+
+    const patterns = [
+      /(?:referente\s+(?:ao?\s+)?(?:mes|competencia)(?:\s+de)?)\s+([a-z0-9/.\s-]+)/i,
+      /(?:mensalidade(?:\s+associativa)?(?:\s+de)?)\s+([a-z0-9/.\s-]+)/i,
+    ]
+
+    for (let p = 0; p < patterns.length; p++) {
+      const match = norm.match(patterns[p])
+      if (match && match[1]) {
+        const targetStr = match[1].trim()
+
+        const mNumYear = targetStr.match(/^(\d{1,2})[/-](\d{2,4})/)
+        if (mNumYear) {
+          const m = parseInt(mNumYear[1], 10)
+          let y = parseInt(mNumYear[2], 10)
+          if (y < 100) y += 2000
+          if (m >= 1 && m <= 12 && y >= 2000 && y <= 2100) {
+            return {
+              year: y,
+              month: m,
+              yearMonth: y + '-' + String(m).padStart(2, '0'),
+            }
+          }
+        }
+
+        const mNumOnly = targetStr.match(/^(\d{1,2})(?:\b|[^\d])/)
+        if (mNumOnly && mNumOnly[1]) {
+          const m = parseInt(mNumOnly[1], 10)
+          if (m >= 1 && m <= 12) {
+            return {
+              year: defaultYear,
+              month: m,
+              yearMonth: defaultYear + '-' + String(m).padStart(2, '0'),
+            }
+          }
+        }
+
+        const mNamed = targetStr.match(/^([a-z]+)(?:(?:\s+de\s+|[/-])(\d{2,4}))?/)
+        if (mNamed) {
+          const mNum = MESES_MAP_PT[mNamed[1]]
+          if (mNum) {
+            let y = defaultYear
+            if (mNamed[2]) {
+              let parsedY = parseInt(mNamed[2], 10)
+              if (parsedY < 100) parsedY += 2000
+              if (parsedY >= 2000 && parsedY <= 2100) y = parsedY
+            }
+            return {
+              year: y,
+              month: mNum,
+              yearMonth: y + '-' + String(mNum).padStart(2, '0'),
+            }
+          }
+        }
+      }
+    }
+
+    const monthKeys = Object.keys(MESES_MAP_PT)
+    for (let i = 0; i < monthKeys.length; i++) {
+      const mKey = monthKeys[i]
+      const wordRegex = new RegExp('\\b' + mKey + '\\b(?:\\s+(?:de\\s+)?(\\d{2,4}))?', 'i')
+      const wMatch = norm.match(wordRegex)
+      if (wMatch) {
+        let y = defaultYear
+        if (wMatch[1]) {
+          let parsedY = parseInt(wMatch[1], 10)
+          if (parsedY < 100) parsedY += 2000
+          if (parsedY >= 2000 && parsedY <= 2100) y = parsedY
+        }
+        const mNum = MESES_MAP_PT[mKey]
+        return {
+          year: y,
+          month: mNum,
+          yearMonth: y + '-' + String(mNum).padStart(2, '0'),
+        }
+      }
+    }
+
+    return null
   }
 
   // Montador descritivo do valor e desmembramento para motivos de fila
@@ -399,7 +536,10 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
           candidateMember.getString('vinculo') || 'associado',
         )
 
-        // Extrair ano-mês de referência a partir de vencimento ou data de pagamento
+        // Determinar competência alvo com prioridades:
+        // Prioridade 1: externalReference (já testado no passo 4.b)
+        // Prioridade 2: Competência extraída do campo description ("Mensalidade Associativa referente ao mês X")
+        // Prioridade 3: Fallback adivinhação por vencimento ou data de pagamento
         const dateForRef =
           paymentData.dueDate ||
           paymentData.originalDueDate ||
@@ -408,16 +548,31 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
           body.dateCreated ||
           new Date().toISOString()
 
+        const parsedDescComp = parseCompetenciaFromDesc(rawDescription, dateForRef)
+
         let refYearMonth = ''
-        try {
-          const d = new Date(dateForRef)
-          const y = d.getUTCFullYear()
-          const m = String(d.getUTCMonth() + 1).padStart(2, '0')
-          refYearMonth = y + '-' + m
-        } catch (_) {}
+        let isFromDescription = false
+        if (parsedDescComp && parsedDescComp.yearMonth) {
+          refYearMonth = parsedDescComp.yearMonth
+          isFromDescription = true
+          console.log(
+            '[Asaas Webhook] Competência extraída com sucesso da descrição:',
+            refYearMonth,
+            'Texto:',
+            rawDescription,
+          )
+        } else {
+          try {
+            const d = new Date(dateForRef)
+            const y = d.getUTCFullYear()
+            const m = String(d.getUTCMonth() + 1).padStart(2, '0')
+            refYearMonth = y + '-' + m
+          } catch (_) {}
+          console.log('[Asaas Webhook] Competência calculada por data (fallback):', refYearMonth)
+        }
 
         // Regra de Casamento Inteligente:
-        // (a) mês de referência (referente_ao / mes_referencia) exato primeiro
+        // Buscar lançamento existente para o associado na competência refYearMonth
         let exactMonthPayment = null
         if (refYearMonth) {
           try {
@@ -477,14 +632,66 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
 
         const baseExpectedVal = memberValorMensal
 
+        // Se a competência veio da descrição e NÃO existe lançamento prévio no banco
+        // (competência futura ou ainda não gerada), criar lançamento para baixar diretamente
+        if (isFromDescription && !exactMonthPayment && refYearMonth) {
+          try {
+            const paymentsCol = $app.findCollectionByNameOrId('payments')
+            const newPayment = new Record(paymentsCol)
+            newPayment.set('member', candidateMember.id)
+            newPayment.set('mes_referencia', refYearMonth + '-01 00:00:00.000Z')
+            newPayment.set(
+              'valor',
+              principalValue !== null && principalValue > 0 ? principalValue : memberValorMensal,
+            )
+            newPayment.set('desconto', 0)
+            newPayment.set('status', 'pendente')
+            newPayment.set('forma_cobranca', 'boleto')
+            newPayment.set('origem', 'asaas')
+            newPayment.set('cpf', candidateMember.getString('cpf') || customerCpf)
+            newPayment.set('nome', candidateMember.getString('nome') || customerName)
+            newPayment.set(
+              'observacao',
+              'Gerada automaticamente pelo webhook Asaas via descrição: ' + rawDescription,
+            )
+            $app.save(newPayment)
+            exactMonthPayment = newPayment
+            console.log(
+              '[Asaas Webhook] Lançamento criado para competência indicada na descrição:',
+              refYearMonth,
+              'ID:',
+              newPayment.id,
+            )
+          } catch (crErr) {
+            console.error(
+              '[Asaas Webhook] Erro ao criar mensalidade para competência da descrição:',
+              crErr,
+            )
+          }
+        }
+
+        const isExactOpenNow =
+          exactMonthPayment &&
+          (exactMonthPayment.getString('status') === 'pendente' ||
+            exactMonthPayment.getString('status') === 'atrasado')
+
         if (principalValue !== null && principalValue > 0) {
           // REGRA 1: Casamento direto com 1 mensalidade usando PRINCIPAL
-          if (isExactOpen) {
+          if (isExactOpenNow) {
             const payVal = exactMonthPayment.getFloat('valor') || baseExpectedVal
             const payDesc = exactMonthPayment.getFloat('desconto') || 0
             const exactExpected = Math.max(0, payVal - payDesc)
 
-            if (
+            // Se veio da descrição, aceitar diretamente a competência solicitada
+            if (isFromDescription) {
+              chosenCandidate = exactMonthPayment
+              console.log(
+                '[Asaas Webhook] Casamento DIRETO por competência da descrição (' +
+                  refYearMonth +
+                  '):',
+                chosenCandidate.id,
+              )
+            } else if (
               isPaymentMatchSingle(principalValue, exactExpected) ||
               isPaymentMatchSingle(principalValue, baseExpectedVal)
             ) {
@@ -665,6 +872,7 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
         if (finalPaymentDate) record.set('payment_date', finalPaymentDate)
         if (finalDueDate) record.set('due_date', finalDueDate)
         if (event) record.set('event', event)
+        if (rawDescription) record.set('description', rawDescription)
 
         // Se o registro não estava já 'conciliado' manualmente, mantém 'pendente'
         if (record.getString('status') !== 'conciliado') {
