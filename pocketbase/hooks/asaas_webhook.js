@@ -1261,8 +1261,9 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
             }
           }
 
-          // Cobre competências anteriores em aberto: mínimo 2 competências
-          if (overduePayments.length < 2) return
+          // Se não houver competências anteriores ao mês corrente em aberto, encerra.
+          // Havendo 1 ou mais competências anteriores ao mês corrente em aberto, cria a cobrança agrupada única.
+          if (overduePayments.length < 1) return
 
           let memberRec = null
           try {
