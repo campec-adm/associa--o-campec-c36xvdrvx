@@ -302,6 +302,16 @@ export interface SyncAsaasResult {
   baixas_aplicadas: number
   ja_estavam_pagos: number
   na_fila_nao_conciliados: number
+  agrupadas_criadas?: number
+  boletos_cancelados?: number
+  agrupadas_detalhes?: Array<{
+    memberId: string
+    memberNome: string
+    asaasGroupedPaymentId: string
+    valorTotal: number
+    meses: string[]
+    boletosCancelados: string[]
+  }>
   detalhes?: Array<{
     asaasPaymentId: string
     paymentId?: string

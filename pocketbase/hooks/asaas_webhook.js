@@ -203,8 +203,13 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
       .trim()
   }
 
-  const parseCompetenciaFromDesc = (desc, fallbackDateStr) => {
-    if (!desc) return null
+  const parseCompetenciasFromDesc = (desc, fallbackDateStr) => {
+    const res = {
+      isEmAtrasoSemMes: false,
+      competencias: [],
+      primaryCompetencia: null,
+    }
+    if (!desc) return res
     let defaultYear = new Date().getFullYear()
     if (fallbackDateStr) {
       try {
@@ -217,6 +222,38 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
 
     const norm = normalizeAscii(desc)
 
+    // 1. Suporte a LISTA de competências: "referente aos meses MM/AAAA, MM/AAAA..." ou "referente as competencias MM/AAAA..."
+    const listMatch = norm.match(
+      /(?:referente\s+(?:ao?s\s+)?(?:meses|competencias)(?:\s+de)?)\s+([0-9a-z/.,\s-]+)/i,
+    )
+    if (listMatch && listMatch[1]) {
+      const listPart = listMatch[1]
+      const mmYyyyRegex = /(\d{1,2})[/-](\d{2,4})/g
+      let m = null
+      const seenYm = {}
+      while ((m = mmYyyyRegex.exec(listPart)) !== null) {
+        const mes = parseInt(m[1], 10)
+        let ano = parseInt(m[2], 10)
+        if (ano < 100) ano += 2000
+        if (mes >= 1 && mes <= 12 && ano >= 2000 && ano <= 2100) {
+          const ym = ano + '-' + String(mes).padStart(2, '0')
+          if (!seenYm[ym]) {
+            seenYm[ym] = true
+            res.competencias.push({
+              year: ano,
+              month: mes,
+              yearMonth: ym,
+            })
+          }
+        }
+      }
+      if (res.competencias.length > 0) {
+        res.primaryCompetencia = res.competencias[0]
+        return res
+      }
+    }
+
+    // 2. Extração de competência única clássica
     const patterns = [
       /(?:referente\s+(?:ao?\s+)?(?:mes|competencia)(?:\s+de)?)\s+([a-z0-9/.\s-]+)/i,
       /(?:mensalidade(?:\s+associativa)?(?:\s+de)?)\s+([a-z0-9/.\s-]+)/i,
@@ -229,27 +266,33 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
 
         const mNumYear = targetStr.match(/^(\d{1,2})[/-](\d{2,4})/)
         if (mNumYear) {
-          const m = parseInt(mNumYear[1], 10)
-          let y = parseInt(mNumYear[2], 10)
-          if (y < 100) y += 2000
-          if (m >= 1 && m <= 12 && y >= 2000 && y <= 2100) {
-            return {
-              year: y,
-              month: m,
-              yearMonth: y + '-' + String(m).padStart(2, '0'),
+          const mVal = parseInt(mNumYear[1], 10)
+          let yVal = parseInt(mNumYear[2], 10)
+          if (yVal < 100) yVal += 2000
+          if (mVal >= 1 && mVal <= 12 && yVal >= 2000 && yVal <= 2100) {
+            const singleComp = {
+              year: yVal,
+              month: mVal,
+              yearMonth: yVal + '-' + String(mVal).padStart(2, '0'),
             }
+            res.competencias.push(singleComp)
+            res.primaryCompetencia = singleComp
+            return res
           }
         }
 
         const mNumOnly = targetStr.match(/^(\d{1,2})(?:\b|[^\d])/)
         if (mNumOnly && mNumOnly[1]) {
-          const m = parseInt(mNumOnly[1], 10)
-          if (m >= 1 && m <= 12) {
-            return {
+          const mVal = parseInt(mNumOnly[1], 10)
+          if (mVal >= 1 && mVal <= 12) {
+            const singleComp = {
               year: defaultYear,
-              month: m,
-              yearMonth: defaultYear + '-' + String(m).padStart(2, '0'),
+              month: mVal,
+              yearMonth: defaultYear + '-' + String(mVal).padStart(2, '0'),
             }
+            res.competencias.push(singleComp)
+            res.primaryCompetencia = singleComp
+            return res
           }
         }
 
@@ -257,17 +300,20 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
         if (mNamed) {
           const mNum = MESES_MAP_PT[mNamed[1]]
           if (mNum) {
-            let y = defaultYear
+            let yVal = defaultYear
             if (mNamed[2]) {
               let parsedY = parseInt(mNamed[2], 10)
               if (parsedY < 100) parsedY += 2000
-              if (parsedY >= 2000 && parsedY <= 2100) y = parsedY
+              if (parsedY >= 2000 && parsedY <= 2100) yVal = parsedY
             }
-            return {
-              year: y,
+            const singleComp = {
+              year: yVal,
               month: mNum,
-              yearMonth: y + '-' + String(mNum).padStart(2, '0'),
+              yearMonth: yVal + '-' + String(mNum).padStart(2, '0'),
             }
+            res.competencias.push(singleComp)
+            res.primaryCompetencia = singleComp
+            return res
           }
         }
       }
@@ -279,22 +325,31 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
       const wordRegex = new RegExp('\\b' + mKey + '\\b(?:\\s+(?:de\\s+)?(\\d{2,4}))?', 'i')
       const wMatch = norm.match(wordRegex)
       if (wMatch) {
-        let y = defaultYear
+        let yVal = defaultYear
         if (wMatch[1]) {
           let parsedY = parseInt(wMatch[1], 10)
           if (parsedY < 100) parsedY += 2000
-          if (parsedY >= 2000 && parsedY <= 2100) y = parsedY
+          if (parsedY >= 2000 && parsedY <= 2100) yVal = parsedY
         }
         const mNum = MESES_MAP_PT[mKey]
-        return {
-          year: y,
+        const singleComp = {
+          year: yVal,
           month: mNum,
-          yearMonth: y + '-' + String(mNum).padStart(2, '0'),
+          yearMonth: yVal + '-' + String(mNum).padStart(2, '0'),
         }
+        res.competencias.push(singleComp)
+        res.primaryCompetencia = singleComp
+        return res
       }
     }
 
-    return null
+    // 3. Detecção de "em atraso" sem mês explícito (ex.: "Mensalidade associativa em atraso")
+    const atrasoRegex = /\b(?:em\s+atraso|atrasada?s?|atraso|debito\s+pendente|inadimplente)\b/i
+    if (atrasoRegex.test(norm)) {
+      res.isEmAtrasoSemMes = true
+    }
+
+    return res
   }
 
   // Montador descritivo do valor e desmembramento para motivos de fila
@@ -538,10 +593,25 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
           candidateMember.getString('vinculo') || 'associado',
         )
 
+        // Buscar todas as mensalidades em aberto (pendente ou atrasado) do associado ordenadas da mais antiga para a mais nova (FIFO)
+        let openPayments = []
+        try {
+          openPayments = $app.findRecordsByFilter(
+            'payments',
+            "member = '" + candidateMember.id + "' && (status = 'pendente' || status = 'atrasado')",
+            'mes_referencia',
+            50,
+            0,
+          )
+        } catch (err) {
+          console.error('[Asaas Webhook] Erro ao buscar mensalidades abertas do associado:', err)
+        }
+
         // Determinar competência alvo com prioridades:
         // Prioridade 1: externalReference (já testado no passo 4.b)
-        // Prioridade 2: Competência extraída do campo description ("Mensalidade Associativa referente ao mês X")
-        // Prioridade 3: Fallback adivinhação por vencimento ou data de pagamento
+        // Prioridade 2: Competências explícitas da descrição (suporta lista MM/AAAA, MM/AAAA ou único mês)
+        // Prioridade 3: "em atraso" sem mês explícito -> FIFO: competência mais antiga EM ABERTO (NUNCA o mês corrente)
+        // Prioridade 4: Fallback adivinhação por vencimento ou data de pagamento
         const dateForRef =
           paymentData.dueDate ||
           paymentData.originalDueDate ||
@@ -550,33 +620,132 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
           body.dateCreated ||
           new Date().toISOString()
 
-        const parsedDescComp = parseCompetenciaFromDesc(rawDescription, dateForRef)
+        const descInfo = parseCompetenciasFromDesc(rawDescription, dateForRef)
+        const isFromListDescription = descInfo.competencias && descInfo.competencias.length > 1
+        const isSingleFromDescription = descInfo.competencias && descInfo.competencias.length === 1
+        const isEmAtrasoSemMes = descInfo.isEmAtrasoSemMes
+
+        let chosenCandidate = null
+        let multiMatchedPayments = null
+
+        // Se a descrição traz uma LISTA explícita de competências (ex: agrupada "referente aos meses 08/2026, 09/2026")
+        if (isFromListDescription) {
+          const listToMatch = []
+          for (let cIdx = 0; cIdx < descInfo.competencias.length; cIdx++) {
+            const compObj = descInfo.competencias[cIdx]
+            const targetYm = compObj.yearMonth
+            let foundPay = null
+            // Tenta localizar nas openPayments primeiro
+            for (let opIdx = 0; opIdx < openPayments.length; opIdx++) {
+              if (openPayments[opIdx].getString('mes_referencia').indexOf(targetYm) >= 0) {
+                foundPay = openPayments[opIdx]
+                break
+              }
+            }
+            // Se não estiver em openPayments, buscar no banco
+            if (!foundPay) {
+              try {
+                const dbList = $app.findRecordsByFilter(
+                  'payments',
+                  "member = '" + candidateMember.id + "' && mes_referencia ~ '" + targetYm + "'",
+                  '-created',
+                  1,
+                  0,
+                )
+                if (dbList && dbList.length > 0) {
+                  foundPay = dbList[0]
+                }
+              } catch (_) {}
+            }
+            // Se ainda não existir no banco, criar registro para conciliação
+            if (!foundPay) {
+              try {
+                const paymentsCol = $app.findCollectionByNameOrId('payments')
+                const newPayment = new Record(paymentsCol)
+                newPayment.set('member', candidateMember.id)
+                newPayment.set('mes_referencia', targetYm + '-01 00:00:00.000Z')
+                newPayment.set('valor', memberValorMensal)
+                newPayment.set('desconto', 0)
+                newPayment.set('status', 'pendente')
+                newPayment.set('forma_cobranca', 'boleto')
+                newPayment.set('origem', 'asaas')
+                newPayment.set('cpf', candidateMember.getString('cpf') || customerCpf)
+                newPayment.set('nome', candidateMember.getString('nome') || customerName)
+                newPayment.set(
+                  'observacao',
+                  'Gerada automaticamente pelo webhook Asaas via lista da descrição: ' +
+                    rawDescription,
+                )
+                $app.save(newPayment)
+                foundPay = newPayment
+              } catch (crErr) {
+                console.error(
+                  '[Asaas Webhook] Erro ao criar mensalidade da lista de descrição:',
+                  crErr,
+                )
+              }
+            }
+
+            if (foundPay) {
+              listToMatch.push(foundPay)
+            }
+          }
+
+          if (listToMatch.length > 0) {
+            multiMatchedPayments = listToMatch
+            chosenCandidate = listToMatch[0]
+            console.log(
+              '[Asaas Webhook] Casamento agrupado por lista de competências da descrição:',
+              listToMatch.length,
+              'mensalidade(s). IDs:',
+              listToMatch
+                .map(function (it) {
+                  return it.id
+                })
+                .join(', '),
+            )
+          }
+        }
+
+        // Se a descrição é "em atraso" SEM mês especificado: PRIORIDADE FIFO
+        // Casa diretamente com a competência mais antiga EM ABERTO (NUNCA o mês corrente)
+        if (!chosenCandidate && isEmAtrasoSemMes && openPayments.length > 0) {
+          chosenCandidate = openPayments[0]
+          console.log(
+            '[Asaas Webhook] Casamento FIFO (em atraso sem mês) com a mensalidade mais antiga em aberto:',
+            chosenCandidate.id,
+            'Competência:',
+            chosenCandidate.getString('mes_referencia'),
+          )
+        }
 
         let refYearMonth = ''
         let isFromDescription = false
-        if (parsedDescComp && parsedDescComp.yearMonth) {
-          refYearMonth = parsedDescComp.yearMonth
-          isFromDescription = true
-          console.log(
-            '[Asaas Webhook] Competência extraída com sucesso da descrição:',
-            refYearMonth,
-            'Texto:',
-            rawDescription,
-          )
-        } else {
-          try {
-            const d = new Date(dateForRef)
-            const y = d.getUTCFullYear()
-            const m = String(d.getUTCMonth() + 1).padStart(2, '0')
-            refYearMonth = y + '-' + m
-          } catch (_) {}
-          console.log('[Asaas Webhook] Competência calculada por data (fallback):', refYearMonth)
+        if (!chosenCandidate) {
+          if (isSingleFromDescription && descInfo.primaryCompetencia) {
+            refYearMonth = descInfo.primaryCompetencia.yearMonth
+            isFromDescription = true
+            console.log(
+              '[Asaas Webhook] Competência extraída com sucesso da descrição:',
+              refYearMonth,
+              'Texto:',
+              rawDescription,
+            )
+          } else {
+            try {
+              const d = new Date(dateForRef)
+              const y = d.getUTCFullYear()
+              const m = String(d.getUTCMonth() + 1).padStart(2, '0')
+              refYearMonth = y + '-' + m
+            } catch (_) {}
+            console.log('[Asaas Webhook] Competência calculada por data (fallback):', refYearMonth)
+          }
         }
 
         // Regra de Casamento Inteligente:
-        // Buscar lançamento existente para o associado na competência refYearMonth
+        // Buscar lançamento existente para o associado na competência refYearMonth se ainda não escolheu candidato
         let exactMonthPayment = null
-        if (refYearMonth) {
+        if (!chosenCandidate && refYearMonth) {
           try {
             const pList = $app.findRecordsByFilter(
               'payments',
@@ -602,23 +771,6 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
             console.error('[Asaas Webhook] Erro ao buscar mensalidade por mês exato:', err)
           }
         }
-
-        // Buscar todas as mensalidades em aberto (pendente ou atrasado) do associado ordenadas da mais antiga para a mais nova
-        let openPayments = []
-        try {
-          openPayments = $app.findRecordsByFilter(
-            'payments',
-            "member = '" + candidateMember.id + "' && (status = 'pendente' || status = 'atrasado')",
-            'mes_referencia',
-            50,
-            0,
-          )
-        } catch (err) {
-          console.error('[Asaas Webhook] Erro ao buscar mensalidades abertas do associado:', err)
-        }
-
-        let chosenCandidate = null
-        let multiMatchedPayments = null
         const TOLERANCE_UNIT = 5.0
 
         // Regra 2: Conciliação usa o PRINCIPAL (não o total pago com juros)
@@ -983,6 +1135,273 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
         })
       }
 
+      // Função auxiliar para agrupamento de atrasos do associado ao final do webhook
+      const triggerMemberOverdueGrouping = (memberIdTarget) => {
+        if (!memberIdTarget || !apiAccessToken) return
+        try {
+          const nowRef = new Date()
+          const currentYear = nowRef.getFullYear()
+          const currentMonth = nowRef.getMonth() + 1
+
+          const openRecs = $app.findRecordsByFilter(
+            'payments',
+            "member = '" + memberIdTarget + "' && (status = 'pendente' || status = 'atrasado')",
+            'mes_referencia',
+            100,
+            0,
+          )
+
+          const overduePayments = []
+          for (let j = 0; j < openRecs.length; j++) {
+            const rec = openRecs[j]
+            const rawMes = rec.getString('mes_referencia') || ''
+            const mMatch = rawMes.match(/^(\d{4})[-/](\d{1,2})/)
+            if (mMatch) {
+              const pYear = parseInt(mMatch[1], 10)
+              const pMonth = parseInt(mMatch[2], 10)
+              const isPrior =
+                pYear < currentYear || (pYear === currentYear && pMonth < currentMonth)
+              if (isPrior) {
+                overduePayments.push(rec)
+              }
+            }
+          }
+
+          // Cobre competências anteriores em aberto: mínimo 2 competências
+          if (overduePayments.length < 2) return
+
+          let memberRec = null
+          try {
+            memberRec = $app.findRecordById('members', memberIdTarget)
+          } catch (_) {}
+          if (!memberRec) return
+
+          const mCpf = (memberRec.getString('cpf') || '').replace(/\D/g, '').trim()
+          const mNome = memberRec.getString('nome') || ''
+          const mEmail = memberRec.getString('email') || ''
+          const mTel = (memberRec.getString('telefone') || '').replace(/\D/g, '').trim()
+
+          // Idempotência: verificar se já existe cobrança agrupada ativa gravada
+          let alreadyActive = false
+          let activeGId = ''
+          for (let j = 0; j < overduePayments.length; j++) {
+            const gid = overduePayments[j].getString('asaas_grouped_payment_id')
+            if (gid) {
+              alreadyActive = true
+              activeGId = gid
+              break
+            }
+          }
+
+          if (alreadyActive && activeGId) {
+            try {
+              const chkRes = $http.send({
+                url: asaasBaseUrl + '/v3/payments/' + encodeURIComponent(activeGId),
+                method: 'GET',
+                headers: {
+                  'Content-Type': 'application/json',
+                  access_token: apiAccessToken,
+                  'User-Agent': 'SACCAMPEC-Webhook/1.0',
+                },
+                timeout: 10,
+              })
+              if (
+                chkRes &&
+                chkRes.json &&
+                (chkRes.json.status === 'PENDING' || chkRes.json.status === 'OVERDUE')
+              ) {
+                console.log(
+                  '[Asaas Webhook Group] Cobrança agrupada já existente e ativa no Asaas para associado ' +
+                    mNome +
+                    ' (' +
+                    activeGId +
+                    '). Pulando criação.',
+                )
+                return
+              }
+            } catch (_) {}
+          }
+
+          let asaasCustId = ''
+          for (let j = 0; j < overduePayments.length; j++) {
+            const cid = overduePayments[j].getString('asaas_customer_id')
+            if (cid) {
+              asaasCustId = cid
+              break
+            }
+          }
+
+          if (!asaasCustId && mCpf) {
+            try {
+              const scRes = $http.send({
+                url: asaasBaseUrl + '/v3/customers?cpfCnpj=' + encodeURIComponent(mCpf),
+                method: 'GET',
+                headers: {
+                  'Content-Type': 'application/json',
+                  access_token: apiAccessToken,
+                  'User-Agent': 'SACCAMPEC-Webhook/1.0',
+                },
+                timeout: 10,
+              })
+              if (scRes && scRes.json && scRes.json.data && scRes.json.data.length > 0) {
+                asaasCustId = scRes.json.data[0].id
+              }
+            } catch (_) {}
+          }
+
+          if (!asaasCustId) {
+            try {
+              const custPayload = {
+                name: mNome,
+                cpfCnpj: mCpf,
+                email: mEmail || undefined,
+                phone: mTel || undefined,
+                mobilePhone: mTel || undefined,
+                address: memberRec.getString('endereco') || undefined,
+                addressNumber: memberRec.getString('numero') || undefined,
+                complement: memberRec.getString('compl') || undefined,
+                province: memberRec.getString('bairro') || undefined,
+                postalCode: (memberRec.getString('cep') || '').replace(/\D/g, '') || undefined,
+                externalReference: memberRec.id,
+                notificationDisabled: false,
+              }
+              const ccRes = $http.send({
+                url: asaasBaseUrl + '/v3/customers',
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  access_token: apiAccessToken,
+                  'User-Agent': 'SACCAMPEC-Webhook/1.0',
+                },
+                body: JSON.stringify(custPayload),
+                timeout: 15,
+              })
+              if (ccRes && ccRes.json && ccRes.json.id) {
+                asaasCustId = ccRes.json.id
+              }
+            } catch (_) {}
+          }
+
+          if (!asaasCustId) return
+
+          let totalGroupedValue = 0
+          const monthsList = []
+          const oldIdsToCancel = []
+
+          for (let j = 0; j < overduePayments.length; j++) {
+            const rec = overduePayments[j]
+            const v = rec.getFloat('valor') || memberRec.getFloat('valormensal') || 105.0
+            const d = rec.getFloat('desconto') || 0
+            totalGroupedValue += Math.max(0, v - d)
+
+            const rawMes = rec.getString('mes_referencia') || ''
+            const mMatch = rawMes.match(/^(\d{4})[-/](\d{1,2})/)
+            if (mMatch) {
+              const formattedMmYyyy = String(mMatch[2]).padStart(2, '0') + '/' + mMatch[1]
+              if (monthsList.indexOf(formattedMmYyyy) === -1) {
+                monthsList.push(formattedMmYyyy)
+              }
+            }
+
+            const exAsaasId = rec.getString('asaas_payment_id')
+            if (exAsaasId && oldIdsToCancel.indexOf(exAsaasId) === -1) {
+              oldIdsToCancel.push(exAsaasId)
+            }
+          }
+
+          totalGroupedValue = Math.round(totalGroupedValue * 100) / 100
+          if (totalGroupedValue <= 0) return
+
+          const groupedDesc = 'Mensalidade Associativa referente aos meses ' + monthsList.join(', ')
+          const due = new Date(nowRef.getTime() + 5 * 24 * 60 * 60 * 1000)
+          const dueStr = due.toISOString().split('T')[0]
+
+          let createdGId = ''
+          try {
+            const cpRes = $http.send({
+              url: asaasBaseUrl + '/v3/payments',
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                access_token: apiAccessToken,
+                'User-Agent': 'SACCAMPEC-Webhook/1.0',
+              },
+              body: JSON.stringify({
+                customer: asaasCustId,
+                billingType: 'BOLETO',
+                value: totalGroupedValue,
+                dueDate: dueStr,
+                description: groupedDesc,
+                externalReference: 'GROUPED_' + memberRec.id + '_' + monthsList.join('_'),
+              }),
+              timeout: 15,
+            })
+            if (cpRes && cpRes.json && cpRes.json.id) {
+              createdGId = cpRes.json.id
+              console.log(
+                '[Asaas Webhook Group] Cobrança agrupada criada com sucesso no Asaas:',
+                createdGId,
+                'Associado:',
+                mNome,
+                'Valor:',
+                totalGroupedValue,
+                'Meses:',
+                monthsList.join(', '),
+              )
+            }
+          } catch (cpErr) {
+            console.error('[Asaas Webhook Group] Erro ao criar agrupada:', cpErr)
+            return
+          }
+
+          if (!createdGId) return
+
+          // Cancelar boletos antigos em aberto dessas competências no Asaas
+          for (let cIdx = 0; cIdx < oldIdsToCancel.length; cIdx++) {
+            const oldPayId = oldIdsToCancel[cIdx]
+            try {
+              $http.send({
+                url: asaasBaseUrl + '/v3/payments/' + encodeURIComponent(oldPayId),
+                method: 'DELETE',
+                headers: {
+                  'Content-Type': 'application/json',
+                  access_token: apiAccessToken,
+                  'User-Agent': 'SACCAMPEC-Webhook/1.0',
+                },
+                timeout: 10,
+              })
+              console.log('[Asaas Webhook Group] Boleto antigo cancelado no Asaas:', oldPayId)
+            } catch (_) {}
+          }
+
+          // Atualizar mensalidades locais
+          for (let j = 0; j < overduePayments.length; j++) {
+            const rec = overduePayments[j]
+            const oldAsaasId = rec.getString('asaas_payment_id')
+            rec.set('asaas_grouped_payment_id', createdGId)
+            if (oldAsaasId && oldAsaasId !== createdGId) {
+              rec.set('asaas_canceled_payment_id', oldAsaasId)
+            }
+            if (asaasCustId && !rec.getString('asaas_customer_id')) {
+              rec.set('asaas_customer_id', asaasCustId)
+            }
+            let currentObs = rec.getString('observacao') || ''
+            const groupObs =
+              'Incluída na cobrança agrupada Asaas ' +
+              createdGId +
+              (oldAsaasId ? ' (boleto individual ' + oldAsaasId + ' cancelado)' : '')
+            if (currentObs.indexOf(createdGId) === -1) {
+              rec.set('observacao', currentObs ? currentObs + ' | ' + groupObs : groupObs)
+            }
+            try {
+              $app.save(rec)
+            } catch (_) {}
+          }
+        } catch (err) {
+          console.error('[Asaas Webhook Group] Erro ao disparar agrupamento de atrasos:', err)
+        }
+      }
+
       // 6.2 Baixa da mensalidade
       // Mapear billingType para forma_cobranca existente
       let formaCobranca = matchedPayment.getString('forma_cobranca') || 'boleto'
@@ -1101,6 +1520,12 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
         }
       } catch (_) {}
 
+      // Executar rotina de cobrança agrupada automática ao final do processamento do webhook para o associado
+      const targetMemberId = matchedPayment.getString('member')
+      if (targetMemberId) {
+        triggerMemberOverdueGrouping(targetMemberId)
+      }
+
       return e.json(200, {
         received: true,
         matched: true,
@@ -1126,6 +1551,12 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
         }
         $app.save(matchedPayment)
         console.log('[Asaas Webhook] Mensalidade marcada como atrasada:', matchedPayment.id)
+      }
+
+      // Executar agrupamento de atrasos se o associado tem competências anteriores acumuladas
+      const targetMemberId = matchedPayment.getString('member')
+      if (targetMemberId) {
+        triggerMemberOverdueGrouping(targetMemberId)
       }
 
       return e.json(200, {

@@ -45,6 +45,12 @@ export interface ParsedCompetencia {
   yearMonth: string // "YYYY-MM"
 }
 
+export interface ExtractedDescriptionInfo {
+  isEmAtrasoSemMes: boolean
+  competencias: ParsedCompetencia[]
+  primaryCompetencia: ParsedCompetencia | null
+}
+
 const MESES_MAP_PT: Record<string, number> = {
   janeiro: 1,
   jan: 1,
@@ -96,6 +102,90 @@ function normalizeAscii(str: string): string {
  *
  * Se o ano não vier especificado, usa o ano de fallback (data de vencimento/pagamento).
  */
+/**
+ * Analisa a descrição da cobrança e extrai:
+ * - Se é uma indicação de "em atraso" sem mês explícito (ex.: "Mensalidade associativa em atraso")
+ * - Lista de competências identificadas (suporta lista tipo "referente aos meses 08/2026, 09/2026" ou "referente ao mês 10/2026")
+ * - primaryCompetencia (a primeira da lista, para compatibilidade)
+ */
+export function extractCompetenciasListFromDescription(
+  description?: string | null,
+  fallbackDate?: string | Date | null,
+): ExtractedDescriptionInfo {
+  const result: ExtractedDescriptionInfo = {
+    isEmAtrasoSemMes: false,
+    competencias: [],
+    primaryCompetencia: null,
+  }
+
+  if (!description) return result
+  const descRaw = String(description).trim()
+  if (!descRaw) return result
+
+  let defaultYear = new Date().getFullYear()
+  if (fallbackDate) {
+    try {
+      const d = typeof fallbackDate === 'string' ? new Date(fallbackDate) : fallbackDate
+      if (!isNaN(d.getTime())) {
+        defaultYear = d.getUTCFullYear()
+      }
+    } catch {
+      /* intentionally ignored */
+    }
+  }
+
+  const norm = normalizeAscii(descRaw)
+
+  // 1. Verificar padrão "referente aos meses MM/AAAA, MM/AAAA..." ou "meses MM/AAAA..."
+  const listMatch = norm.match(
+    /(?:referente\s+(?:ao?s\s+)?(?:meses|competencias)(?:\s+de)?)\s+([0-9a-z/.,\s-]+)/i,
+  )
+  if (listMatch && listMatch[1]) {
+    const listPart = listMatch[1]
+    const mmYyyyRegex = /(\d{1,2})[/-](\d{2,4})/g
+    let m: RegExpExecArray | null
+    const seen = new Set<string>()
+
+    while ((m = mmYyyyRegex.exec(listPart)) !== null) {
+      const mes = parseInt(m[1], 10)
+      let ano = parseInt(m[2], 10)
+      if (ano < 100) ano += 2000
+      if (mes >= 1 && mes <= 12 && ano >= 2000 && ano <= 2100) {
+        const ym = `${ano}-${String(mes).padStart(2, '0')}`
+        if (!seen.has(ym)) {
+          seen.add(ym)
+          result.competencias.push({
+            year: ano,
+            month: mes,
+            yearMonth: ym,
+          })
+        }
+      }
+    }
+
+    if (result.competencias.length > 0) {
+      result.primaryCompetencia = result.competencias[0]
+      return result
+    }
+  }
+
+  // 2. Extração de competência única padrão
+  const single = extractCompetenciaFromDescription(description, fallbackDate)
+  if (single) {
+    result.competencias.push(single)
+    result.primaryCompetencia = single
+    return result
+  }
+
+  // 3. Se não achou nenhum mês explícito, verificar se indica "em atraso" / "atrasada" / "atraso"
+  const atrasoRegex = /\b(?:em\s+atraso|atrasada?s?|atraso|debito\s+pendente|inadimplente)\b/i
+  if (atrasoRegex.test(norm)) {
+    result.isEmAtrasoSemMes = true
+  }
+
+  return result
+}
+
 export function extractCompetenciaFromDescription(
   description?: string | null,
   fallbackDate?: string | Date | null,

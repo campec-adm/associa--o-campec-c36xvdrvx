@@ -1082,12 +1082,35 @@ export default function PaymentsPage() {
                 </div>
               </div>
 
+              {/* Informações de Cobranças Agrupadas Automáticas */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="rounded-lg border border-purple-200 bg-purple-50 p-3 text-center">
+                  <span className="text-[10px] text-purple-700 block uppercase font-medium">
+                    Cobranças Agrupadas Criadas
+                  </span>
+                  <span className="text-lg font-bold text-purple-800">
+                    {syncResult.agrupadas_criadas ?? 0}
+                  </span>
+                </div>
+                <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-center">
+                  <span className="text-[10px] text-rose-700 block uppercase font-medium">
+                    Boletos Antigos Cancelados
+                  </span>
+                  <span className="text-lg font-bold text-rose-800">
+                    {syncResult.boletos_cancelados ?? 0}
+                  </span>
+                </div>
+              </div>
+
               {/* Mensagem explicativa */}
               <div className="rounded-lg bg-slate-100 p-3 text-slate-700 text-[11px] leading-relaxed">
                 <strong>Resumo do processamento:</strong> {syncResult.total_consultados} cobranças
                 foram avaliadas na API do Asaas. {syncResult.baixas_aplicadas} novas mensalidades
                 foram marcadas como pagas com sucesso. {syncResult.ja_estavam_pagos} já estavam
                 quitadas anteriormente e foram preservadas.
+                {typeof syncResult.agrupadas_criadas === 'number' &&
+                  syncResult.agrupadas_criadas > 0 &&
+                  ` Foram geradas ${syncResult.agrupadas_criadas} cobrança(s) agrupada(s) de atrasos no Asaas com cancelamento de ${syncResult.boletos_cancelados ?? 0} boleto(s) antigo(s).`}
                 {syncResult.na_fila_nao_conciliados > 0 &&
                   ` ${syncResult.na_fila_nao_conciliados} cobrança(s) foram enviadas para a fila de conferência manual.`}
               </div>

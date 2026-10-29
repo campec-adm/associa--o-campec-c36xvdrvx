@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-28T17:01:42.538Z",
+  "generatedAt": "2026-10-29T13:49:57.192Z",
   "collections": [
     {
       "name": "users",
@@ -672,6 +672,18 @@
           "type": "number",
           "required": false,
           "system": false
+        },
+        {
+          "name": "asaas_grouped_payment_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "asaas_canceled_payment_id",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -680,7 +692,8 @@
         "CREATE INDEX idx_payments_mes_referencia ON payments (mes_referencia)",
         "CREATE INDEX `idx_payments_asaas_payment_id` ON `payments` (asaas_payment_id)",
         "CREATE INDEX `idx_payments_stripe_session_id` ON `payments` (stripe_session_id)",
-        "CREATE INDEX `idx_payments_stripe_payment_intent_id` ON `payments` (stripe_payment_intent_id)"
+        "CREATE INDEX `idx_payments_stripe_payment_intent_id` ON `payments` (stripe_payment_intent_id)",
+        "CREATE INDEX `idx_payments_asaas_grouped` ON `payments` (asaas_grouped_payment_id)"
       ]
     },
     {
