@@ -354,3 +354,70 @@ export async function reprocessarFilaUnmatchedAsaas(): Promise<ReprocessarUnmatc
     method: 'POST',
   })
 }
+
+export interface InadimplenteMember {
+  id: string
+  nome: string
+  cpf: string
+  formadesconto: number
+  forma_key: 'holerite' | 'debito' | 'boleto' | 'outro'
+  forma_label: string
+  total_em_aberto: number
+  total_valor: number
+  competencias: string[]
+}
+
+export interface InadimplenciaStatsResult {
+  success: boolean
+  mes_corrente_limite: string
+  total_inadimplentes: number
+  por_forma_pagamento: {
+    boleto: {
+      codigo: 3
+      label: string
+      count: number
+    }
+    holerite: {
+      codigo: 1
+      label: string
+      count: number
+    }
+    debito: {
+      codigo: 2
+      label: string
+      count: number
+    }
+    outro: {
+      codigo: 0
+      label: string
+      count: number
+    }
+  }
+  por_quantidade: {
+    grupo_1: {
+      qtd: 1
+      label: string
+      count: number
+      membros: InadimplenteMember[]
+    }
+    grupo_2: {
+      qtd: 2
+      label: string
+      count: number
+      membros: InadimplenteMember[]
+    }
+    grupo_3_plus: {
+      qtd: '3+'
+      label: string
+      count: number
+      destaque: boolean
+      membros: InadimplenteMember[]
+    }
+  }
+}
+
+export async function getInadimplenciaStats(): Promise<InadimplenciaStatsResult> {
+  return await pb.send<InadimplenciaStatsResult>('/backend/v1/mensalidades/inadimplencia', {
+    method: 'GET',
+  })
+}

@@ -56,6 +56,8 @@ import {
 import { useRealtime } from '@/hooks/use-realtime'
 import { UnmatchedAsaasDetailModal } from '@/components/UnmatchedAsaasDetailModal'
 import { RegistrarPagamentoManualModal } from '@/components/RegistrarPagamentoManualModal'
+import { InadimplenciaPanel } from '@/components/InadimplenciaPanel'
+import { getInadimplenciaStats, InadimplenciaStatsResult } from '@/services/payments'
 import { formatCompetenciaExtenso, formatCompetenciaAbrev } from '@/lib/competencia'
 
 export default function PaymentsPage() {
@@ -76,6 +78,12 @@ export default function PaymentsPage() {
 
   // Membros para selects
   const [membersList, setMembersList] = useState<Member[]>([])
+
+  // Bloco de Inadimplência
+  const [inadimplenciaStats, setInadimplenciaStats] = useState<InadimplenciaStatsResult | null>(
+    null,
+  )
+  const [inadimplenciaLoading, setInadimplenciaLoading] = useState(false)
 
   // Modais
   const [generateModalOpen, setGenerateModalOpen] = useState(false)
@@ -134,9 +142,25 @@ export default function PaymentsPage() {
     }
   }, [page, perPage, statusFilter, formaFilter, mesFilter, toast])
 
+  const fetchInadimplencia = useCallback(async () => {
+    try {
+      setInadimplenciaLoading(true)
+      const data = await getInadimplenciaStats()
+      setInadimplenciaStats(data)
+    } catch (err) {
+      console.warn('Erro ao carregar estatísticas de inadimplência:', err)
+    } finally {
+      setInadimplenciaLoading(false)
+    }
+  }, [])
+
   useEffect(() => {
     fetchPaymentsList()
   }, [fetchPaymentsList])
+
+  useEffect(() => {
+    fetchInadimplencia()
+  }, [fetchInadimplencia])
 
   useEffect(() => {
     getAllMembersSimple().then(setMembersList).catch(console.error)
@@ -166,6 +190,7 @@ export default function PaymentsPage() {
     if (paymentsDebounceRef.current) clearTimeout(paymentsDebounceRef.current)
     paymentsDebounceRef.current = setTimeout(() => {
       fetchPaymentsList()
+      fetchInadimplencia()
     }, 1500)
   })
 
@@ -195,6 +220,7 @@ export default function PaymentsPage() {
       })
       fetchUnmatchedList()
       fetchPaymentsList()
+      fetchInadimplencia()
     } catch (err: unknown) {
       console.error(err)
       toast({
@@ -226,6 +252,7 @@ export default function PaymentsPage() {
 
       fetchPaymentsList()
       fetchUnmatchedList()
+      fetchInadimplencia()
     } catch (err: unknown) {
       console.error(err)
       toast({
@@ -256,6 +283,7 @@ export default function PaymentsPage() {
 
       setGenerateModalOpen(false)
       fetchPaymentsList()
+      fetchInadimplencia()
     } catch (err: unknown) {
       toast({
         title: 'Erro na geração',
@@ -288,6 +316,7 @@ export default function PaymentsPage() {
         })
         fetchUnmatchedList()
         fetchPaymentsList()
+        fetchInadimplencia()
       } catch (err: unknown) {
         toast({
           title: 'Erro ao conciliar',
@@ -451,6 +480,14 @@ export default function PaymentsPage() {
           </Button>
         </div>
       </div>
+
+      {/* Painel de Inadimplência com Recortes por Forma de Pagamento e Faixa de Mensalidades em Aberto */}
+      <InadimplenciaPanel
+        stats={inadimplenciaStats}
+        loading={inadimplenciaLoading}
+        onRefresh={fetchInadimplencia}
+        onSelectMember={(memberId) => navigate(`/associados/${memberId}`)}
+      />
 
       {/* Warning Box for Isenção & Valor Padrão */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1211,6 +1248,7 @@ export default function PaymentsPage() {
         }
         onSuccess={() => {
           fetchPaymentsList()
+          fetchInadimplencia()
         }}
       />
 
