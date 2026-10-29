@@ -903,6 +903,10 @@ routerAdd(
         const req = approvedRequests[idx]
         const reqId = req.id
         const cleanCpf = req.getString('cpf')
+        // Se for o CPF da Maria Gracineide (24738509845), não recriar a ficha
+        if (cleanCpf === '24738509845') {
+          continue
+        }
         const isAdesao = req.getString('modo') === 'adesao'
         const tipoDoc = isAdesao ? 'Ficha de Adesão' : 'Ficha de Recadastramento'
         const approver = req.getString('decidido_por') || 'Administrador do Sistema'
@@ -1345,6 +1349,10 @@ onBootstrap((e) => {
     for (let idx = 0; idx < approvedRequests.length; idx++) {
       const req = approvedRequests[idx]
       const cleanCpf = req.getString('cpf')
+      // Se for o CPF da Maria Gracineide (24738509845), não recriar a ficha
+      if (cleanCpf === '24738509845') {
+        continue
+      }
       const reqId = req.id
       const isAdesao = req.getString('modo') === 'adesao'
       const tipoDoc = isAdesao ? 'Ficha de Adesão' : 'Ficha de Recadastramento'
