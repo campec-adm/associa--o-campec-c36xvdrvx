@@ -651,6 +651,28 @@ routerAdd(
           } catch (_) {}
         }
 
+        // REGRA DE EXCLUÍDOS: se o CPF NÃO foi encontrado em members mas existir em excluidos,
+        // IGNORAR a cobrança pois a mesma foi emitida antes da exclusão.
+        let excluidoRecord = null
+        if (!candidateMember && customerCpf) {
+          try {
+            excluidoRecord = $app.findFirstRecordByData('excluidos', 'cpf', customerCpf)
+          } catch (_) {
+            try {
+              const exList = $app.findRecordsByFilter(
+                'excluidos',
+                "cpf ~ '" + customerCpf + "'",
+                '-created',
+                1,
+                0,
+              )
+              if (exList && exList.length > 0) {
+                excluidoRecord = exList[0]
+              }
+            } catch (_) {}
+          }
+        }
+
         // Se encontramos o associado, aplicar a regra de Casamento Inteligente com valor individual do associado
         if (candidateMember) {
           const rawMemberVal = candidateMember.getFloat('valormensal')
@@ -1035,6 +1057,74 @@ routerAdd(
               multiPaymentsMap.set(matchedPayment.id, multiMatchedPayments)
             }
           }
+        } else if (excluidoRecord) {
+          // Associado localizado na coleção excluidos
+          const rawDtExclusao = excluidoRecord.getString('data_exclusao') || ''
+          let dtExclusaoFormatada = ''
+          if (rawDtExclusao) {
+            const match = String(rawDtExclusao).match(/^(\d{4})-(\d{2})-(\d{2})/)
+            if (match) {
+              dtExclusaoFormatada = match[3] + '/' + match[2] + '/' + match[1]
+            }
+          }
+          if (!dtExclusaoFormatada) {
+            dtExclusaoFormatada = rawDtExclusao || 'data não informada'
+          }
+
+          const motivoIgnorado =
+            'Associado excluído em ' + dtExclusaoFormatada + ' — cobrança emitida antes da exclusão'
+
+          try {
+            const unmatchedCol = $app.findCollectionByNameOrId('unmatched_asaas_payments')
+            let record = null
+            try {
+              record = $app.findFirstRecordByData(
+                'unmatched_asaas_payments',
+                'asaas_payment_id',
+                asaasPaymentId,
+              )
+            } catch (_) {
+              record = new Record(unmatchedCol)
+              record.set('asaas_payment_id', asaasPaymentId)
+            }
+
+            if (asaasCustomerId) record.set('asaas_customer_id', asaasCustomerId)
+            if (customerName) record.set('customer_name', customerName)
+            if (customerCpf) record.set('customer_cpf', customerCpf)
+            if (customerEmail) record.set('customer_email', customerEmail)
+            if (paidValue !== null) record.set('valor', paidValue)
+            if (billingType) record.set('billing_type', billingType)
+            if (finalPaymentDate) record.set('payment_date', finalPaymentDate)
+            if (finalDueDate) record.set('due_date', finalDueDate)
+            record.set('event', paymentData.status || 'RECEIVED')
+            if (rawDescription) record.set('description', rawDescription)
+
+            record.set('status', 'ignorado')
+            record.set('motivo', motivoIgnorado)
+            record.set('raw_payload', paymentData)
+            $app.save(record)
+
+            console.log(
+              '[Asaas Sync] Pagamento IGNORADO (associado excluído):',
+              asaasPaymentId,
+              'CPF:',
+              customerCpf,
+              'Nome:',
+              customerName,
+              'Motivo:',
+              motivoIgnorado,
+            )
+          } catch (ignErr) {
+            console.warn('[Asaas Sync] Erro ao gravar pagamento ignorado na fila:', ignErr)
+          }
+
+          details.push({
+            asaasPaymentId: asaasPaymentId,
+            status: 'ignorado',
+            motivo: motivoIgnorado,
+            cliente: customerName || customerCpf,
+          })
+          continue
         } else {
           ambiguityReason =
             customerCpf || customerEmail
@@ -1075,7 +1165,10 @@ routerAdd(
           record.set('event', paymentData.status || 'RECEIVED')
           if (rawDescription) record.set('description', rawDescription)
 
-          if (record.getString('status') !== 'conciliado') {
+          if (
+            record.getString('status') !== 'conciliado' &&
+            record.getString('status') !== 'ignorado'
+          ) {
             record.set('status', 'pendente')
           }
           record.set(
@@ -1353,6 +1446,38 @@ routerAdd(
         const memberNome = memberRecord.getString('nome') || ''
         const memberEmail = memberRecord.getString('email') || ''
         const memberTelefone = (memberRecord.getString('telefone') || '').replace(/\D/g, '').trim()
+
+        // REGRA DE EXCLUÍDOS: PULAR associados cujo CPF conste em excluidos
+        // Excluído NUNCA deve receber cobrança nova
+        if (memberCpf) {
+          let isExcluido = false
+          try {
+            const exChk = $app.findFirstRecordByData('excluidos', 'cpf', memberCpf)
+            if (exChk) isExcluido = true
+          } catch (_) {
+            try {
+              const exChkList = $app.findRecordsByFilter(
+                'excluidos',
+                "cpf = '" + memberCpf + "' || cpf ~ '" + memberCpf + "'",
+                '-created',
+                1,
+                0,
+              )
+              if (exChkList && exChkList.length > 0) isExcluido = true
+            } catch (_) {}
+          }
+
+          if (isExcluido) {
+            console.log(
+              '[Asaas Sync Group] Associado ' +
+                memberNome +
+                ' (CPF ' +
+                memberCpf +
+                ') consta na coleção de excluídos. Pulando geração de cobrança agrupada.',
+            )
+            continue
+          }
+        }
 
         // IDEMPOTÊNCIA: verificar se já existe uma cobrança agrupada em aberto gravada localmente
         let alreadyHasActiveGrouped = false

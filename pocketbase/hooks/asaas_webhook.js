@@ -572,6 +572,28 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
         } catch (_) {}
       }
 
+      // REGRA DE EXCLUÍDOS: se o CPF NÃO foi encontrado em members mas existir em excluidos,
+      // IGNORAR a cobrança pois a mesma foi emitida antes da exclusão.
+      let excluidoRecord = null
+      if (!candidateMember && customerCpf) {
+        try {
+          excluidoRecord = $app.findFirstRecordByData('excluidos', 'cpf', customerCpf)
+        } catch (_) {
+          try {
+            const exList = $app.findRecordsByFilter(
+              'excluidos',
+              "cpf ~ '" + customerCpf + "'",
+              '-created',
+              1,
+              0,
+            )
+            if (exList && exList.length > 0) {
+              excluidoRecord = exList[0]
+            }
+          } catch (_) {}
+        }
+      }
+
       // Se identificamos o associado, executar a regra de casamento inteligente com valor individual do associado
       if (candidateMember) {
         const rawMemberVal = candidateMember.getFloat('valormensal')
@@ -981,6 +1003,75 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
             multiPaymentsMap.set(matchedPayment.id, multiMatchedPayments)
           }
         }
+      } else if (excluidoRecord) {
+        // Associado localizado na coleção excluidos
+        const rawDtExclusao = excluidoRecord.getString('data_exclusao') || ''
+        let dtExclusaoFormatada = ''
+        if (rawDtExclusao) {
+          const match = String(rawDtExclusao).match(/^(\d{4})-(\d{2})-(\d{2})/)
+          if (match) {
+            dtExclusaoFormatada = match[3] + '/' + match[2] + '/' + match[1]
+          }
+        }
+        if (!dtExclusaoFormatada) {
+          dtExclusaoFormatada = rawDtExclusao || 'data não informada'
+        }
+
+        const motivoIgnorado =
+          'Associado excluído em ' + dtExclusaoFormatada + ' — cobrança emitida antes da exclusão'
+
+        try {
+          const unmatchedCol = $app.findCollectionByNameOrId('unmatched_asaas_payments')
+          let record = null
+          try {
+            record = $app.findFirstRecordByData(
+              'unmatched_asaas_payments',
+              'asaas_payment_id',
+              asaasPaymentId,
+            )
+          } catch (_) {
+            record = new Record(unmatchedCol)
+            record.set('asaas_payment_id', asaasPaymentId)
+          }
+
+          if (asaasCustomerId) record.set('asaas_customer_id', asaasCustomerId)
+          if (customerName) record.set('customer_name', customerName)
+          if (customerCpf) record.set('customer_cpf', customerCpf)
+          if (customerEmail) record.set('customer_email', customerEmail)
+          if (paidValue !== null) record.set('valor', paidValue)
+          if (billingType) record.set('billing_type', billingType)
+          if (finalPaymentDate) record.set('payment_date', finalPaymentDate)
+          if (finalDueDate) record.set('due_date', finalDueDate)
+          if (event) record.set('event', event)
+          if (rawDescription) record.set('description', rawDescription)
+
+          record.set('status', 'ignorado')
+          record.set('motivo', motivoIgnorado)
+          record.set('raw_payload', body)
+          $app.save(record)
+
+          console.log(
+            '[Asaas Webhook] Pagamento IGNORADO (associado excluído):',
+            asaasPaymentId,
+            'CPF:',
+            customerCpf,
+            'Nome:',
+            customerName,
+            'Motivo:',
+            motivoIgnorado,
+          )
+        } catch (ignErr) {
+          console.warn('[Asaas Webhook] Erro ao gravar pagamento ignorado na fila:', ignErr)
+        }
+
+        return e.json(200, {
+          received: true,
+          matched: false,
+          ignored: true,
+          paymentId: asaasPaymentId,
+          status: 'ignorado',
+          message: motivoIgnorado,
+        })
       } else {
         ambiguityReason =
           customerCpf || customerEmail
@@ -1028,8 +1119,11 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
         if (event) record.set('event', event)
         if (rawDescription) record.set('description', rawDescription)
 
-        // Se o registro não estava já 'conciliado' manualmente, mantém 'pendente'
-        if (record.getString('status') !== 'conciliado') {
+        // Se o registro não estava já 'conciliado' ou 'ignorado', mantém 'pendente'
+        if (
+          record.getString('status') !== 'conciliado' &&
+          record.getString('status') !== 'ignorado'
+        ) {
           record.set('status', 'pendente')
         }
 
@@ -1180,6 +1274,38 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
           const mNome = memberRec.getString('nome') || ''
           const mEmail = memberRec.getString('email') || ''
           const mTel = (memberRec.getString('telefone') || '').replace(/\D/g, '').trim()
+
+          // REGRA DE EXCLUÍDOS: PULAR associados cujo CPF conste em excluidos
+          // Excluído NUNCA deve receber cobrança nova
+          if (mCpf) {
+            let isExcluido = false
+            try {
+              const exChk = $app.findFirstRecordByData('excluidos', 'cpf', mCpf)
+              if (exChk) isExcluido = true
+            } catch (_) {
+              try {
+                const exChkList = $app.findRecordsByFilter(
+                  'excluidos',
+                  "cpf = '" + mCpf + "' || cpf ~ '" + mCpf + "'",
+                  '-created',
+                  1,
+                  0,
+                )
+                if (exChkList && exChkList.length > 0) isExcluido = true
+              } catch (_) {}
+            }
+
+            if (isExcluido) {
+              console.log(
+                '[Asaas Webhook Group] Associado ' +
+                  mNome +
+                  ' (CPF ' +
+                  mCpf +
+                  ') consta na coleção de excluídos. Pulando geração de cobrança agrupada.',
+              )
+              return
+            }
+          }
 
           // Idempotência: verificar se já existe cobrança agrupada ativa gravada
           let alreadyActive = false
