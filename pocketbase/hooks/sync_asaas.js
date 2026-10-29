@@ -1377,14 +1377,18 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
     } catch (_) {}
   }
 
-  // 5. ROTINA AUTOMÁTICA DE COBRANÇA AGRUPADA DE MENSALIDADES EM ATRASO NO ASAAS
-  // Regra:
-  // - Uma cobrança agrupada POR associado (idempotente).
-  // - Se já existe cobrança agrupada em aberto no Asaas para aquele associado, NÃO cria outra.
-  // - Cobre SOMENTE competências ANTERIORES ao mês corrente que estejam em aberto (pendente/atrasado) e vencidas.
-  // - O boleto do mês corrente NUNCA é cancelado nem incluído no agrupamento.
-  // - Ao criar a agrupada, cancela no Asaas os boletos antigos em aberto dessas competências e grava os IDs para rastreio.
-  // - Descrição da cobrança agrupada: "Mensalidade Associativa referente aos meses MM/AAAA, MM/AAAA".
+  // 5. ROTINA AUTOMÁTICA DE COBRANÇA AGRUPADA DE MENSALIDADES NO ASAAS
+  // Regra (Atualizada):
+  // - A cobrança agrupada deve SOMAR atrasos + mês corrente em um único boleto (ex.: 09, 10 e 11/2026 na descrição).
+  // - Cancela no Asaas os boletos antigos em aberto E o recorrente do mês corrente (sem pagamento em dobro; o associado fica com UM único boleto pagável).
+  // - Lançamentos locais de TODOS esses meses vinculados à agrupada (asaas_grouped_payment_id / asaas_canceled_payment_id).
+  // - Ao pagar, baixa todas de uma vez através do parser de lista de meses na conciliação.
+  // - Válido SOMENTE para associados de BOLETO (holerite e débito em conta NUNCA recebem cobrança no Asaas).
+  // - Excluídos (coleção excluidos) NUNCA recebem cobrança.
+  // - Competências anteriores à data de adesão do associado são ignoradas.
+  // - Se o associado possui agrupada antiga que cobria APENAS os atrasos e o mês corrente ainda está em aberto,
+  //   cancela a agrupada antiga no Asaas e reemite a agrupada completa somando atrasos + mês corrente.
+  // - Idempotência: se já existe agrupada cobrindo exatamente todas as competências em aberto (atrasos + mês corrente se aberto), não duplica.
   let agrupadasCriadas = 0
   let boletosAntigosCancelados = 0
   const agrupadasDetalhes = []
@@ -1395,7 +1399,7 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
     const currentMonth = nowRef.getMonth() + 1
     const currentYearMonth = currentYear + '-' + String(currentMonth).padStart(2, '0')
 
-    // Identificar todos os associados com mensalidades abertas (pendente ou atrasado)
+    // Identificar todas as mensalidades abertas (pendente ou atrasado)
     const allOpenRecords = $app.findRecordsByFilter(
       'payments',
       "status = 'pendente' || status = 'atrasado'",
@@ -1421,28 +1425,6 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
       const memberId = memberIdsWithOpen[mIdx]
       const pRecords = memberOpenMap[memberId]
 
-      // Filtrar apenas competências ANTERIORES ao mês corrente (vencidas e abertas)
-      const overduePayments = []
-      for (let j = 0; j < pRecords.length; j++) {
-        const rec = pRecords[j]
-        const rawMes = rec.getString('mes_referencia') || ''
-        const mMatch = rawMes.match(/^(\d{4})[-/](\d{1,2})/)
-        if (mMatch) {
-          const pYear = parseInt(mMatch[1], 10)
-          const pMonth = parseInt(mMatch[2], 10)
-          const isPrior = pYear < currentYear || (pYear === currentYear && pMonth < currentMonth)
-          if (isPrior) {
-            overduePayments.push(rec)
-          }
-        }
-      }
-
-      // Se não houver nenhuma competência atrasada anterior ao mês corrente em aberto, pula.
-      // Havendo 1 ou mais competências anteriores ao mês corrente em aberto, cria a cobrança agrupada única.
-      if (overduePayments.length < 1) {
-        continue
-      }
-
       // Carregar registro do membro
       let memberRecord = null
       try {
@@ -1450,15 +1432,60 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
       } catch (_) {}
       if (!memberRecord) continue
 
+      // Determinar data/mês de adesão do associado
+      const rawAdesao =
+        memberRecord.getString('adesao') || memberRecord.getString('data_inclusao') || ''
+      let adesaoYm = ''
+      if (rawAdesao) {
+        const adMatch = rawAdesao.match(/^(\d{4})[-/](\d{1,2})/)
+        if (adMatch) {
+          adesaoYm = adMatch[1] + '-' + String(parseInt(adMatch[2], 10)).padStart(2, '0')
+        }
+      }
+
+      // Separar competências em atraso (anteriores ao mês corrente) e mês corrente em aberto
+      const overduePayments = []
+      let currentMonthPayment = null
+
+      for (let j = 0; j < pRecords.length; j++) {
+        const rec = pRecords[j]
+        const rawMes = rec.getString('mes_referencia') || ''
+        const mMatch = rawMes.match(/^(\d{4})[-/](\d{1,2})/)
+        if (mMatch) {
+          const pYear = parseInt(mMatch[1], 10)
+          const pMonth = parseInt(mMatch[2], 10)
+          const compYm = pYear + '-' + String(pMonth).padStart(2, '0')
+
+          // Regra de adesão: ignorar competências anteriores à adesão
+          if (adesaoYm && compYm < adesaoYm) {
+            continue
+          }
+
+          const isPrior = pYear < currentYear || (pYear === currentYear && pMonth < currentMonth)
+          const isCurrent = pYear === currentYear && pMonth === currentMonth
+
+          if (isPrior) {
+            overduePayments.push(rec)
+          } else if (isCurrent) {
+            currentMonthPayment = rec
+          }
+        }
+      }
+
+      // O agrupamento deve ocorrer quando houver pelo menos 1 mês em atraso!
+      // Se não houver nenhum atraso anterior ao mês corrente, não há necessidade de cobrança agrupada
+      if (overduePayments.length < 1) {
+        continue
+      }
+
       // REGRA DE FORMA DE COBRANÇA:
       // Cobrança agrupada no Asaas gera APENAS para quem paga por "boleto" (formadesconto = 3 ou pagamentos com forma_cobranca = 'boleto').
       // Holerite (formadesconto = 1) e Débito em conta (formadesconto = 2) NUNCA recebem cobrança no Asaas
-      // (são descontados em folha/débito automático e a inadimplência vem do arquivo mensal).
       const memberFormaDesconto = memberRecord.getInt('formadesconto')
       const isBoletoMember =
         memberFormaDesconto === 3 ||
         (!memberFormaDesconto &&
-          overduePayments.some(
+          pRecords.some(
             (p) => (p.getString('forma_cobranca') || '').toLowerCase().trim() === 'boleto',
           ))
 
@@ -1473,7 +1500,6 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
       const memberTelefone = (memberRecord.getString('telefone') || '').replace(/\D/g, '').trim()
 
       // REGRA DE EXCLUÍDOS: PULAR associados cujo CPF conste em excluidos
-      // Excluído NUNCA deve receber cobrança nova
       if (memberCpf) {
         let isExcluido = false
         try {
@@ -1504,51 +1530,110 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
         }
       }
 
-      // IDEMPOTÊNCIA: verificar se já existe uma cobrança agrupada em aberto gravada localmente
-      let alreadyHasActiveGrouped = false
-      let activeGroupedId = ''
+      // Montar a lista de pagamentos a incluir no boleto agrupado:
+      // Atrasos + Mês Corrente (se o mês corrente estiver em aberto)
+      const targetPaymentsForGroup = overduePayments.slice()
+      if (currentMonthPayment) {
+        targetPaymentsForGroup.push(currentMonthPayment)
+      }
+
+      // Montar lista de competências MM/AAAA esperadas neste agrupamento
+      const targetMonthsList = []
+      for (let j = 0; j < targetPaymentsForGroup.length; j++) {
+        const rec = targetPaymentsForGroup[j]
+        const rawMes = rec.getString('mes_referencia') || ''
+        const mMatch = rawMes.match(/^(\d{4})[-/](\d{1,2})/)
+        if (mMatch) {
+          const formattedMmYyyy = String(mMatch[2]).padStart(2, '0') + '/' + mMatch[1]
+          if (targetMonthsList.indexOf(formattedMmYyyy) === -1) {
+            targetMonthsList.push(formattedMmYyyy)
+          }
+        }
+      }
+
+      // IDEMPOTÊNCIA E REAVALIAÇÃO DE AGRUPADAS ANTIGAS:
+      // Verificar se já existe uma cobrança agrupada registrada para este associado
+      let existingGroupedId = ''
       for (let j = 0; j < overduePayments.length; j++) {
         const gId = overduePayments[j].getString('asaas_grouped_payment_id')
         if (gId) {
-          alreadyHasActiveGrouped = true
-          activeGroupedId = gId
+          existingGroupedId = gId
           break
         }
       }
 
-      // Se já tem agrupada ativa gravada, verificar se ela ainda está aberta no Asaas
-      if (alreadyHasActiveGrouped && activeGroupedId) {
+      if (existingGroupedId) {
+        // Consultar a cobrança existente no Asaas
+        let existingAsaasStatus = ''
+        let existingDescription = ''
         try {
           const chkRes = $http.send({
-            url: asaasBaseUrl + '/v3/payments/' + encodeURIComponent(activeGroupedId),
+            url: asaasBaseUrl + '/v3/payments/' + encodeURIComponent(existingGroupedId),
             method: 'GET',
             headers: asaasHeaders,
             timeout: 10,
           })
-          const parsedChk = parseHttpResponse(chkRes, 'checkGrouped(' + activeGroupedId + ')')
+          const parsedChk = parseHttpResponse(chkRes, 'checkGrouped(' + existingGroupedId + ')')
           if (parsedChk.parsed && parsedChk.parsed.status) {
-            const st = parsedChk.parsed.status
-            if (st === 'PENDING' || st === 'OVERDUE') {
-              // Cobrança agrupada ainda em aberto no Asaas. Não duplicar!
-              console.log(
-                '[Asaas Sync Group] Cobrança agrupada já existente e ativa no Asaas para associado ' +
-                  memberNome +
-                  ' (ID Asaas: ' +
-                  activeGroupedId +
-                  '). Pulando criação.',
-              )
-              continue
-            }
+            existingAsaasStatus = parsedChk.parsed.status
+            existingDescription = parsedChk.parsed.description || ''
           }
         } catch (chkErr) {
           console.warn('[Asaas Sync Group] Erro ao verificar agrupada existente:', chkErr)
+        }
+
+        // Se a cobrança no Asaas ainda está aberta (PENDING ou OVERDUE):
+        if (existingAsaasStatus === 'PENDING' || existingAsaasStatus === 'OVERDUE') {
+          // Verificar se a agrupada existente já inclui o mês corrente
+          const currentMonthFormatted = String(currentMonth).padStart(2, '0') + '/' + currentYear
+          const existingHasCurrentMonth = existingDescription.indexOf(currentMonthFormatted) >= 0
+
+          // Caso 1: O associado TEM o mês corrente em aberto, mas a agrupada antiga NÃO inclui o mês corrente
+          // -> CANCELAR a agrupada antiga no Asaas e reemitir incluindo o mês corrente!
+          if (currentMonthPayment && !existingHasCurrentMonth) {
+            console.log(
+              '[Asaas Sync Group] Reavaliando agrupada antiga ' +
+                existingGroupedId +
+                ' de ' +
+                memberNome +
+                ': cancelando no Asaas para reemitir somando o mês corrente (' +
+                currentMonthFormatted +
+                ').',
+            )
+            try {
+              $http.send({
+                url: asaasBaseUrl + '/v3/payments/' + encodeURIComponent(existingGroupedId),
+                method: 'DELETE',
+                headers: asaasHeaders,
+                timeout: 10,
+              })
+              boletosAntigosCancelados++
+            } catch (delOldErr) {
+              console.warn(
+                '[Asaas Sync Group] Erro ao cancelar agrupada antiga incompleta:',
+                delOldErr,
+              )
+            }
+          }
+          // Caso 2: A agrupada existente já está perfeita (ou já cobre o mês corrente, ou o mês corrente não está em aberto)
+          // -> IDEMPOTÊNCIA: não recriar!
+          else {
+            console.log(
+              '[Asaas Sync Group] Cobrança agrupada já existente e perfeitamente compatível no Asaas para ' +
+                memberNome +
+                ' (' +
+                existingGroupedId +
+                '). Pulando criação.',
+            )
+            continue
+          }
         }
       }
 
       // Obter ou criar customer no Asaas para o associado
       let asaasCustomerId = ''
-      for (let j = 0; j < overduePayments.length; j++) {
-        const cId = overduePayments[j].getString('asaas_customer_id')
+      for (let j = 0; j < targetPaymentsForGroup.length; j++) {
+        const cId = targetPaymentsForGroup[j].getString('asaas_customer_id')
         if (cId) {
           asaasCustomerId = cId
           break
@@ -1615,26 +1700,16 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
         continue
       }
 
-      // Calcular valor total das competências em atraso e listar meses MM/AAAA
+      // Calcular valor total (soma de atrasos + mês corrente se em aberto) e coletar boletos individuais para cancelar
       let totalGroupedValue = 0
-      const monthsList = []
       const oldPaymentIdsToCancel = []
 
-      for (let j = 0; j < overduePayments.length; j++) {
-        const rec = overduePayments[j]
+      for (let j = 0; j < targetPaymentsForGroup.length; j++) {
+        const rec = targetPaymentsForGroup[j]
         const v = rec.getFloat('valor') || memberRecord.getFloat('valormensal') || 105.0
         const d = rec.getFloat('desconto') || 0
         const net = Math.max(0, v - d)
         totalGroupedValue += net
-
-        const rawMes = rec.getString('mes_referencia') || ''
-        const mMatch = rawMes.match(/^(\d{4})[-/](\d{1,2})/)
-        if (mMatch) {
-          const formattedMmYyyy = String(mMatch[2]).padStart(2, '0') + '/' + mMatch[1]
-          if (monthsList.indexOf(formattedMmYyyy) === -1) {
-            monthsList.push(formattedMmYyyy)
-          }
-        }
 
         const existingAsaasId = rec.getString('asaas_payment_id')
         if (existingAsaasId && oldPaymentIdsToCancel.indexOf(existingAsaasId) === -1) {
@@ -1646,7 +1721,8 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
       if (totalGroupedValue <= 0) continue
 
       // Descrição padrão: "Mensalidade Associativa referente aos meses MM/AAAA, MM/AAAA"
-      const groupedDesc = 'Mensalidade Associativa referente aos meses ' + monthsList.join(', ')
+      const groupedDesc =
+        'Mensalidade Associativa referente aos meses ' + targetMonthsList.join(', ')
 
       // Vencimento: 5 dias a contar de hoje
       const due = new Date(nowRef.getTime() + 5 * 24 * 60 * 60 * 1000)
@@ -1661,7 +1737,7 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
           value: totalGroupedValue,
           dueDate: dueStr,
           description: groupedDesc,
-          externalReference: 'GROUPED_' + memberRecord.id + '_' + monthsList.join('_'),
+          externalReference: 'GROUPED_' + memberRecord.id + '_' + targetMonthsList.join('_'),
         }
 
         const createPayRes = $http.send({
@@ -1684,7 +1760,7 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
             'Valor R$:',
             totalGroupedValue,
             'Meses:',
-            monthsList.join(', '),
+            targetMonthsList.join(', '),
           )
         } else {
           console.error(
@@ -1702,11 +1778,12 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
         continue
       }
 
-      // CANCELAR no Asaas os boletos antigos em aberto dessas competências (evitar pagamento duplo)
-      // O boleto do mês corrente NUNCA é cancelado nem incluído no agrupamento
+      // CANCELAR no Asaas os boletos antigos em aberto E o recorrente do mês corrente
+      // Nenhum pagamento em dobro; o associado fica com UM único boleto pagável.
       const canceledList = []
       for (let cIdx = 0; cIdx < oldPaymentIdsToCancel.length; cIdx++) {
         const oldPayId = oldPaymentIdsToCancel[cIdx]
+        if (oldPayId === createdGroupedAsaasId) continue
         try {
           const cancelRes = $http.send({
             url: asaasBaseUrl + '/v3/payments/' + encodeURIComponent(oldPayId),
@@ -1716,7 +1793,7 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
           })
           const parsedCancel = parseHttpResponse(cancelRes, 'cancelOldPayment(' + oldPayId + ')')
           console.log(
-            '[Asaas Sync Group] Cancelamento de boleto antigo no Asaas (' +
+            '[Asaas Sync Group] Cancelamento de boleto individual/recorrente no Asaas (' +
               oldPayId +
               '): status ' +
               parsedCancel.statusCode,
@@ -1725,17 +1802,17 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
           boletosAntigosCancelados++
         } catch (cancelErr) {
           console.warn(
-            '[Asaas Sync Group] Erro ao cancelar boleto antigo ' + oldPayId + ' no Asaas:',
+            '[Asaas Sync Group] Erro ao cancelar boleto ' + oldPayId + ' no Asaas:',
             cancelErr,
           )
         }
       }
 
-      // Gravar nos registros locais de mensalidade:
+      // Gravar nos registros locais de mensalidade de TODOS esses meses (atrasos + mês corrente):
       // - asaas_grouped_payment_id = ID da cobrança agrupada criada
-      // - asaas_canceled_payment_id = ID do boleto antigo cancelado (se houver)
-      for (let j = 0; j < overduePayments.length; j++) {
-        const rec = overduePayments[j]
+      // - asaas_canceled_payment_id = ID do boleto cancelado (se houver)
+      for (let j = 0; j < targetPaymentsForGroup.length; j++) {
+        const rec = targetPaymentsForGroup[j]
         const oldAsaasId = rec.getString('asaas_payment_id')
         rec.set('asaas_grouped_payment_id', createdGroupedAsaasId)
         if (oldAsaasId && oldAsaasId !== createdGroupedAsaasId) {
@@ -1748,7 +1825,7 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
         const groupObs =
           'Incluída na cobrança agrupada Asaas ' +
           createdGroupedAsaasId +
-          (oldAsaasId ? ' (boleto individual ' + oldAsaasId + ' cancelado)' : '')
+          (oldAsaasId ? ' (boleto individual/recorrente ' + oldAsaasId + ' cancelado)' : '')
         if (currentObs.indexOf(createdGroupedAsaasId) === -1) {
           rec.set('observacao', currentObs ? currentObs + ' | ' + groupObs : groupObs)
         }
@@ -1764,7 +1841,7 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
         memberNome: memberNome,
         asaasGroupedPaymentId: createdGroupedAsaasId,
         valorTotal: totalGroupedValue,
-        meses: monthsList,
+        meses: targetMonthsList,
         boletosCancelados: canceledList,
       })
     }

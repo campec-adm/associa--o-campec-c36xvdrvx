@@ -1230,6 +1230,13 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
       }
 
       // Função auxiliar para agrupamento de atrasos do associado ao final do webhook
+      // Regra (Atualizada):
+      // - SOMAR atrasos + mês corrente em um único boleto (ex.: 09, 10 e 11/2026 na descrição).
+      // - Cancela no Asaas os boletos antigos em aberto E o recorrente do mês corrente.
+      // - Lançamentos locais de TODOS esses meses vinculados à agrupada.
+      // - Válido SOMENTE para associados de BOLETO.
+      // - Ignora competências anteriores à adesão.
+      // - Reavalia agrupada antiga se o mês corrente ficou pendente.
       const triggerMemberOverdueGrouping = (memberIdTarget) => {
         if (!memberIdTarget || !apiAccessToken) return
         try {
@@ -1245,7 +1252,27 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
             0,
           )
 
+          let memberRec = null
+          try {
+            memberRec = $app.findRecordById('members', memberIdTarget)
+          } catch (_) {}
+          if (!memberRec) return
+
+          // Determinar data/mês de adesão do associado
+          const rawAdesao =
+            memberRec.getString('adesao') || memberRec.getString('data_inclusao') || ''
+          let adesaoYm = ''
+          if (rawAdesao) {
+            const adMatch = rawAdesao.match(/^(\d{4})[-/](\d{1,2})/)
+            if (adMatch) {
+              adesaoYm = adMatch[1] + '-' + String(parseInt(adMatch[2], 10)).padStart(2, '0')
+            }
+          }
+
+          // Separar competências em atraso (anteriores ao mês corrente) e mês corrente em aberto
           const overduePayments = []
+          let currentMonthPayment = null
+
           for (let j = 0; j < openRecs.length; j++) {
             const rec = openRecs[j]
             const rawMes = rec.getString('mes_referencia') || ''
@@ -1253,33 +1280,35 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
             if (mMatch) {
               const pYear = parseInt(mMatch[1], 10)
               const pMonth = parseInt(mMatch[2], 10)
+              const compYm = pYear + '-' + String(pMonth).padStart(2, '0')
+
+              // Regra de adesão: ignorar competências anteriores à adesão
+              if (adesaoYm && compYm < adesaoYm) {
+                continue
+              }
+
               const isPrior =
                 pYear < currentYear || (pYear === currentYear && pMonth < currentMonth)
+              const isCurrent = pYear === currentYear && pMonth === currentMonth
+
               if (isPrior) {
                 overduePayments.push(rec)
+              } else if (isCurrent) {
+                currentMonthPayment = rec
               }
             }
           }
 
-          // Se não houver competências anteriores ao mês corrente em aberto, encerra.
-          // Havendo 1 ou mais competências anteriores ao mês corrente em aberto, cria a cobrança agrupada única.
+          // Se não houver competências anteriores ao mês corrente em atraso, encerra
           if (overduePayments.length < 1) return
 
-          let memberRec = null
-          try {
-            memberRec = $app.findRecordById('members', memberIdTarget)
-          } catch (_) {}
-          if (!memberRec) return
-
           // REGRA DE FORMA DE COBRANÇA:
-          // Cobrança agrupada no Asaas gera APENAS para quem paga por "boleto" (formadesconto = 3 ou pagamentos com forma_cobranca = 'boleto').
-          // Holerite (formadesconto = 1) e Débito em conta (formadesconto = 2) NUNCA recebem cobrança no Asaas
-          // (são descontados em folha/débito automático e a inadimplência vem do arquivo mensal).
+          // Cobrança agrupada no Asaas gera APENAS para quem paga por "boleto"
           const memberFormaDesconto = memberRec.getInt('formadesconto')
           const isBoletoMember =
             memberFormaDesconto === 3 ||
             (!memberFormaDesconto &&
-              overduePayments.some(
+              openRecs.some(
                 (p) => (p.getString('forma_cobranca') || '').toLowerCase().trim() === 'boleto',
               ))
 
@@ -1293,8 +1322,7 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
           const mEmail = memberRec.getString('email') || ''
           const mTel = (memberRec.getString('telefone') || '').replace(/\D/g, '').trim()
 
-          // REGRA DE EXCLUÍDOS: PULAR associados cujo CPF conste em excluidos
-          // Excluído NUNCA deve receber cobrança nova
+          // REGRA DE EXCLUÍDOS
           if (mCpf) {
             let isExcluido = false
             try {
@@ -1325,22 +1353,43 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
             }
           }
 
-          // Idempotência: verificar se já existe cobrança agrupada ativa gravada
-          let alreadyActive = false
-          let activeGId = ''
+          // Montar lista de pagamentos a incluir no boleto agrupado:
+          // Atrasos + Mês Corrente (se o mês corrente estiver em aberto)
+          const targetPaymentsForGroup = overduePayments.slice()
+          if (currentMonthPayment) {
+            targetPaymentsForGroup.push(currentMonthPayment)
+          }
+
+          // Montar lista de competências MM/AAAA esperadas neste agrupamento
+          const targetMonthsList = []
+          for (let j = 0; j < targetPaymentsForGroup.length; j++) {
+            const rec = targetPaymentsForGroup[j]
+            const rawMes = rec.getString('mes_referencia') || ''
+            const mMatch = rawMes.match(/^(\d{4})[-/](\d{1,2})/)
+            if (mMatch) {
+              const formattedMmYyyy = String(mMatch[2]).padStart(2, '0') + '/' + mMatch[1]
+              if (targetMonthsList.indexOf(formattedMmYyyy) === -1) {
+                targetMonthsList.push(formattedMmYyyy)
+              }
+            }
+          }
+
+          // IDEMPOTÊNCIA E REAVALIAÇÃO DE AGRUPADAS ANTIGAS
+          let existingGroupedId = ''
           for (let j = 0; j < overduePayments.length; j++) {
             const gid = overduePayments[j].getString('asaas_grouped_payment_id')
             if (gid) {
-              alreadyActive = true
-              activeGId = gid
+              existingGroupedId = gid
               break
             }
           }
 
-          if (alreadyActive && activeGId) {
+          if (existingGroupedId) {
+            let existingAsaasStatus = ''
+            let existingDescription = ''
             try {
               const chkRes = $http.send({
-                url: asaasBaseUrl + '/v3/payments/' + encodeURIComponent(activeGId),
+                url: asaasBaseUrl + '/v3/payments/' + encodeURIComponent(existingGroupedId),
                 method: 'GET',
                 headers: {
                   'Content-Type': 'application/json',
@@ -1349,26 +1398,55 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
                 },
                 timeout: 10,
               })
-              if (
-                chkRes &&
-                chkRes.json &&
-                (chkRes.json.status === 'PENDING' || chkRes.json.status === 'OVERDUE')
-              ) {
+              if (chkRes && chkRes.json && chkRes.json.status) {
+                existingAsaasStatus = chkRes.json.status
+                existingDescription = chkRes.json.description || ''
+              }
+            } catch (_) {}
+
+            if (existingAsaasStatus === 'PENDING' || existingAsaasStatus === 'OVERDUE') {
+              const currentMonthFormatted =
+                String(currentMonth).padStart(2, '0') + '/' + currentYear
+              const existingHasCurrentMonth =
+                existingDescription.indexOf(currentMonthFormatted) >= 0
+
+              // Se o mês corrente está em aberto e a agrupada antiga não incluía o mês corrente:
+              if (currentMonthPayment && !existingHasCurrentMonth) {
                 console.log(
-                  '[Asaas Webhook Group] Cobrança agrupada já existente e ativa no Asaas para associado ' +
+                  '[Asaas Webhook Group] Reavaliando agrupada antiga ' +
+                    existingGroupedId +
+                    ' de ' +
+                    mNome +
+                    ': cancelando no Asaas para reemitir somando mês corrente.',
+                )
+                try {
+                  $http.send({
+                    url: asaasBaseUrl + '/v3/payments/' + encodeURIComponent(existingGroupedId),
+                    method: 'DELETE',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      access_token: apiAccessToken,
+                      'User-Agent': 'SACCAMPEC-Webhook/1.0',
+                    },
+                    timeout: 10,
+                  })
+                } catch (_) {}
+              } else {
+                console.log(
+                  '[Asaas Webhook Group] Cobrança agrupada já existente e compatível no Asaas para associado ' +
                     mNome +
                     ' (' +
-                    activeGId +
+                    existingGroupedId +
                     '). Pulando criação.',
                 )
                 return
               }
-            } catch (_) {}
+            }
           }
 
           let asaasCustId = ''
-          for (let j = 0; j < overduePayments.length; j++) {
-            const cid = overduePayments[j].getString('asaas_customer_id')
+          for (let j = 0; j < targetPaymentsForGroup.length; j++) {
+            const cid = targetPaymentsForGroup[j].getString('asaas_customer_id')
             if (cid) {
               asaasCustId = cid
               break
@@ -1428,24 +1506,15 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
 
           if (!asaasCustId) return
 
+          // Calcular total (atrasos + mês corrente se em aberto)
           let totalGroupedValue = 0
-          const monthsList = []
           const oldIdsToCancel = []
 
-          for (let j = 0; j < overduePayments.length; j++) {
-            const rec = overduePayments[j]
+          for (let j = 0; j < targetPaymentsForGroup.length; j++) {
+            const rec = targetPaymentsForGroup[j]
             const v = rec.getFloat('valor') || memberRec.getFloat('valormensal') || 105.0
             const d = rec.getFloat('desconto') || 0
             totalGroupedValue += Math.max(0, v - d)
-
-            const rawMes = rec.getString('mes_referencia') || ''
-            const mMatch = rawMes.match(/^(\d{4})[-/](\d{1,2})/)
-            if (mMatch) {
-              const formattedMmYyyy = String(mMatch[2]).padStart(2, '0') + '/' + mMatch[1]
-              if (monthsList.indexOf(formattedMmYyyy) === -1) {
-                monthsList.push(formattedMmYyyy)
-              }
-            }
 
             const exAsaasId = rec.getString('asaas_payment_id')
             if (exAsaasId && oldIdsToCancel.indexOf(exAsaasId) === -1) {
@@ -1456,7 +1525,8 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
           totalGroupedValue = Math.round(totalGroupedValue * 100) / 100
           if (totalGroupedValue <= 0) return
 
-          const groupedDesc = 'Mensalidade Associativa referente aos meses ' + monthsList.join(', ')
+          const groupedDesc =
+            'Mensalidade Associativa referente aos meses ' + targetMonthsList.join(', ')
           const due = new Date(nowRef.getTime() + 5 * 24 * 60 * 60 * 1000)
           const dueStr = due.toISOString().split('T')[0]
 
@@ -1476,7 +1546,7 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
                 value: totalGroupedValue,
                 dueDate: dueStr,
                 description: groupedDesc,
-                externalReference: 'GROUPED_' + memberRec.id + '_' + monthsList.join('_'),
+                externalReference: 'GROUPED_' + memberRec.id + '_' + targetMonthsList.join('_'),
               }),
               timeout: 15,
             })
@@ -1490,7 +1560,7 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
                 'Valor:',
                 totalGroupedValue,
                 'Meses:',
-                monthsList.join(', '),
+                targetMonthsList.join(', '),
               )
             }
           } catch (cpErr) {
@@ -1500,9 +1570,10 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
 
           if (!createdGId) return
 
-          // Cancelar boletos antigos em aberto dessas competências no Asaas
+          // Cancelar boletos antigos em aberto E o do mês corrente no Asaas
           for (let cIdx = 0; cIdx < oldIdsToCancel.length; cIdx++) {
             const oldPayId = oldIdsToCancel[cIdx]
+            if (oldPayId === createdGId) continue
             try {
               $http.send({
                 url: asaasBaseUrl + '/v3/payments/' + encodeURIComponent(oldPayId),
@@ -1514,13 +1585,16 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
                 },
                 timeout: 10,
               })
-              console.log('[Asaas Webhook Group] Boleto antigo cancelado no Asaas:', oldPayId)
+              console.log(
+                '[Asaas Webhook Group] Boleto individual/recorrente cancelado no Asaas:',
+                oldPayId,
+              )
             } catch (_) {}
           }
 
-          // Atualizar mensalidades locais
-          for (let j = 0; j < overduePayments.length; j++) {
-            const rec = overduePayments[j]
+          // Atualizar mensalidades locais de TODOS os meses do agrupamento
+          for (let j = 0; j < targetPaymentsForGroup.length; j++) {
+            const rec = targetPaymentsForGroup[j]
             const oldAsaasId = rec.getString('asaas_payment_id')
             rec.set('asaas_grouped_payment_id', createdGId)
             if (oldAsaasId && oldAsaasId !== createdGId) {
@@ -1533,7 +1607,7 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
             const groupObs =
               'Incluída na cobrança agrupada Asaas ' +
               createdGId +
-              (oldAsaasId ? ' (boleto individual ' + oldAsaasId + ' cancelado)' : '')
+              (oldAsaasId ? ' (boleto individual/recorrente ' + oldAsaasId + ' cancelado)' : '')
             if (currentObs.indexOf(createdGId) === -1) {
               rec.set('observacao', currentObs ? currentObs + ' | ' + groupObs : groupObs)
             }

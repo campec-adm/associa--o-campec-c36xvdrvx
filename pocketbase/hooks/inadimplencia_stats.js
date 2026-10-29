@@ -47,7 +47,7 @@ routerAdd(
           member_cpf: '',
           formadesconto: 0,
           mes_referencia: '',
-          valor: -0,
+          valor: '',
         }),
       )
 
@@ -60,7 +60,7 @@ routerAdd(
             m.cpf AS member_cpf,
             COALESCE(m.formadesconto, 0) AS formadesconto,
             p.mes_referencia,
-            CAST(COALESCE(p.valor, 0) AS REAL) AS valor
+            CAST(COALESCE(p.valor, 0) AS TEXT) AS valor
           FROM payments p
           INNER JOIN members m ON p.member = m.id
           WHERE p.status != 'pago'
