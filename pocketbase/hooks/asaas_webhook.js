@@ -1270,6 +1270,23 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
           } catch (_) {}
           if (!memberRec) return
 
+          // REGRA DE FORMA DE COBRANÇA:
+          // Cobrança agrupada no Asaas gera APENAS para quem paga por "boleto" (formadesconto = 3 ou pagamentos com forma_cobranca = 'boleto').
+          // Holerite (formadesconto = 1) e Débito em conta (formadesconto = 2) NUNCA recebem cobrança no Asaas
+          // (são descontados em folha/débito automático e a inadimplência vem do arquivo mensal).
+          const memberFormaDesconto = memberRec.getInt('formadesconto')
+          const isBoletoMember =
+            memberFormaDesconto === 3 ||
+            (!memberFormaDesconto &&
+              overduePayments.some(
+                (p) => (p.getString('forma_cobranca') || '').toLowerCase().trim() === 'boleto',
+              ))
+
+          if (!isBoletoMember) {
+            // Pular silenciosamente associados de holerite ou débito em conta
+            return
+          }
+
           const mCpf = (memberRec.getString('cpf') || '').replace(/\D/g, '').trim()
           const mNome = memberRec.getString('nome') || ''
           const mEmail = memberRec.getString('email') || ''
