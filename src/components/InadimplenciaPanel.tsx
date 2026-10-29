@@ -30,6 +30,7 @@ import { cn } from '@/lib/utils'
 interface InadimplenciaPanelProps {
   stats: InadimplenciaStatsResult | null
   loading?: boolean
+  error?: string | null
   onRefresh?: () => void
   onSelectMember?: (memberId: string) => void
 }
@@ -37,6 +38,7 @@ interface InadimplenciaPanelProps {
 export function InadimplenciaPanel({
   stats,
   loading = false,
+  error = null,
   onRefresh,
   onSelectMember,
 }: InadimplenciaPanelProps) {
@@ -50,12 +52,62 @@ export function InadimplenciaPanel({
 
   const [modalSearch, setModalSearch] = useState('')
 
+  // Estado de carregamento inicial visível quando não há stats nem erro
   if (loading && !stats) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex items-center gap-2 text-slate-500 text-xs">
-          <RefreshCw className="h-4 w-4 animate-spin text-teal-600" />
-          <span>Carregando indicadores de inadimplência...</span>
+      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-50 text-teal-700">
+              <RefreshCw className="h-5 w-5 animate-spin text-teal-600" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-[#0F3A4D]">Inadimplência</h3>
+              <p className="text-xs text-slate-500">Carregando indicadores de inadimplência...</p>
+            </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="h-28 rounded-lg bg-slate-100/70 animate-pulse" />
+          <div className="h-28 rounded-lg bg-slate-100/70 animate-pulse" />
+        </div>
+      </div>
+    )
+  }
+
+  // Bloco de erro visível (nunca renderiza null nem some em silêncio)
+  if (error || (!stats && !loading)) {
+    return (
+      <div className="rounded-xl border border-red-200 bg-red-50/60 p-5 shadow-sm space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-100 text-red-700 mt-0.5">
+              <AlertTriangle className="h-5 w-5 text-red-600" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-red-900">
+                Erro ao carregar estatísticas de inadimplência
+              </h3>
+              <p className="text-xs text-red-700 mt-0.5">
+                {error ||
+                  'Não foi possível obter os dados de inadimplência da associação no momento.'}
+              </p>
+            </div>
+          </div>
+
+          {onRefresh && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onRefresh}
+              disabled={loading}
+              className="h-8 text-xs font-semibold bg-white text-red-800 border-red-300 hover:bg-red-50 hover:text-red-900 gap-1.5 self-start sm:self-auto shrink-0 shadow-xs"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
+              <span>Tentar novamente</span>
+            </Button>
+          )}
         </div>
       </div>
     )

@@ -84,6 +84,7 @@ export default function PaymentsPage() {
     null,
   )
   const [inadimplenciaLoading, setInadimplenciaLoading] = useState(false)
+  const [inadimplenciaError, setInadimplenciaError] = useState<string | null>(null)
 
   // Modais
   const [generateModalOpen, setGenerateModalOpen] = useState(false)
@@ -145,10 +146,18 @@ export default function PaymentsPage() {
   const fetchInadimplencia = useCallback(async () => {
     try {
       setInadimplenciaLoading(true)
+      setInadimplenciaError(null)
       const data = await getInadimplenciaStats()
       setInadimplenciaStats(data)
-    } catch (err) {
+    } catch (err: unknown) {
       console.warn('Erro ao carregar estatísticas de inadimplência:', err)
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err && 'message' in err
+            ? String((err as { message: unknown }).message)
+            : 'Falha ao conectar com o serviço de inadimplência.'
+      setInadimplenciaError(errMsg)
     } finally {
       setInadimplenciaLoading(false)
     }
@@ -485,6 +494,7 @@ export default function PaymentsPage() {
       <InadimplenciaPanel
         stats={inadimplenciaStats}
         loading={inadimplenciaLoading}
+        error={inadimplenciaError}
         onRefresh={fetchInadimplencia}
         onSelectMember={(memberId) => navigate(`/associados/${memberId}`)}
       />

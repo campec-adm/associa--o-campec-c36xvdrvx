@@ -35,6 +35,11 @@ routerAdd(
 
       // 2. Buscar todas as mensalidades não pagas de competência anterior ao mês corrente
       // associadas a membros da tabela members (excluindo vínculos isentos: funcionario/diretoria)
+      // NOTA CRÍTICA: no PocketBase JSVM (goja), números inteiros em DynamicModel mapeiam para int64 por padrão.
+      // Quando a coluna do banco contém centavos (ex: 156.13), escanear para int64 falha com:
+      // "sql: Scan error on column index 5, name 'valor': converting driver.Value type float64 ('156.13') to a int64".
+      // Usar -0 (signed zero) ou nullFloat() para tipar explicitamente o campo como float64 na inicialização do DynamicModel.
+      // Além disso, na query SQL usamos CAST(COALESCE(p.valor, 0) AS REAL) para assegurar tipo float.
       const rows = arrayOf(
         new DynamicModel({
           member_id: '',
@@ -42,7 +47,7 @@ routerAdd(
           member_cpf: '',
           formadesconto: 0,
           mes_referencia: '',
-          valor: 0,
+          valor: -0,
         }),
       )
 
@@ -55,7 +60,7 @@ routerAdd(
             m.cpf AS member_cpf,
             COALESCE(m.formadesconto, 0) AS formadesconto,
             p.mes_referencia,
-            p.valor
+            CAST(COALESCE(p.valor, 0) AS REAL) AS valor
           FROM payments p
           INNER JOIN members m ON p.member = m.id
           WHERE p.status != 'pago'
