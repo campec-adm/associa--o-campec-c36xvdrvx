@@ -1600,6 +1600,20 @@ export default function PublicAdhesionPage() {
                   })}
                 </div>
 
+                {/* Aviso Regra de Cobrança / Boleta */}
+                <div className="rounded-lg border border-teal-200 bg-teal-50/50 p-3.5 flex items-start gap-3 text-xs shadow-sm">
+                  <Info className="h-4 w-4 text-teal-700 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5 text-teal-950">
+                    <span className="font-bold block text-teal-900">
+                      Regra de emissão da primeira cobrança:
+                    </span>
+                    <p className="leading-relaxed text-teal-900/90">
+                      Adesão até dia 15: será emitido boleto do mês. Após dia 15: o pagamento será
+                      no mês subsequente.
+                    </p>
+                  </div>
+                </div>
+
                 {/* Seção Bancária CONDICIONAL: Somente se formadesconto === 2 (Débito em CC) */}
                 {formadesconto === 2 ? (
                   <div className="rounded-lg border border-teal-200 bg-teal-50/30 p-4 space-y-3 animate-fade-in">
