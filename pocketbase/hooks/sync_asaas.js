@@ -1932,9 +1932,21 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
       const groupedDesc =
         'Mensalidade Associativa referente aos meses ' + targetMonthsList.join(', ')
 
-      // Vencimento: 5 dias a contar de hoje
-      const due = new Date(nowRef.getTime() + 5 * 24 * 60 * 60 * 1000)
-      const dueStr = due.toISOString().split('T')[0]
+      // Regra de vencimento: cobrança agrupada vence dia 10 do mês.
+      // Se o dia 10 do mês corrente já passou (ou é hoje), vence dia 10 do mês seguinte.
+      const curY = nowRef.getFullYear()
+      const curM = nowRef.getMonth() // 0-based
+      const curD = nowRef.getDate()
+      let dueY = curY
+      let dueM = curM + 1 // 1-based (1..12)
+      if (curD >= 10) {
+        dueM += 1
+        if (dueM > 12) {
+          dueM = 1
+          dueY += 1
+        }
+      }
+      const dueStr = dueY + '-' + (dueM < 10 ? '0' + dueM : String(dueM)) + '-10'
 
       // Criar cobrança única agrupada no Asaas
       let createdGroupedAsaasId = ''
