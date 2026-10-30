@@ -906,31 +906,142 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
               )
             }
 
-            // REGRA 2: Casamento com múltiplos (n × valormensal do associado) usando o PRINCIPAL
+            // REGRA 2: FRENTE 2 — RATEIO FIFO NA CONCILIAÇÃO
+            // Quando um pagamento Asaas confirmado for múltiplo da mensalidade ou bem maior que a competência
+            // (boleto de recuperação acumulada cobrindo vários meses):
+            // - Ratear por FIFO nas competências EM ABERTO mais antigas do associado (mes_referencia crescente);
+            // - Criar lançamentos das competências inexistentes que o valor cobre marcando-as pagas;
+            // - Anotar na observação: valor total, data, rateio por competência e excedente sobre N×mensalidade como juros/multa;
+            // - Se o associado tem agrupada em aberto e pagamento maior chega, baixar todas as competências da descrição da agrupada e liberá-la.
             if (
               !chosenCandidate &&
               baseExpectedVal > 0 &&
-              principalValue > baseExpectedVal + TOLERANCE_UNIT
+              principalValue >= baseExpectedVal * 1.5
             ) {
-              const ratio = principalValue / baseExpectedVal
-              const roundedN = Math.round(ratio)
-              if (
-                roundedN >= 2 &&
-                Math.abs(principalValue - roundedN * baseExpectedVal) <= roundedN * TOLERANCE_UNIT
-              ) {
-                const availableN = Math.min(roundedN, openPayments.length)
-                if (availableN >= 2) {
-                  multiMatchedPayments = openPayments.slice(0, availableN)
-                  chosenCandidate = multiMatchedPayments[0]
-                  console.log(
-                    '[Asaas Webhook] Casamento múltiplo detectado: ' +
-                      availableN +
-                      ' parcelas para associado (principal R$ ' +
-                      principalValue.toFixed(2) +
-                      ' / total pago R$ ' +
-                      (paidValue !== null ? paidValue.toFixed(2) : 'n/d') +
-                      ')',
-                  )
+              const qtdCompetencias = Math.max(1, Math.round(principalValue / baseExpectedVal))
+              if (qtdCompetencias >= 2) {
+                console.log(
+                  '[Asaas Webhook FIFO] Pagamento múltiplo/acumulado detectado (R$ ' +
+                    principalValue +
+                    ' cobre ' +
+                    qtdCompetencias +
+                    ' competências de R$ ' +
+                    baseExpectedVal +
+                    ') para ' +
+                    candidateMember.getString('nome'),
+                )
+
+                // 1. Coletar competências já pagas do associado para evitar duplicatas
+                const allMemberPayments = $app.findRecordsByFilter(
+                  'payments',
+                  "member = '" + candidateMember.id + "'",
+                  'mes_referencia',
+                  500,
+                  0,
+                )
+                const paidMonthsMap = {}
+                const openMonthsMap = {}
+                for (let pi = 0; pi < allMemberPayments.length; pi++) {
+                  const pr = allMemberPayments[pi]
+                  const ym = (pr.getString('mes_referencia') || '').substring(0, 7)
+                  if (!ym) continue
+                  if (pr.getString('status') === 'pago') {
+                    paidMonthsMap[ym] = true
+                  } else {
+                    if (!openMonthsMap[ym]) openMonthsMap[ym] = pr
+                  }
+                }
+
+                // Função auxiliar para somar meses no formato YYYY-MM
+                const addMonthsHelper = (yyyyMm, count) => {
+                  const parts = yyyyMm.split('-')
+                  let y = parseInt(parts[0], 10)
+                  let m = parseInt(parts[1], 10) - 1 + count
+                  const dt = new Date(Date.UTC(y, m, 1))
+                  return dt.getUTCFullYear() + '-' + String(dt.getUTCMonth() + 1).padStart(2, '0')
+                }
+
+                // Determinar o mês inicial não pago mais antigo:
+                let startYm = ''
+                if (openPayments.length > 0) {
+                  startYm = (openPayments[0].getString('mes_referencia') || '').substring(0, 7)
+                }
+
+                if (!startYm) {
+                  const paidKeys = Object.keys(paidMonthsMap).sort()
+                  if (paidKeys.length > 0) {
+                    startYm = addMonthsHelper(paidKeys[paidKeys.length - 1], 1)
+                  } else {
+                    const rawAd =
+                      candidateMember.getString('adesao') ||
+                      candidateMember.getString('data_inclusao') ||
+                      ''
+                    if (rawAd) {
+                      startYm = rawAd.substring(0, 7)
+                    } else {
+                      const nowD = new Date()
+                      startYm =
+                        nowD.getFullYear() + '-' + String(nowD.getMonth() + 1).padStart(2, '0')
+                    }
+                  }
+                }
+
+                // Montar lista de competências a baixar (FIFO)
+                const fifoMatchedList = []
+                let currYm = startYm
+                const paymentsCol = $app.findCollectionByNameOrId('payments')
+
+                for (let c = 0; c < qtdCompetencias; c++) {
+                  let safety = 0
+                  while (paidMonthsMap[currYm] && safety < 120) {
+                    currYm = addMonthsHelper(currYm, 1)
+                    safety++
+                  }
+
+                  let pToUse = openMonthsMap[currYm] || null
+                  if (!pToUse) {
+                    // Criar lançamento da competência inexistente que o valor cobre
+                    try {
+                      pToUse = new Record(paymentsCol)
+                      pToUse.set('member', candidateMember.id)
+                      pToUse.set('mes_referencia', currYm + '-01 00:00:00.000Z')
+                      pToUse.set('valor', baseExpectedVal)
+                      pToUse.set('desconto', 0)
+                      pToUse.set('status', 'pendente')
+                      pToUse.set('forma_cobranca', 'boleto')
+                      pToUse.set('origem', 'asaas')
+                      pToUse.set('cpf', candidateMember.getString('cpf') || customerCpf)
+                      pToUse.set('nome', candidateMember.getString('nome') || customerName)
+                      pToUse.set(
+                        'observacao',
+                        'Lançamento criado via rateio FIFO de pagamento Asaas acumulado',
+                      )
+                      $app.save(pToUse)
+                      console.log(
+                        '[Asaas Webhook FIFO] Lançamento criado para competência faltante:',
+                        currYm,
+                        'ID:',
+                        pToUse.id,
+                      )
+                    } catch (crErr) {
+                      console.error(
+                        '[Asaas Webhook FIFO] Erro ao criar competência faltante:',
+                        crErr,
+                      )
+                    }
+                  }
+
+                  if (pToUse) {
+                    fifoMatchedList.push(pToUse)
+                    paidMonthsMap[currYm] = true
+                  }
+
+                  currYm = addMonthsHelper(currYm, 1)
+                }
+
+                if (fifoMatchedList.length > 0) {
+                  multiMatchedPayments = fifoMatchedList
+                  chosenCandidate = fifoMatchedList[0]
                 }
               }
             }
@@ -1262,10 +1373,21 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
           const rawAdesao =
             memberRec.getString('adesao') || memberRec.getString('data_inclusao') || ''
           let adesaoYm = ''
+          let adesaoYmd = ''
+          let adesaoDia = 1
           if (rawAdesao) {
-            const adMatch = rawAdesao.match(/^(\d{4})[-/](\d{1,2})/)
+            const adMatch = rawAdesao.match(/^(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2}))?/)
             if (adMatch) {
-              adesaoYm = adMatch[1] + '-' + String(parseInt(adMatch[2], 10)).padStart(2, '0')
+              const adAno = parseInt(adMatch[1], 10)
+              const adMes = parseInt(adMatch[2], 10)
+              adesaoDia = adMatch[3] ? parseInt(adMatch[3], 10) : 1
+              adesaoYm = adAno + '-' + String(adMes).padStart(2, '0')
+              adesaoYmd =
+                adAno +
+                '-' +
+                String(adMes).padStart(2, '0') +
+                '-' +
+                String(adesaoDia).padStart(2, '0')
             }
           }
 
@@ -1284,6 +1406,11 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
 
               // Regra de adesão: ignorar competências anteriores à adesão
               if (adesaoYm && compYm < adesaoYm) {
+                continue
+              }
+
+              // FRENTE 1: Se adesão >= 01/11/2026 e dia > 15, ignorar lançamento do mês de adesão no agrupamento
+              if (adesaoYmd >= '2026-11-01' && adesaoDia > 15 && compYm === adesaoYm) {
                 continue
               }
 
@@ -1645,6 +1772,39 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
       const multiList = multiPaymentsMap.get(matchedPayment.id) || [matchedPayment]
       const totalMulti = multiList.length
 
+      // Montar texto detalhado de rateio para múltiplos (FRENTE 2)
+      let rateioTextoCompleto = ''
+      if (totalMulti > 1) {
+        const partsRateio = []
+        for (let rIdx = 0; rIdx < totalMulti; rIdx++) {
+          const pr = multiList[rIdx]
+          const rawM = pr.getString('mes_referencia') || ''
+          const mMatch = rawM.match(/^(\d{4})[-/](\d{1,2})/)
+          const mmYyyy = mMatch ? String(mMatch[2]).padStart(2, '0') + '/' + mMatch[1] : rawM
+          const valParcela =
+            pr.getFloat('valor') || candidateMember.getFloat('valormensal') || 105.0
+          partsRateio.push(mmYyyy + ' R$ ' + formatMoedaPtBr(valParcela))
+        }
+
+        let dtPagtoFmt = finalPaymentDate
+        if (finalPaymentDate) {
+          const dMatch = String(finalPaymentDate).match(/^(\d{4})-(\d{2})-(\d{2})/)
+          if (dMatch) dtPagtoFmt = dMatch[3] + '/' + dMatch[2] + '/' + dMatch[1]
+        }
+
+        rateioTextoCompleto =
+          'Pagamento Asaas R$ ' +
+          formatMoedaPtBr(paidValue !== null ? paidValue : principalValue) +
+          ' em ' +
+          dtPagtoFmt +
+          ' — rateio: ' +
+          partsRateio.join('; ')
+
+        if (encargosValue > 0.009) {
+          rateioTextoCompleto += '; juros/multa R$ ' + formatMoedaPtBr(encargosValue)
+        }
+      }
+
       for (let mIdx = 0; mIdx < multiList.length; mIdx++) {
         const pRecord = multiList[mIdx]
 
@@ -1668,23 +1828,26 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
           totalPagoDaParcela =
             paidValue !== null ? paidValue : pRecord.getFloat('valor') + encargosDaParcela
         } else {
-          // Em baixas múltiplas, encargos são alocados na última ou proporcional
+          // Em baixas múltiplas, encargos são alocados na primeira parcela
           encargosDaParcela = mIdx === 0 ? encargosValue : 0
           totalPagoDaParcela = pRecord.getFloat('valor') + encargosDaParcela
         }
 
-        // Observação clara registrando juros/multa quando houver
-        let obsTexto =
-          'Baixa automática via Asaas (' +
-          billingLabel +
-          ') - Cobrança: ' +
-          asaasPaymentId +
-          ' - Evento: ' +
-          event +
-          (totalMulti > 1 ? ' [' + (mIdx + 1) + '/' + totalMulti + ' parcelas]' : '')
-
-        if (encargosDaParcela > 0.009) {
-          obsTexto += ' (juros/multa R$ ' + formatMoedaPtBr(encargosDaParcela) + ')'
+        let obsTexto = ''
+        if (rateioTextoCompleto) {
+          obsTexto = rateioTextoCompleto
+        } else {
+          obsTexto =
+            'Baixa automática via Asaas (' +
+            billingLabel +
+            ') - Cobrança: ' +
+            asaasPaymentId +
+            ' - Evento: ' +
+            event +
+            (totalMulti > 1 ? ' [' + (mIdx + 1) + '/' + totalMulti + ' parcelas]' : '')
+          if (encargosDaParcela > 0.009) {
+            obsTexto += ' (juros/multa R$ ' + formatMoedaPtBr(encargosDaParcela) + ')'
+          }
         }
 
         pRecord.set('status', 'pago')
@@ -1695,6 +1858,13 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
         pRecord.set('juros_multa', encargosDaParcela)
         if (totalPagoDaParcela !== null) {
           pRecord.set('valor_total_pago', totalPagoDaParcela)
+        }
+
+        // Se o lançamento estava atrelado a uma cobrança agrupada, desvincula para liberá-la
+        const oldGroupedId = pRecord.getString('asaas_grouped_payment_id')
+        if (oldGroupedId && oldGroupedId !== asaasPaymentId) {
+          pRecord.set('asaas_canceled_payment_id', oldGroupedId)
+          pRecord.set('asaas_grouped_payment_id', '')
         }
 
         if (asaasPaymentId) {
@@ -1715,6 +1885,43 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
           'Juros/Multa: R$',
           pRecord.getFloat('juros_multa'),
         )
+      }
+
+      // Se o associado possuía cobrança agrupada em aberto no Asaas que cobria estas competências, cancelá-la para liberar
+      if (candidateMember && apiAccessToken) {
+        try {
+          const memOpenGrouped = $app.findRecordsByFilter(
+            'payments',
+            "member = '" + candidateMember.id + "' && asaas_grouped_payment_id != ''",
+            '-created',
+            5,
+            0,
+          )
+          const checkedGroupIds = {}
+          for (let ogi = 0; ogi < memOpenGrouped.length; ogi++) {
+            const gId = memOpenGrouped[ogi].getString('asaas_grouped_payment_id')
+            if (gId && gId !== asaasPaymentId && !checkedGroupIds[gId]) {
+              checkedGroupIds[gId] = true
+              try {
+                $http.send({
+                  url: asaasBaseUrl + '/v3/payments/' + encodeURIComponent(gId),
+                  method: 'DELETE',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    access_token: apiAccessToken,
+                    'User-Agent': 'SACCAMPEC-Webhook/1.0',
+                  },
+                  timeout: 10,
+                })
+                console.log(
+                  '[Asaas Webhook FIFO] Agrupada antiga ' +
+                    gId +
+                    ' cancelada no Asaas após pagamento acumulado.',
+                )
+              } catch (_) {}
+            }
+          }
+        } catch (_) {}
       }
 
       // Atualizar fila de não conciliados se existia

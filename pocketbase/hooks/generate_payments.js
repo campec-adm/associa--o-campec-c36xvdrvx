@@ -44,6 +44,38 @@ cronAdd('automacao_mensal_mensalidades', '0 9 1 * *', () => {
     for (let i = 0; i < eligibleMembers.length; i++) {
       const m = eligibleMembers[i]
       const mid = m.id
+
+      // FRENTE 1: Regra da adesão (vigente a partir de 01/11/2026, não retroativa)
+      // Se a adesão for a partir de 01/11/2026:
+      // - Adesões do dia 16 em diante no mês M NUNCA recebem cobrança no mês M (primeira competência é M+1).
+      // - Para competências anteriores ao mês da adesão, associado nunca recebe cobrança.
+      const rawAdesao = m.getString('adesao') || m.getString('data_inclusao') || ''
+      if (rawAdesao) {
+        const adMatch = rawAdesao.match(/^(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2}))?/)
+        if (adMatch) {
+          const adAno = parseInt(adMatch[1], 10)
+          const adMes = parseInt(adMatch[2], 10)
+          const adDia = adMatch[3] ? parseInt(adMatch[3], 10) : 1
+          const adYmd =
+            adAno + '-' + String(adMes).padStart(2, '0') + '-' + String(adDia).padStart(2, '0')
+
+          // Regra geral de não cobrança de competências anteriores à adesão
+          const compYm = ano + '-' + mes
+          const adYm = adAno + '-' + String(adMes).padStart(2, '0')
+          if (compYm < adYm) {
+            skippedCount++
+            continue
+          }
+
+          // Regra específica vigente a partir de 01/11/2026:
+          // Se adesao >= 2026-11-01 e dia > 15: NENHUMA cobrança no mês M de adesão
+          if (adYmd >= '2026-11-01' && adDia > 15 && compYm === adYm) {
+            skippedCount++
+            continue
+          }
+        }
+      }
+
       const checkFilter = "member = '" + mid + "' && mes_referencia ~ '" + ano + '-' + mes + "'"
       let existing = []
       try {
@@ -147,6 +179,33 @@ routerAdd(
       for (let i = 0; i < eligibleMembers.length; i++) {
         const m = eligibleMembers[i]
         const mid = m.id
+
+        // FRENTE 1: Regra da adesão (vigente a partir de 01/11/2026, não retroativa)
+        const rawAdesao = m.getString('adesao') || m.getString('data_inclusao') || ''
+        if (rawAdesao) {
+          const adMatch = rawAdesao.match(/^(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2}))?/)
+          if (adMatch) {
+            const adAno = parseInt(adMatch[1], 10)
+            const adMes = parseInt(adMatch[2], 10)
+            const adDia = adMatch[3] ? parseInt(adMatch[3], 10) : 1
+            const adYmd =
+              adAno + '-' + String(adMes).padStart(2, '0') + '-' + String(adDia).padStart(2, '0')
+
+            const compYm = ano + '-' + mes
+            const adYm = adAno + '-' + String(adMes).padStart(2, '0')
+            if (compYm < adYm) {
+              skippedCount++
+              continue
+            }
+
+            // Se adesao >= 2026-11-01 e dia > 15: NENHUMA cobrança no mês M de adesão
+            if (adYmd >= '2026-11-01' && adDia > 15 && compYm === adYm) {
+              skippedCount++
+              continue
+            }
+          }
+        }
+
         const checkFilter = "member = '" + mid + "' && mes_referencia ~ '" + ano + '-' + mes + "'"
         let existing = []
         try {

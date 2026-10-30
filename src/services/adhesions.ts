@@ -523,6 +523,20 @@ export async function approveAdhesionRequest(
     console.error('Erro ao arquivar ficha da adesão aprovada:', archiveErr)
   }
 
+  // 6. FRENTE 1: Processar Regra da Adesão (vigente a partir de 01/11/2026, não retroativa)
+  // Se adesão do dia 1 ao 15 -> gera lançamento da competência de adesão e boleto imediato no Asaas (venc. 3 dias)
+  // Se dia 16 em diante -> nenhuma cobrança no mês M; primeira competência é M+1
+  if (request.modo === 'adesao' && finalMemberId) {
+    try {
+      await pb.send('/backend/v1/adhesions/process-adhesion-billing', {
+        method: 'POST',
+        body: { member_id: finalMemberId },
+      })
+    } catch (billErr) {
+      console.warn('Aviso: falha ao processar cobrança imediata de adesão:', billErr)
+    }
+  }
+
   return { memberId: finalMemberId, archiveResult }
 }
 
