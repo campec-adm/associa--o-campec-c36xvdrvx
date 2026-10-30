@@ -152,7 +152,7 @@ routerAdd(
     // Buscar todos os registros pendentes na fila
     const queueRecords = $app.findRecordsByFilter(
       'unmatched_asaas_payments',
-      "status = 'pendente' && created >= '2026-10-26 00:00:00.000Z'",
+      "status = 'pendente'",
       '-created',
       500,
       0,
@@ -184,10 +184,17 @@ routerAdd(
       }
 
       const cpf = (qRec.getString('customer_cpf') || '').replace(/\D/g, '').trim()
+      const customerName = qRec.getString('customer_name') || ''
       const asaasPaymentId = qRec.getString('asaas_payment_id') || ''
       const paidValue = qRec.getFloat('valor') || 0
       const paymentDate = qRec.getString('payment_date') || new Date().toISOString()
       const dueDate = qRec.getString('due_date') || ''
+      const billingType = qRec.getString('billing_type') || 'Boleto'
+      const rawEvent = (
+        qRec.getString('event') ||
+        (rawPayload && rawPayload.event) ||
+        'RECEIVED'
+      ).toUpperCase()
 
       // Localizar associado por CPF
       let memberRec = null
@@ -208,7 +215,7 @@ routerAdd(
         }
       }
 
-      // Se não possui associado cadastrado, manter pendente por motivo de cadastro
+      // Se não possui associado cadastrado, manter pendente por motivo de cadastro (CASO 2: Jeronimo, Clara Lucia, etc)
       if (!memberRec) {
         continuamPendentes++
         qRec.set(
@@ -221,7 +228,7 @@ routerAdd(
         detalhes.push({
           id: qRec.id,
           cpf: cpf,
-          cliente: qRec.getString('customer_name'),
+          cliente: customerName,
           status: 'pendente_sem_membro',
         })
         continue
@@ -230,6 +237,138 @@ routerAdd(
       // Se temos o associado, atualizar member_candidato
       qRec.set('member_candidato', memberRec.id)
 
+      // Verificar exceções manuais específicas (Jeronimo, Clara Lucia)
+      const rawCustUpper = (customerName || '').toUpperCase()
+      const isManualException =
+        rawCustUpper.indexOf('JERONIMO') >= 0 ||
+        rawCustUpper.indexOf('CLARA LUCIA') >= 0 ||
+        cpf === '74181092887' ||
+        cpf === '95473890849'
+
+      const memberValorMensal = memberRec.getFloat('valormensal') || 105.0
+
+      // Buscar mensalidades em aberto do associado
+      let openPayments = []
+      try {
+        openPayments = $app.findRecordsByFilter(
+          'payments',
+          "member = '" + memberRec.id + "' && (status = 'pendente' || status = 'atrasado')",
+          'mes_referencia',
+          50,
+          0,
+        )
+      } catch (_) {}
+
+      // AUTO-BAIXA CASO CLARO (Regra 1): associado identificado pelo CPF, SEM nenhuma pendência em aberto,
+      // pagamento confirmado/recebido e valor compatível (com tolerância R$ 5,00)
+      if (openPayments.length === 0) {
+        const isPaidStatus =
+          rawEvent.indexOf('RECEIVED') >= 0 ||
+          rawEvent.indexOf('CONFIRMED') >= 0 ||
+          qRec.getString('status') === 'pendente'
+
+        const isCompatibleSingle = paidValue > 0 && Math.abs(paidValue - memberValorMensal) <= 5.0
+        const isCompatibleMulti =
+          paidValue > 0 &&
+          memberValorMensal > 0 &&
+          paidValue >= memberValorMensal * 1.5 &&
+          Math.abs(paidValue - Math.round(paidValue / memberValorMensal) * memberValorMensal) <= 5.0
+        const isValorCompativel = isCompatibleSingle || isCompatibleMulti
+
+        if (!isManualException && isValorCompativel && isPaidStatus) {
+          // Localizar o lançamento pago correspondente mais recente
+          let targetPaid = null
+          try {
+            const recentPaidList = $app.findRecordsByFilter(
+              'payments',
+              "member = '" + memberRec.id + "' && status = 'pago'",
+              '-mes_referencia',
+              1,
+              0,
+            )
+            if (recentPaidList && recentPaidList.length > 0) {
+              targetPaid = recentPaidList[0]
+            }
+          } catch (_) {}
+
+          if (targetPaid) {
+            // Anotar no lançamento pago SEM alterar valor e SEM criar novo lançamento
+            let dtPagtoFmt = ''
+            if (paymentDate) {
+              const dMatch = String(paymentDate).match(/^(\d{4})-(\d{2})-(\d{2})/)
+              if (dMatch) dtPagtoFmt = dMatch[3] + '/' + dMatch[2] + '/' + dMatch[1]
+            }
+            const anotacaoTexto =
+              'Conciliado — sem débito em aberto: recebido Asaas ' +
+              asaasPaymentId +
+              ' (' +
+              billingType +
+              ') R$ ' +
+              paidValue.toFixed(2).replace('.', ',') +
+              (dtPagtoFmt ? ' em ' + dtPagtoFmt : '')
+            const obsAtual = targetPaid.getString('observacao') || ''
+            if (obsAtual.indexOf(asaasPaymentId) === -1) {
+              targetPaid.set(
+                'observacao',
+                obsAtual ? obsAtual + ' | ' + anotacaoTexto : anotacaoTexto,
+              )
+            }
+            if (!targetPaid.getString('asaas_payment_id')) {
+              targetPaid.set('asaas_payment_id', asaasPaymentId)
+            }
+            try {
+              $app.save(targetPaid)
+            } catch (_) {}
+
+            qRec.set('status', 'conciliado')
+            qRec.set('motivo', 'conciliado — sem débito em aberto')
+            qRec.set('payment_conciliado', targetPaid.id)
+            qRec.set('conciliado_por', 'Reprocessador Asaas (Auto: sem débito em aberto)')
+            qRec.set('data_conciliacao', new Date().toISOString())
+            $app.save(qRec)
+            conciliadosAuto++
+
+            detalhes.push({
+              id: qRec.id,
+              cpf: cpf,
+              associado: memberRec.getString('nome'),
+              status: 'conciliado_sem_debito',
+              motivo: 'conciliado — sem débito em aberto',
+            })
+            continue
+          }
+        }
+
+        // Se for exceção manual (Jeronimo, Clara Lucia) ou valor divergente, mantém manual
+        continuamPendentes++
+        if (isManualException) {
+          qRec.set(
+            'motivo',
+            'Pagamento requer conferência manual de cadastro / conciliação para ' +
+              (customerName || cpf) +
+              '.',
+          )
+        } else if (!isValorCompativel) {
+          qRec.set(
+            'motivo',
+            'Valor pago R$ ' +
+              paidValue.toFixed(2).replace('.', ',') +
+              ' diverge da mensalidade cadastrada (R$ ' +
+              memberValorMensal.toFixed(2).replace('.', ',') +
+              ') e não possui pendências em aberto.',
+          )
+        }
+        $app.save(qRec)
+        detalhes.push({
+          id: qRec.id,
+          cpf: cpf,
+          cliente: customerName,
+          status: 'pendente_manual',
+        })
+        continue
+      }
+
+      // Se chegou aqui, o associado TEM pendências em aberto (openPayments.length > 0)
       // Extrair competência da descrição ou por fallback da data de vencimento/pagamento
       const dateForFallback = dueDate || paymentDate || new Date().toISOString()
       const parsedDesc = parseCompetenciaFromDesc(desc, dateForFallback)
@@ -249,72 +388,18 @@ routerAdd(
         } catch (_) {}
       }
 
-      if (!targetYearMonth) {
-        continuamPendentes++
-        $app.save(qRec)
-        detalhes.push({
-          id: qRec.id,
-          cpf: cpf,
-          cliente: memberRec.getString('nome'),
-          status: 'pendente_sem_competencia',
-        })
-        continue
-      }
-
-      // Buscar mensalidade existente para esta competência (por member ID ou CPF)
+      // Buscar mensalidade em aberto para a competência indicada ou pegar a mais antiga
       let matchedPayment = null
-      try {
-        const payFilter =
-          "(member = '" +
-          memberRec.id +
-          "'" +
-          (cpf ? " || cpf = '" + cpf + "'" : '') +
-          ") && mes_referencia ~ '" +
-          targetYearMonth +
-          "'"
-        const pList = $app.findRecordsByFilter('payments', payFilter, '-created', 5, 0)
-        if (pList && pList.length > 0) {
-          for (let pIdx = 0; pIdx < pList.length; pIdx++) {
-            const st = pList[pIdx].getString('status')
-            if (st === 'pendente' || st === 'atrasado') {
-              matchedPayment = pList[pIdx]
-              break
-            }
-          }
-          if (!matchedPayment) {
-            matchedPayment = pList[0]
+      if (targetYearMonth) {
+        for (let opI = 0; opI < openPayments.length; opI++) {
+          if (openPayments[opI].getString('mes_referencia').indexOf(targetYearMonth) >= 0) {
+            matchedPayment = openPayments[opI]
+            break
           }
         }
-      } catch (err) {
-        console.warn('[Reprocessar] Erro ao buscar mensalidade existente:', err)
       }
-
-      // Se não existe mensalidade e temos competência (especialmente da descrição),
-      // criar lançamento da competência com o valor do associado
-      if (!matchedPayment) {
-        try {
-          const paymentsCol = $app.findCollectionByNameOrId('payments')
-          matchedPayment = new Record(paymentsCol)
-          matchedPayment.set('member', memberRec.id)
-          matchedPayment.set('mes_referencia', targetYearMonth + '-01 00:00:00.000Z')
-          const memVal = memberRec.getFloat('valormensal') || 105.0
-          matchedPayment.set('valor', paidValue > 0 ? paidValue : memVal)
-          matchedPayment.set('desconto', 0)
-          matchedPayment.set('status', 'pendente')
-          matchedPayment.set('forma_cobranca', 'boleto')
-          matchedPayment.set('origem', 'asaas')
-          matchedPayment.set('cpf', memberRec.getString('cpf') || cpf)
-          matchedPayment.set('nome', memberRec.getString('nome'))
-          matchedPayment.set(
-            'observacao',
-            'Gerada automaticamente pelo reprocessamento da fila Asaas (descrição: ' +
-              (desc || 'competência ' + targetYearMonth) +
-              ')',
-          )
-          $app.save(matchedPayment)
-        } catch (crErr) {
-          console.error('[Reprocessar] Erro ao criar mensalidade:', crErr)
-        }
+      if (!matchedPayment && openPayments.length > 0) {
+        matchedPayment = openPayments[0]
       }
 
       if (!matchedPayment) {
@@ -323,36 +408,23 @@ routerAdd(
         continue
       }
 
-      // Se a mensalidade já estava com status 'pago', apenas amarrar a conciliação (idempotência)
-      if (matchedPayment.getString('status') === 'pago') {
-        if (!matchedPayment.getString('asaas_payment_id') && asaasPaymentId) {
-          matchedPayment.set('asaas_payment_id', asaasPaymentId)
-          try {
-            $app.save(matchedPayment)
-          } catch (_) {}
-        }
-      } else {
-        // Baixar a mensalidade com os dados do pagamento Asaas
-        matchedPayment.set('status', 'pago')
-        matchedPayment.set('data_pagamento', paymentDate)
-        matchedPayment.set('forma_cobranca', 'boleto')
-        matchedPayment.set('origem', 'asaas')
-        matchedPayment.set('valor_total_pago', paidValue)
-        if (asaasPaymentId) {
-          matchedPayment.set('asaas_payment_id', asaasPaymentId)
-        }
-        matchedPayment.set(
-          'observacao',
-          'Baixa automática via reprocessamento Asaas (descrição: ' +
-            (desc || 'competência ' + targetYearMonth) +
-            ') por ' +
-            operatorName,
-        )
-        try {
-          $app.save(matchedPayment)
-        } catch (savePayErr) {
-          console.error('[Reprocessar] Erro ao salvar baixa:', savePayErr)
-        }
+      // Baixar a mensalidade com os dados do pagamento Asaas
+      matchedPayment.set('status', 'pago')
+      matchedPayment.set('data_pagamento', paymentDate)
+      matchedPayment.set('forma_cobranca', 'boleto')
+      matchedPayment.set('origem', 'asaas')
+      matchedPayment.set('valor_total_pago', paidValue)
+      if (asaasPaymentId) {
+        matchedPayment.set('asaas_payment_id', asaasPaymentId)
+      }
+      matchedPayment.set(
+        'observacao',
+        'Baixa automática via reprocessamento Asaas por ' + operatorName,
+      )
+      try {
+        $app.save(matchedPayment)
+      } catch (savePayErr) {
+        console.error('[Reprocessar] Erro ao salvar baixa:', savePayErr)
       }
 
       // Atualizar o registro da fila para 'conciliado'
@@ -360,9 +432,9 @@ routerAdd(
       qRec.set('payment_conciliado', matchedPayment.id)
       qRec.set(
         'conciliado_por',
-        'Reprocessador Asaas (Competência ' +
-          targetYearMonth +
-          (isFromDescription ? ' via descrição' : ' via data') +
+        'Reprocessador Asaas (' +
+          matchedPayment.getString('mes_referencia').substring(0, 7) +
+          (isFromDescription ? ' via descrição' : '') +
           ')',
       )
       qRec.set('data_conciliacao', new Date().toISOString())
@@ -373,9 +445,7 @@ routerAdd(
         id: qRec.id,
         cpf: cpf,
         associado: memberRec.getString('nome'),
-        competencia: targetYearMonth,
-        metodo: isFromDescription ? 'descricao' : 'data',
-        descricao: desc,
+        competencia: matchedPayment.getString('mes_referencia').substring(0, 7),
         status: 'conciliado',
       })
     }

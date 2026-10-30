@@ -1047,22 +1047,161 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
             }
           }
 
-          // Se o mês exato já estava pago e não encontramos outra pendente aberta:
-          if (!chosenCandidate && exactMonthPayment && !isExactOpen) {
-            if (openPayments.length === 0) {
-              // Idempotência
-              if (
-                exactMonthPayment.getString('asaas_payment_id') === asaasPaymentId ||
-                !exactMonthPayment.getString('asaas_payment_id')
-              ) {
-                chosenCandidate = exactMonthPayment
-              } else {
-                ambiguityReason =
-                  'Mensalidade do mês ' +
-                  refYearMonth +
-                  ' já está paga e o associado não possui outras pendências.'
+          // AUTO-BAIXA CASO CLARO: Se o associado foi identificado pelo CPF e NÃO tem pendências em aberto
+          if (!chosenCandidate && openPayments.length === 0) {
+            const rawCustUpper = (customerName || '').toUpperCase()
+            const isManualException =
+              rawCustUpper.indexOf('JERONIMO') >= 0 ||
+              rawCustUpper.indexOf('CLARA LUCIA') >= 0 ||
+              customerCpf === '74181092887' ||
+              customerCpf === '95473890849'
+
+            // Tolerância monetária R$ 5,00 para valor individual ou múltiplos
+            const isCompatibleSingle =
+              principalValue !== null && Math.abs(principalValue - memberValorMensal) <= 5.0
+            const isCompatibleMulti =
+              principalValue !== null &&
+              memberValorMensal > 0 &&
+              principalValue >= memberValorMensal * 1.5 &&
+              Math.abs(
+                principalValue - Math.round(principalValue / memberValorMensal) * memberValorMensal,
+              ) <= 5.0
+            const isValorCompativel = isCompatibleSingle || isCompatibleMulti
+
+            const isPaidStatus =
+              event === 'PAYMENT_RECEIVED' ||
+              event === 'PAYMENT_CONFIRMED' ||
+              paymentData.status === 'RECEIVED' ||
+              paymentData.status === 'CONFIRMED' ||
+              paymentData.status === 'RECEIVED_IN_CASH'
+
+            if (!isManualException && isValorCompativel && isPaidStatus) {
+              // Localizar o lançamento pago correspondente (mês exato ou mais recente pago)
+              let targetPaid =
+                exactMonthPayment && exactMonthPayment.getString('status') === 'pago'
+                  ? exactMonthPayment
+                  : null
+              if (!targetPaid) {
+                try {
+                  const recentPaidList = $app.findRecordsByFilter(
+                    'payments',
+                    "member = '" + candidateMember.id + "' && status = 'pago'",
+                    '-mes_referencia',
+                    1,
+                    0,
+                  )
+                  if (recentPaidList && recentPaidList.length > 0) {
+                    targetPaid = recentPaidList[0]
+                  }
+                } catch (_) {}
               }
+
+              if (targetPaid) {
+                // Registrar anotação no lançamento pago SEM alterar valores e SEM criar novo lançamento
+                let dtPagtoFmt = ''
+                if (finalPaymentDate) {
+                  const dMatch = String(finalPaymentDate).match(/^(\d{4})-(\d{2})-(\d{2})/)
+                  if (dMatch) dtPagtoFmt = dMatch[3] + '/' + dMatch[2] + '/' + dMatch[1]
+                }
+                const anotacaoTexto =
+                  'Conciliado — sem débito em aberto: recebido Asaas ' +
+                  asaasPaymentId +
+                  ' (' +
+                  (billingType || 'Asaas') +
+                  ') R$ ' +
+                  formatMoedaPtBr(paidValue !== null ? paidValue : principalValue) +
+                  (dtPagtoFmt ? ' em ' + dtPagtoFmt : '')
+                const obsAtual = targetPaid.getString('observacao') || ''
+                if (obsAtual.indexOf(asaasPaymentId) === -1) {
+                  targetPaid.set(
+                    'observacao',
+                    obsAtual ? obsAtual + ' | ' + anotacaoTexto : anotacaoTexto,
+                  )
+                }
+                if (!targetPaid.getString('asaas_payment_id')) {
+                  targetPaid.set('asaas_payment_id', asaasPaymentId)
+                }
+                if (!targetPaid.getString('asaas_customer_id') && asaasCustomerId) {
+                  targetPaid.set('asaas_customer_id', asaasCustomerId)
+                }
+                try {
+                  $app.save(targetPaid)
+                } catch (savePaidErr) {
+                  console.warn(
+                    '[Asaas Webhook Auto-Baixa] Erro ao anotar lançamento pago:',
+                    savePaidErr,
+                  )
+                }
+
+                // Gravar/atualizar fila como 'conciliado — sem débito em aberto'
+                try {
+                  const unmatchedCol = $app.findCollectionByNameOrId('unmatched_asaas_payments')
+                  let qRec = null
+                  try {
+                    qRec = $app.findFirstRecordByData(
+                      'unmatched_asaas_payments',
+                      'asaas_payment_id',
+                      asaasPaymentId,
+                    )
+                  } catch (_) {
+                    qRec = new Record(unmatchedCol)
+                    qRec.set('asaas_payment_id', asaasPaymentId)
+                  }
+                  if (asaasCustomerId) qRec.set('asaas_customer_id', asaasCustomerId)
+                  if (customerName) qRec.set('customer_name', customerName)
+                  if (customerCpf) qRec.set('customer_cpf', customerCpf)
+                  if (customerEmail) qRec.set('customer_email', customerEmail)
+                  if (paidValue !== null) qRec.set('valor', paidValue)
+                  if (billingType) qRec.set('billing_type', billingType)
+                  if (finalPaymentDate) qRec.set('payment_date', finalPaymentDate)
+                  if (finalDueDate) qRec.set('due_date', finalDueDate)
+                  if (event) qRec.set('event', event)
+                  if (rawDescription) qRec.set('description', rawDescription)
+                  qRec.set('status', 'conciliado')
+                  qRec.set('motivo', 'conciliado — sem débito em aberto')
+                  qRec.set('payment_conciliado', targetPaid.id)
+                  qRec.set('member_candidato', candidateMember.id)
+                  qRec.set('conciliado_por', 'Webhook Asaas (Auto: sem débito em aberto)')
+                  qRec.set('data_conciliacao', new Date().toISOString())
+                  qRec.set('raw_payload', body)
+                  $app.save(qRec)
+                } catch (qErr) {
+                  console.warn('[Asaas Webhook Auto-Baixa] Erro ao gravar registro na fila:', qErr)
+                }
+
+                return e.json(200, {
+                  received: true,
+                  matched: true,
+                  paymentId: asaasPaymentId,
+                  status: 'conciliado_sem_debito',
+                  message: 'conciliado — sem débito em aberto',
+                })
+              }
+            }
+
+            // Se for exceção manual ou valor divergente, continua para a fila manual
+            if (isManualException) {
+              ambiguityReason =
+                'Pagamento requer conferência manual de cadastro / conciliação para ' +
+                (customerName || customerCpf) +
+                '.'
+            } else if (!isValorCompativel) {
+              ambiguityReason =
+                formatDescricaoValores(paidValue, principalValue, encargosValue) +
+                ' diverge da mensalidade cadastrada (R$ ' +
+                formatMoedaPtBr(memberValorMensal) +
+                ') e não possui pendências em aberto.'
             } else {
+              ambiguityReason =
+                'Associado identificado (' +
+                candidateMember.getString('nome') +
+                '), porém não possui nenhuma mensalidade cadastrada para o mês ou pendente.'
+            }
+          }
+
+          // Se o mês exato já estava pago e não encontramos outra pendente aberta:
+          if (!chosenCandidate && exactMonthPayment && !isExactOpen && !ambiguityReason) {
+            if (openPayments.length > 0) {
               const firstOpen = openPayments[0]
               const openVal = firstOpen ? firstOpen.getFloat('valor') : memberValorMensal
               ambiguityReason =
@@ -1077,12 +1216,7 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
 
           // Se ainda não houve candidato e não temos motivo registrado:
           if (!chosenCandidate && !ambiguityReason) {
-            if (openPayments.length === 0) {
-              ambiguityReason =
-                'Associado identificado (' +
-                candidateMember.getString('nome') +
-                '), porém não possui nenhuma mensalidade cadastrada para o mês ou pendente.'
-            } else {
+            if (openPayments.length > 0) {
               const firstOpen = openPayments[0]
               const openVal = firstOpen ? firstOpen.getFloat('valor') : memberValorMensal
               ambiguityReason =
@@ -1090,6 +1224,11 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
                 ', mas a mensalidade em aberto é R$ ' +
                 formatMoedaPtBr(openVal) +
                 ' (não confere com a mensalidade nem com múltiplos das pendências).'
+            } else {
+              ambiguityReason =
+                'Associado identificado (' +
+                candidateMember.getString('nome') +
+                '), porém não possui nenhuma mensalidade cadastrada para o mês ou pendente.'
             }
           }
         } else {
