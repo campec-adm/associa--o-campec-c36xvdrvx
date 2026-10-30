@@ -76,7 +76,22 @@ cronAdd('automacao_mensal_mensalidades', '0 9 1 * *', () => {
         }
       }
 
-      const checkFilter = "member = '" + mid + "' && mes_referencia ~ '" + ano + '-' + mes + "'"
+      // Checar se já existe competência daquele mês (pago, pendente ou atrasado) para o associado
+      // Pular associado que já tem a competência registrada (por ID do membro ou CPF)
+      const mCpfClean = (m.getString('cpf') || '').replace(/\D/g, '').trim()
+      let checkFilter = "member = '" + mid + "' && mes_referencia ~ '" + ano + '-' + mes + "'"
+      if (mCpfClean) {
+        checkFilter =
+          "(member = '" +
+          mid +
+          "' || cpf = '" +
+          mCpfClean +
+          "') && mes_referencia ~ '" +
+          ano +
+          '-' +
+          mes +
+          "'"
+      }
       let existing = []
       try {
         existing = $app.findRecordsByFilter('payments', checkFilter, '', 1, 0)
@@ -206,7 +221,22 @@ routerAdd(
           }
         }
 
-        const checkFilter = "member = '" + mid + "' && mes_referencia ~ '" + ano + '-' + mes + "'"
+        // Checar se já existe competência daquele mês (pago, pendente ou atrasado) para o associado
+        // Pular associado que já tem a competência registrada (por ID do membro ou CPF)
+        const mCpfClean = (m.getString('cpf') || '').replace(/\D/g, '').trim()
+        let checkFilter = "member = '" + mid + "' && mes_referencia ~ '" + ano + '-' + mes + "'"
+        if (mCpfClean) {
+          checkFilter =
+            "(member = '" +
+            mid +
+            "' || cpf = '" +
+            mCpfClean +
+            "') && mes_referencia ~ '" +
+            ano +
+            '-' +
+            mes +
+            "'"
+        }
         let existing = []
         try {
           existing = $app.findRecordsByFilter('payments', checkFilter, '', 1, 0)

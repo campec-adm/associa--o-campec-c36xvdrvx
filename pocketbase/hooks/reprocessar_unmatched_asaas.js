@@ -275,21 +275,102 @@ routerAdd(
           Math.abs(paidValue - Math.round(paidValue / memberValorMensal) * memberValorMensal) <= 5.0
         const isValorCompativel = isCompatibleSingle || isCompatibleMulti
 
-        if (!isManualException && isValorCompativel && isPaidStatus) {
-          // Localizar o lançamento pago correspondente mais recente
-          let targetPaid = null
+        // Determinar a competência do mês da due_date do boleto
+        let dueYearMonth = ''
+        if (dueDate) {
+          const dMatch = String(dueDate).match(/^(\d{4})-(\d{2})/)
+          if (dMatch) dueYearMonth = dMatch[1] + '-' + dMatch[2]
+        }
+
+        // Checar se já existe a competência da due_date no sistema para este associado
+        let dueCompPayment = null
+        if (dueYearMonth) {
           try {
-            const recentPaidList = $app.findRecordsByFilter(
+            const dueList = $app.findRecordsByFilter(
               'payments',
-              "member = '" + memberRec.id + "' && status = 'pago'",
-              '-mes_referencia',
+              "member = '" + memberRec.id + "' && mes_referencia ~ '" + dueYearMonth + "'",
+              '-created',
               1,
               0,
             )
-            if (recentPaidList && recentPaidList.length > 0) {
-              targetPaid = recentPaidList[0]
+            if (dueList && dueList.length > 0) {
+              dueCompPayment = dueList[0]
             }
           } catch (_) {}
+        }
+
+        // NOVO CASO: Pagamento antecipado de competência da due_date que ainda NÃO existe
+        if (
+          !isManualException &&
+          isValorCompativel &&
+          isPaidStatus &&
+          dueYearMonth &&
+          !dueCompPayment &&
+          isCompatibleSingle
+        ) {
+          try {
+            const paymentsCol = $app.findCollectionByNameOrId('payments')
+            const newPaidPay = new Record(paymentsCol)
+            newPaidPay.set('member', memberRec.id)
+            newPaidPay.set('mes_referencia', dueYearMonth + '-01 00:00:00.000Z')
+            newPaidPay.set('valor', memberValorMensal)
+            newPaidPay.set('desconto', 0)
+            newPaidPay.set('status', 'pago')
+            newPaidPay.set('forma_cobranca', 'boleto')
+            newPaidPay.set('origem', 'asaas')
+            newPaidPay.set('data_pagamento', paymentDate)
+            newPaidPay.set('cpf', memberRec.getString('cpf') || cpf)
+            newPaidPay.set('nome', memberRec.getString('nome') || customerName)
+            newPaidPay.set('juros_multa', 0)
+            newPaidPay.set('valor_total_pago', paidValue)
+            newPaidPay.set(
+              'observacao',
+              'boleto pago antecipadamente — competência criada pela conciliação',
+            )
+            if (asaasPaymentId) newPaidPay.set('asaas_payment_id', asaasPaymentId)
+            $app.save(newPaidPay)
+
+            qRec.set('status', 'conciliado')
+            qRec.set('motivo', 'boleto pago antecipadamente — competência criada pela conciliação')
+            qRec.set('payment_conciliado', newPaidPay.id)
+            qRec.set('conciliado_por', 'Reprocessador Asaas (Auto: competência antecipada criada)')
+            qRec.set('data_conciliacao', new Date().toISOString())
+            $app.save(qRec)
+            conciliadosAuto++
+
+            detalhes.push({
+              id: qRec.id,
+              cpf: cpf,
+              associado: memberRec.getString('nome'),
+              competencia: dueYearMonth,
+              status: 'conciliado_antecipado',
+              paymentId: newPaidPay.id,
+            })
+            continue
+          } catch (crAntecipErr) {
+            console.error('[Reprocessar] Erro ao criar competência antecipada:', crAntecipErr)
+          }
+        }
+
+        // CASO CLARO EXISTENTE: Se a competência já existe ou não temos due_date futura
+        if (!isManualException && isValorCompativel && isPaidStatus) {
+          // Localizar o lançamento pago correspondente (da due_date ou mais recente)
+          let targetPaid =
+            dueCompPayment && dueCompPayment.getString('status') === 'pago' ? dueCompPayment : null
+          if (!targetPaid) {
+            try {
+              const recentPaidList = $app.findRecordsByFilter(
+                'payments',
+                "member = '" + memberRec.id + "' && status = 'pago'",
+                '-mes_referencia',
+                1,
+                0,
+              )
+              if (recentPaidList && recentPaidList.length > 0) {
+                targetPaid = recentPaidList[0]
+              }
+            } catch (_) {}
+          }
 
           if (targetPaid) {
             // Anotar no lançamento pago SEM alterar valor e SEM criar novo lançamento

@@ -570,7 +570,7 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
     let candidateMember = null
     let ambiguityReason = ''
 
-    // A) Busca direta por asaas_payment_id salvo no PocketBase
+    // A) Busca direta por asaas_payment_id salvo no PocketBase (ou se já conciliado na fila)
     if (asaasPaymentId) {
       try {
         const found = $app.findRecordsByFilter(
@@ -585,6 +585,28 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
         }
       } catch (err) {
         console.warn('[Asaas Sync] Erro ao buscar por asaas_payment_id:', err)
+      }
+
+      if (!matchedPayment) {
+        try {
+          const qChk = $app.findRecordsByFilter(
+            'unmatched_asaas_payments',
+            "asaas_payment_id = '" +
+              asaasPaymentId.replace(/'/g, '') +
+              "' && status = 'conciliado' && payment_conciliado != ''",
+            '-created',
+            1,
+            0,
+          )
+          if (qChk && qChk.length > 0 && qChk[0].getString('payment_conciliado')) {
+            try {
+              matchedPayment = $app.findRecordById(
+                'payments',
+                qChk[0].getString('payment_conciliado'),
+              )
+            } catch (_) {}
+          }
+        } catch (_) {}
       }
     }
 
@@ -1141,12 +1163,152 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
               paymentData.status === 'CONFIRMED' ||
               paymentData.status === 'RECEIVED_IN_CASH'
 
+            // Determinar a competência do mês da due_date do boleto
+            let dueYearMonth = ''
+            if (finalDueDate) {
+              const dMatch = String(finalDueDate).match(/^(\d{4})-(\d{2})/)
+              if (dMatch) dueYearMonth = dMatch[1] + '-' + dMatch[2]
+            } else if (rawDueDate) {
+              const dMatch = String(rawDueDate).match(/^(\d{4})-(\d{2})/)
+              if (dMatch) dueYearMonth = dMatch[1] + '-' + dMatch[2]
+            }
+
+            // Checar se já existe a competência da due_date no sistema para este associado
+            let dueCompPayment = null
+            if (dueYearMonth) {
+              try {
+                const dueList = $app.findRecordsByFilter(
+                  'payments',
+                  "member = '" +
+                    candidateMember.id +
+                    "' && mes_referencia ~ '" +
+                    dueYearMonth +
+                    "'",
+                  '-created',
+                  1,
+                  0,
+                )
+                if (dueList && dueList.length > 0) {
+                  dueCompPayment = dueList[0]
+                }
+              } catch (_) {}
+            }
+
+            // NOVO CASO: Pagamento antecipado de competência da due_date que ainda NÃO existe
+            // Se o boleto pago é de um associado identificado por CPF, sem pendências em aberto,
+            // com valor igual à mensalidade, e a competência da due_date ainda NÃO existe:
+            // -> CRIAR o lançamento dessa competência como pago e conciliar a fila!
+            if (
+              !isManualException &&
+              isValorCompativel &&
+              isPaidStatus &&
+              dueYearMonth &&
+              !dueCompPayment &&
+              isCompatibleSingle
+            ) {
+              try {
+                const paymentsCol = $app.findCollectionByNameOrId('payments')
+                const newPaidPay = new Record(paymentsCol)
+                newPaidPay.set('member', candidateMember.id)
+                newPaidPay.set('mes_referencia', dueYearMonth + '-01 00:00:00.000Z')
+                newPaidPay.set('valor', memberValorMensal)
+                newPaidPay.set('desconto', 0)
+                newPaidPay.set('status', 'pago')
+                newPaidPay.set('forma_cobranca', 'boleto')
+                newPaidPay.set('origem', 'asaas')
+                newPaidPay.set('data_pagamento', finalPaymentDate)
+                newPaidPay.set('cpf', candidateMember.getString('cpf') || customerCpf)
+                newPaidPay.set('nome', candidateMember.getString('nome') || customerName)
+                newPaidPay.set('juros_multa', encargosValue || 0)
+                newPaidPay.set(
+                  'valor_total_pago',
+                  paidValue !== null ? paidValue : memberValorMensal + (encargosValue || 0),
+                )
+                newPaidPay.set(
+                  'observacao',
+                  'boleto pago antecipadamente — competência criada pela conciliação',
+                )
+                if (asaasPaymentId) newPaidPay.set('asaas_payment_id', asaasPaymentId)
+                if (asaasCustomerId) newPaidPay.set('asaas_customer_id', asaasCustomerId)
+                $app.save(newPaidPay)
+
+                console.log(
+                  '[Asaas Sync Auto-Baixa Antecipada] Lançamento criado como pago para ' +
+                    candidateMember.getString('nome') +
+                    ' competência ' +
+                    dueYearMonth +
+                    ' ID ' +
+                    newPaidPay.id,
+                )
+
+                // Atualizar/gravar fila unmatched como 'conciliado'
+                try {
+                  const unmatchedCol = $app.findCollectionByNameOrId('unmatched_asaas_payments')
+                  let qRec = null
+                  try {
+                    qRec = $app.findFirstRecordByData(
+                      'unmatched_asaas_payments',
+                      'asaas_payment_id',
+                      asaasPaymentId,
+                    )
+                  } catch (_) {
+                    qRec = new Record(unmatchedCol)
+                    qRec.set('asaas_payment_id', asaasPaymentId)
+                  }
+                  if (asaasCustomerId) qRec.set('asaas_customer_id', asaasCustomerId)
+                  if (customerName) qRec.set('customer_name', customerName)
+                  if (customerCpf) qRec.set('customer_cpf', customerCpf)
+                  if (customerEmail) qRec.set('customer_email', customerEmail)
+                  if (paidValue !== null) qRec.set('valor', paidValue)
+                  if (billingType) qRec.set('billing_type', billingType)
+                  if (finalPaymentDate) qRec.set('payment_date', finalPaymentDate)
+                  if (finalDueDate) qRec.set('due_date', finalDueDate)
+                  qRec.set('event', paymentData.status || 'RECEIVED')
+                  if (rawDescription) qRec.set('description', rawDescription)
+                  qRec.set('status', 'conciliado')
+                  qRec.set(
+                    'motivo',
+                    'boleto pago antecipadamente — competência criada pela conciliação',
+                  )
+                  qRec.set('payment_conciliado', newPaidPay.id)
+                  qRec.set('member_candidato', candidateMember.id)
+                  qRec.set(
+                    'conciliado_por',
+                    'Sincronizador Asaas (Auto: competência antecipada criada)',
+                  )
+                  qRec.set('data_conciliacao', new Date().toISOString())
+                  qRec.set('raw_payload', paymentData)
+                  $app.save(qRec)
+                } catch (qErr) {
+                  console.warn('[Asaas Sync Auto-Baixa Antecipada] Erro ao gravar fila:', qErr)
+                }
+
+                baixasAplicadas++
+                details.push({
+                  asaasPaymentId: asaasPaymentId,
+                  paymentId: newPaidPay.id,
+                  status: 'baixado_antecipado',
+                  motivo: 'boleto pago antecipadamente — competência criada pela conciliação',
+                  cliente: customerName || customerCpf,
+                })
+                continue
+              } catch (crAntecipErr) {
+                console.error(
+                  '[Asaas Sync Auto-Baixa Antecipada] Erro ao criar competência antecipada:',
+                  crAntecipErr,
+                )
+              }
+            }
+
+            // CASO CLARO EXISTENTE: Se a competência da due_date já existe ou não temos due_date futura
             if (!isManualException && isValorCompativel && isPaidStatus) {
-              // Localizar o lançamento pago correspondente (mês exato ou mais recente pago)
+              // Localizar o lançamento pago correspondente (mês exato, da due_date ou mais recente pago)
               let targetPaid =
-                exactMonthPayment && exactMonthPayment.getString('status') === 'pago'
-                  ? exactMonthPayment
-                  : null
+                dueCompPayment && dueCompPayment.getString('status') === 'pago'
+                  ? dueCompPayment
+                  : exactMonthPayment && exactMonthPayment.getString('status') === 'pago'
+                    ? exactMonthPayment
+                    : null
               if (!targetPaid) {
                 try {
                   const recentPaidList = $app.findRecordsByFilter(
