@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   User,
   ShieldCheck,
@@ -145,6 +146,32 @@ export default function PortalAssociadoPage() {
         {!session ? (
           /* ================= TELA DE IDENTIFICAÇÃO ================= */
           <div className="max-w-lg mx-auto space-y-6 pt-4">
+            {/* Card de Acesso ao Guia do Auxílio Funeral */}
+            <div className="rounded-xl border border-teal-200 bg-gradient-to-r from-teal-900 to-[#0F3A4D] text-white p-4 shadow-sm">
+              <div className="space-y-1.5">
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-teal-500/20 border border-teal-400/30 px-2 py-0.5 text-[10px] font-bold text-teal-200 uppercase tracking-wider">
+                  <ShieldCheck className="h-3 w-3 text-teal-300" />
+                  <span>Orientações aos Familiares</span>
+                </div>
+                <h4 className="text-sm font-bold text-white">
+                  Auxílio Funeral do Titular (Icatu Seguros)
+                </h4>
+                <p className="text-xs text-teal-100 leading-relaxed">
+                  Página pública com a ordem de beneficiários (Art. 792 do Código Civil),
+                  formulários oficiais para download e documentos exigidos.
+                </p>
+                <div className="pt-1">
+                  <Link
+                    to="/auxilio-funeral"
+                    className="inline-flex items-center gap-1 text-xs font-bold text-teal-200 hover:text-white hover:underline"
+                  >
+                    <span>Consultar orientações do Auxílio Funeral</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+              </div>
+            </div>
+
             <div className="text-center space-y-2">
               <div className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-800 text-white shadow-md mx-auto">
                 <ShieldCheck className="h-8 w-8" />
@@ -317,6 +344,31 @@ export default function PortalAssociadoPage() {
                 </p>
               </div>
 
+              {/* Destaque Informativo: Auxílio Funeral do Titular */}
+              <div className="rounded-xl border border-teal-200 bg-gradient-to-r from-teal-900 to-[#0F3A4D] text-white p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-teal-300 block">
+                    Orientações aos Familiares e Interessados
+                  </span>
+                  <h4 className="text-sm font-bold text-white">
+                    Auxílio Funeral do Titular (Icatu Seguros)
+                  </h4>
+                  <p className="text-xs text-teal-100 leading-relaxed">
+                    Acesse a página pública com a ordem de beneficiários (Artigo 792 do Código
+                    Civil), formulários oficiais e documentação.
+                  </p>
+                </div>
+                <Link to="/auxilio-funeral" className="shrink-0">
+                  <Button
+                    size="sm"
+                    className="bg-white text-teal-950 hover:bg-teal-50 text-xs font-bold gap-1 shadow-xs"
+                  >
+                    <span>Ver Orientações</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Button>
+                </Link>
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                 {/* CARD 1: Agendamento de Serviços */}
                 <Card
@@ -441,8 +493,14 @@ export default function PortalAssociadoPage() {
       {/* Rodapé Institucional */}
       <footer className="border-t border-slate-200 bg-white py-4 mt-8">
         <div className="max-w-6xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-          <span>SACCAMPEC — Associação Beneficente dos Funcionários Públicos</span>
-          <span>Portal do Associado • Versão 0.0.214</span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>SACCAMPEC — Associação Beneficente dos Funcionários Públicos</span>
+            <span className="hidden sm:inline">•</span>
+            <Link to="/auxilio-funeral" className="text-teal-700 hover:underline">
+              Orientações do Auxílio Funeral
+            </Link>
+          </div>
+          <span>Portal do Associado • Versão 0.0.215</span>
         </div>
       </footer>
 

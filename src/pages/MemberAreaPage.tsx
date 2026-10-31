@@ -16,6 +16,7 @@ import {
   HeartHandshake,
   Baby,
   Cross,
+  FileText,
   RefreshCw,
   Loader2,
   ArrowRight,
@@ -55,6 +56,7 @@ import { checkMemberAdimplencia } from '@/services/services'
 import { Member, Dependent, BenefitRequest, BenefitRequestTipo } from '@/types/association'
 import { BenefitRequestModal } from '@/components/BenefitRequestModal'
 import { IcatuFuneralTitularModal } from '@/components/IcatuFuneralTitularModal'
+import { SendFuneralEmailModal } from '@/components/SendFuneralEmailModal'
 
 export default function MemberAreaPage() {
   const navigate = useNavigate()
@@ -79,6 +81,7 @@ export default function MemberAreaPage() {
 
   // Modal oficial Icatu para Auxílio Funeral do Titular (Ativo)
   const [icatuModalOpen, setIcatuModalOpen] = useState(false)
+  const [sendFuneralEmailModalOpen, setSendFuneralEmailModalOpen] = useState(false)
 
   // Modal para os outros 3 auxílios funcionais com Requerimento Oficial
   const [benefitModalOpen, setBenefitModalOpen] = useState(false)
@@ -395,7 +398,7 @@ export default function MemberAreaPage() {
             Atendimento unificado ao associado por CPF: consulta cadastral, adimplência, dependentes
             e acesso rápido a serviços e auxílios.
           </p>
-          <div className="mt-2 flex items-center gap-2">
+          <div className="mt-2 flex flex-wrap items-center gap-2">
             <a
               href="/portal-associado"
               target="_blank"
@@ -403,7 +406,16 @@ export default function MemberAreaPage() {
               className="inline-flex items-center gap-1.5 text-xs text-teal-800 hover:text-teal-950 font-medium bg-teal-50 hover:bg-teal-100 border border-teal-200 px-2.5 py-1 rounded-md transition-colors"
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              <span>Acessar Portal do Associado (Autoatendimento Externo)</span>
+              <span>Acessar Portal do Associado</span>
+            </a>
+            <a
+              href="/auxilio-funeral"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs text-[#0F3A4D] hover:text-teal-950 font-medium bg-slate-100 hover:bg-slate-200 border border-slate-300 px-2.5 py-1 rounded-md transition-colors"
+            >
+              <FileText className="h-3.5 w-3.5 text-teal-800" />
+              <span>Página Pública: Orientações Auxílio Funeral</span>
             </a>
           </div>
         </div>
@@ -898,40 +910,73 @@ export default function MemberAreaPage() {
               </Card>
 
               {/* CARD 3: Solicitação de Auxílio Funeral do Titular (FORMULÁRIO ICATU ATIVO) */}
-              <Card
-                onClick={() => setIcatuModalOpen(true)}
-                className="group relative cursor-pointer border-teal-200 bg-white shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:border-teal-600 hover:shadow-md"
-              >
-                <div className="absolute right-4 top-4 rounded-full bg-teal-50 p-2 text-teal-800 transition-colors group-hover:bg-teal-800 group-hover:text-white">
-                  <ArrowRight className="h-4 w-4" />
+              <Card className="relative border-teal-200 bg-white shadow-sm transition-all duration-150 hover:shadow-md flex flex-col justify-between">
+                <div>
+                  <CardHeader className="pb-2">
+                    <div className="flex items-start justify-between">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#0F3A4D] text-white shadow-sm">
+                        <Cross className="h-6 w-6" />
+                      </div>
+                      <Badge className="bg-teal-100 text-teal-800 border-teal-300 text-[10px]">
+                        Formulários & Exclusão
+                      </Badge>
+                    </div>
+                    <div className="pt-2">
+                      <CardTitle className="text-base font-bold text-slate-900">
+                        Auxílio Funeral do Titular
+                      </CardTitle>
+                    </div>
+                    <CardDescription className="text-xs text-slate-500">
+                      Formulários Icatu pré-preenchidos e comunicado de falecimento
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="pt-0 space-y-3">
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Geração dos 3 formulários Icatu (Aviso de Sinistro, Declaração de Herdeiros e
+                      Autorização de Pagamento) prontos para baixar e registro do falecimento para
+                      exclusão do quadro.
+                    </p>
+
+                    {/* Botão Principal: Acessar Formulários */}
+                    <Button
+                      type="button"
+                      onClick={() => setIcatuModalOpen(true)}
+                      className="w-full bg-[#0F3A4D] hover:bg-[#0c2f3e] text-white text-xs h-9 font-semibold justify-between shadow-xs"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <FileText className="h-3.5 w-3.5" />
+                        <span>Acessar Formulários e Comunicar</span>
+                      </span>
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </Button>
+
+                    {/* Botão Secundário: Enviar link por e-mail (logo abaixo de Acessar Formulários) */}
+                    <div className="pt-0.5 space-y-1.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setSendFuneralEmailModalOpen(true)}
+                        className="w-full border-teal-600/40 text-teal-900 bg-teal-50 hover:bg-teal-100 hover:text-teal-950 text-xs h-8.5 font-semibold gap-1.5"
+                      >
+                        <Mail className="h-3.5 w-3.5 text-teal-700" />
+                        <span>Enviar link por e-mail</span>
+                      </Button>
+
+                      <div className="flex items-center justify-between text-[11px] text-slate-500 px-1">
+                        <a
+                          href="/auxilio-funeral"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-teal-800 hover:underline hover:text-teal-950"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          <span>Ver página pública</span>
+                        </a>
+                        <span>Link p/ familiares</span>
+                      </div>
+                    </div>
+                  </CardContent>
                 </div>
-                <CardHeader className="pb-2">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#0F3A4D] text-white shadow-sm">
-                    <Cross className="h-6 w-6" />
-                  </div>
-                  <div className="flex items-center justify-between pt-2">
-                    <CardTitle className="text-base font-bold text-slate-900">
-                      Auxílio Funeral do Titular
-                    </CardTitle>
-                    <Badge className="bg-teal-100 text-teal-800 border-teal-300 text-[10px]">
-                      Formulários & Exclusão
-                    </Badge>
-                  </div>
-                  <CardDescription className="text-xs text-slate-500">
-                    Formulários Icatu pré-preenchidos e comunicado de falecimento
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="pt-0">
-                  <p className="text-xs text-slate-600">
-                    Geração dos 3 formulários Icatu (Aviso de Sinistro, Declaração de Herdeiros e
-                    Autorização de Pagamento) prontos para baixar e registro do falecimento para
-                    exclusão do quadro.
-                  </p>
-                  <div className="mt-3 flex items-center text-xs font-semibold text-teal-800">
-                    <span>Acessar Formulários e Comunicar</span>
-                    <ChevronRight className="ml-1 h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
-                  </div>
-                </CardContent>
               </Card>
 
               {/* CARD 4: Solicitação de Auxílio Funeral do Cônjuge (FORMULÁRIO ATIVO) */}
@@ -1271,6 +1316,13 @@ export default function MemberAreaPage() {
           dependents={dependents}
         />
       )}
+
+      {/* MODAL DE ENVIO DO LINK PÚBLICO POR E-MAIL */}
+      <SendFuneralEmailModal
+        isOpen={sendFuneralEmailModalOpen}
+        onClose={() => setSendFuneralEmailModalOpen(false)}
+        member={member}
+      />
     </div>
   )
 }
