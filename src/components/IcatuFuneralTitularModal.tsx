@@ -279,7 +279,7 @@ export function IcatuFuneralTitularModal({
             <div style="font-weight: 800; color: #115e59; text-transform: uppercase; margin-bottom: 2px;">Regras do Benefício</div>
             <ol style="margin: 0; padding-left: 16px; line-height: 1.45;">
               <li>Tem direito ao benefício a pessoa que constar em cadastro como <strong>Beneficiário</strong>.</li>
-              <li>Na ausência de beneficiário o Auxílio Funeral será dividido em: <strong>50% (cinquenta por cento) para a esposa</strong> e <strong>50% (cinquenta por cento) para os filhos</strong>, dividido em partes iguais.</li>
+              <li>Na ausência de beneficiário o Auxílio Funeral será dividido em: <strong>50% (cinquenta por cento) para a esposa</strong> e <strong>50% (cinquenta por cento) para os filhos</strong>, dividido em partes iguais (Artigo 792 do Código Civil).</li>
             </ol>
             <div style="margin-top: 4px; font-weight: bold; color: #0f3a4d;">
               OBS: O Benefício prescreve após 03 (três) anos a contar da data do falecimento do Titular.
@@ -682,7 +682,7 @@ export function IcatuFuneralTitularModal({
                     <strong className="text-slate-900">
                       50% (cinquenta por cento) para os filhos
                     </strong>
-                    , dividido em partes iguais.
+                    , dividido em partes iguais (Artigo 792 do Código Civil).
                   </li>
                 </ol>
                 <div className="mt-2 pt-2 border-t border-teal-200/60 rounded bg-white/70 p-2 text-xs font-bold text-[#0F3A4D] flex items-center gap-2">
