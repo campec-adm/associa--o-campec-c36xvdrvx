@@ -307,7 +307,13 @@ export function IcatuFuneralTitularModal({
               <ol style="margin: 0; padding-left: 16px; line-height: 1.45;">
                 <li>Formulário de Autorização de Pagamento PF (Icatu) individual</li>
                 <li>Formulário de Aviso de Sinistro</li>
+              </ol>
+              <div style="margin: 4px 0 2px 0; font-weight: 800; color: #991b1b; font-size: 9.5px; text-transform: uppercase;">
+                SOMENTE SE BENEFICIÁRIO INEXISTENTE OU FALECIDO:
+              </div>
+              <ol start="3" style="margin: 0; padding-left: 16px; line-height: 1.45;">
                 <li>Declaração de herdeiros legais assinada com <strong>firma reconhecida em cartório</strong></li>
+                <li>Certidão de óbito dos beneficiários falecidos</li>
                 <li>RG, CPF e Comprovante de Endereço</li>
               </ol>
               <div style="margin-top: 4px; padding: 3px 6px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 4px; font-weight: 800; color: #92400e; font-size: 10px;">
@@ -743,6 +749,17 @@ export function IcatuFuneralTitularModal({
                     <li>
                       <strong>Formulário de Aviso de Sinistro</strong>
                     </li>
+                  </ol>
+
+                  {/* AVISO: SOMENTE SE BENEFICIÁRIO INEXISTENTE OU FALECIDO */}
+                  <div className="rounded-md bg-amber-100/70 border border-amber-300 px-2.5 py-1 text-[10.5px] font-extrabold text-amber-950 uppercase tracking-wide">
+                    SOMENTE SE BENEFICIÁRIO INEXISTENTE OU FALECIDO:
+                  </div>
+
+                  <ol
+                    start={3}
+                    className="list-decimal pl-5 space-y-2 text-slate-700 leading-relaxed"
+                  >
                     <li>
                       <strong>Declaração de herdeiros legais</strong> preenchido com os dados de
                       todos os herdeiros do segurado e assinado somente por 1 (um),{' '}
@@ -754,6 +771,9 @@ export function IcatuFuneralTitularModal({
                         (São herdeiros por força de Lei: descendentes, ascendentes, cônjuge,
                         companheiros e colaterais até o quarto grau)
                       </span>
+                    </li>
+                    <li>
+                      <strong>Certidão de óbito dos beneficiários falecidos</strong>
                     </li>
                     <li>
                       <strong>RG, CPF e Comprovante de Endereço</strong>
