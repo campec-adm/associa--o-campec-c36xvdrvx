@@ -395,6 +395,17 @@ export default function MemberAreaPage() {
             Atendimento unificado ao associado por CPF: consulta cadastral, adimplência, dependentes
             e acesso rápido a serviços e auxílios.
           </p>
+          <div className="mt-2 flex items-center gap-2">
+            <a
+              href="/portal-associado"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs text-teal-800 hover:text-teal-950 font-medium bg-teal-50 hover:bg-teal-100 border border-teal-200 px-2.5 py-1 rounded-md transition-colors"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span>Acessar Portal do Associado (Autoatendimento Externo)</span>
+            </a>
+          </div>
         </div>
 
         {member && (

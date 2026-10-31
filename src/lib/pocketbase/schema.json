@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-31T14:39:09.386Z",
+  "generatedAt": "2026-10-31T14:45:55.446Z",
   "collections": [
     {
       "name": "users",
@@ -396,8 +396,8 @@
       "name": "services",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
+        "list": "",
+        "view": "",
         "create": "@request.auth.id != ''",
         "update": "@request.auth.id != ''",
         "delete": "@request.auth.id != ''"
@@ -2056,8 +2056,8 @@
       "name": "professional_schedules",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
+        "list": "",
+        "view": "",
         "create": "@request.auth.id != ''",
         "update": "@request.auth.id != ''",
         "delete": "@request.auth.id != ''"

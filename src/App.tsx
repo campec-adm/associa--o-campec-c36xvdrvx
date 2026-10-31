@@ -33,6 +33,7 @@ import CargaMensalidadesReportPage from '@/pages/CargaMensalidadesReportPage'
 import ImportHistoryReportPage from '@/pages/ImportHistoryReportPage'
 import PublicAdhesionPage from '@/pages/PublicAdhesionPage'
 import PublicCheckoutPage from '@/pages/PublicCheckoutPage'
+import PortalAssociadoPage from '@/pages/PortalAssociadoPage'
 import NotFound from '@/pages/NotFound'
 
 // Redireciona usuário autenticado para fora de /login
@@ -57,6 +58,9 @@ const App = () => (
 
           {/* Rota pública de Checkout / Pagamento Online via Asaas (sem login) */}
           <Route path="/pagamento" element={<PublicCheckoutPage />} />
+
+          {/* Rota pública do Portal do Associado (Autoatendimento sem login tradicional) */}
+          <Route path="/portal-associado" element={<PortalAssociadoPage />} />
 
           {/* Rota pública de Login */}
           <Route
