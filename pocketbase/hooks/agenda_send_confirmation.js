@@ -274,9 +274,17 @@ routerAdd(
     let attachmentReader = null
     let attachStatus = 'pending'
 
+    // Sincronizar configurações do SMTP se presentes em variáveis de ambiente
     try {
-      const meta = $app.settings().meta
-      const senderAddress = meta.senderAddress || 'saccampec@gmail.com'
+      const smtpHelper = require(`${__hooks}/smtp_service.js`)
+      if (smtpHelper && typeof smtpHelper.ensureSmtpSettings === 'function') {
+        smtpHelper.ensureSmtpSettings()
+      }
+    } catch (_) {}
+
+    try {
+      const meta = $app.settings().meta || {}
+      const senderAddress = $os.getenv('SMTP_USER') || meta.senderAddress || 'saccampec@gmail.com'
       const senderName = meta.senderName || 'CAMPEC - Associação'
       const attachmentFileName = 'convite-agendamento.ics'
 

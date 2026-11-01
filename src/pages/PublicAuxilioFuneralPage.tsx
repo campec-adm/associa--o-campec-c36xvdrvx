@@ -658,7 +658,7 @@ export default function PublicAuxilioFuneralPage() {
       <footer className="border-t border-slate-200 bg-white py-4 mt-8">
         <div className="max-w-6xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
           <span>SACCAMPEC — Associação Beneficente dos Funcionários Públicos</span>
-          <span>Guia do Auxílio Funeral • Versão 0.0.215</span>
+          <span>Guia do Auxílio Funeral • Versão 0.0.216</span>
         </div>
       </footer>
     </div>

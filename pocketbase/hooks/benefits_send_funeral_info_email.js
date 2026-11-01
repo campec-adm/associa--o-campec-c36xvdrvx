@@ -22,8 +22,8 @@ routerAdd(
       })
     }
 
-    const meta = $app.settings().meta
-    const senderAddress = meta.senderAddress || 'saccampec@gmail.com'
+    const meta = $app.settings().meta || {}
+    const senderAddress = $os.getenv('SMTP_USER') || meta.senderAddress || 'saccampec@gmail.com'
     const senderName = meta.senderName || 'SACCAMPEC — Associação Beneficente'
 
     // Obter URL pública base
@@ -97,6 +97,14 @@ routerAdd(
     let logMessage = ''
     let isSmtpUnconfigured = false
 
+    // Sincronizar configurações do SMTP se presentes em variáveis de ambiente
+    try {
+      const smtpHelper = require(`${__hooks}/smtp_service.js`)
+      if (smtpHelper && typeof smtpHelper.ensureSmtpSettings === 'function') {
+        smtpHelper.ensureSmtpSettings()
+      }
+    } catch (_) {}
+
     try {
       const mailMessage = new MailerMessage({
         from: {
@@ -119,15 +127,15 @@ routerAdd(
       logMessage = 'Falha no envio de e-mail (SMTP/servidor): ' + errStr
       console.warn('[Funeral Email Send Warning]', logMessage)
 
-      // Identificar erro de SMTP não configurado ou conexão recusada
-      if (
+      // Identificar erro de SMTP não configurado
+      const hasHost = Boolean($os.getenv('SMTP_HOST'))
+      const hasUser = Boolean($os.getenv('SMTP_USER'))
+      const hasPass = Boolean($os.getenv('SMTP_PASS'))
+      if (!hasHost || !hasUser || !hasPass) {
+        isSmtpUnconfigured = true
+      } else if (
         errStr.indexOf('connection refused') >= 0 ||
-        errStr.indexOf('connect') >= 0 ||
-        errStr.indexOf('smtp') >= 0 ||
-        errStr.indexOf('dial') >= 0 ||
         errStr.indexOf('no such host') >= 0 ||
-        errStr.indexOf('authentication failed') >= 0 ||
-        errStr.indexOf('535') >= 0 ||
         errStr.indexOf('unconfigured') >= 0
       ) {
         isSmtpUnconfigured = true
@@ -191,12 +199,15 @@ routerAdd(
       })
     }
 
-    // Retorno gracioso quando SMTP ainda não estiver configurado
+    // Retorno gracioso quando SMTP ainda não estiver configurado ou falhar
     return e.json(200, {
       success: false,
-      isSmtpUnconfigured: true,
-      message:
-        'O envio foi registrado no sistema, porém o servidor SMTP do e-mail oficial (saccampec@gmail.com) ainda não está configurado. O envio automático será realizado assim que o SMTP for ativado nas configurações da associação.',
+      isSmtpUnconfigured: isSmtpUnconfigured,
+      message: isSmtpUnconfigured
+        ? 'O envio foi registrado no sistema, porém o servidor SMTP do e-mail oficial (saccampec@gmail.com) ainda não está configurado. O envio automático será realizado assim que o SMTP for ativado nas configurações da associação.'
+        : 'Não foi possível entregar o e-mail no momento (' +
+          logMessage +
+          '). Você pode copiar o link público diretamente.',
       detail: logMessage,
       publicUrl: publicFuneralUrl,
       targetEmail: targetEmail,
