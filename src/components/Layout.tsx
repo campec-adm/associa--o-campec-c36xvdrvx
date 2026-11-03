@@ -173,7 +173,7 @@ export default function Layout() {
           to: '/mensalidades',
           label: 'Mensalidades',
           icon: CreditCard,
-          roles: ['admin', 'analista'],
+          roles: ['admin', 'analista', 'atendente'],
         },
         {
           to: '/adesoes',

@@ -16,6 +16,7 @@ export async function getPayments(
   status?: string,
   forma?: string,
   mesReferencia?: string,
+  search?: string,
   forceRefresh = false,
 ) {
   const filters: string[] = []
@@ -30,6 +31,25 @@ export async function getPayments(
 
   if (mesReferencia && mesReferencia !== 'todos') {
     filters.push(`mes_referencia ~ '${mesReferencia}'`)
+  }
+
+  if (search && search.trim()) {
+    const rawTerm = search.trim().replace(/'/g, "\\'")
+    const digitsOnly = search.replace(/\D/g, '')
+
+    const orClauses: string[] = [
+      `nome ~ '${rawTerm}'`,
+      `member.nome ~ '${rawTerm}'`,
+      `cpf ~ '${rawTerm}'`,
+      `member.cpf ~ '${rawTerm}'`,
+    ]
+
+    if (digitsOnly && digitsOnly !== rawTerm) {
+      orClauses.push(`cpf ~ '${digitsOnly}'`)
+      orClauses.push(`member.cpf ~ '${digitsOnly}'`)
+    }
+
+    filters.push(`(${orClauses.join(' || ')})`)
   }
 
   const filter = filters.length > 0 ? filters.join(' && ') : ''

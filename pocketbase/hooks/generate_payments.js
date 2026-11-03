@@ -143,6 +143,20 @@ routerAdd(
   'POST',
   '/backend/v1/mensalidades/gerar',
   (e) => {
+    const authRecord = e.auth
+    if (!authRecord) {
+      return e.json(401, { success: false, message: 'Acesso não autorizado. Faça login.' })
+    }
+
+    // Validação de perfil (apenas admin e analista podem gerar mensalidades em lote)
+    const userPerfil = (authRecord.getString('perfil') || '').toLowerCase().trim()
+    if (userPerfil && userPerfil !== 'admin' && userPerfil !== 'analista') {
+      return e.json(403, {
+        success: false,
+        message: 'Apenas administradores e analistas podem gerar mensalidades em lote.',
+      })
+    }
+
     const body = e.requestInfo().body || {}
     const mesReferencia = body.mes_referencia // e.g. "2026-10-01" ou timestamp ISO
     const formaCobranca = body.forma_cobranca || 'holerite'
@@ -154,7 +168,6 @@ routerAdd(
 
     // Identificar operador autenticado
     let operadorNome = 'sistema'
-    const authRecord = e.auth
     if (authRecord) {
       operadorNome =
         authRecord.getString('nome_completo') ||

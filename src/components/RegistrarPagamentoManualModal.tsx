@@ -355,6 +355,7 @@ export function RegistrarPagamentoManualModal({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="dinheiro">Dinheiro (Espécie)</SelectItem>
                     <SelectItem value="boleto">Boleto Bancário</SelectItem>
                     <SelectItem value="debito">Débito em Conta</SelectItem>
                     <SelectItem value="holerite">Holerite / Folha</SelectItem>

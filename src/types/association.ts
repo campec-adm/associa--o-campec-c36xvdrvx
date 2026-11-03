@@ -1,7 +1,7 @@
 export type VinculoType = 'associado' | 'funcionario' | 'diretoria'
 export type PerfilType = 'atendente' | 'analista' | 'admin' | 'profissional' | (string & {})
 export type PaymentStatus = 'pago' | 'pendente' | 'atrasado'
-export type PaymentMethod = 'holerite' | 'boleto' | 'debito' | 'cartao'
+export type PaymentMethod = 'holerite' | 'boleto' | 'debito' | 'cartao' | 'dinheiro'
 export type ServiceType = 'advogado' | 'pilates' | 'massagista' | 'outros'
 export type AppointmentStatus = 'agendado' | 'realizado' | 'cancelado' | 'bloqueado'
 export type BenefitStatus = 'ativo' | 'inativo'

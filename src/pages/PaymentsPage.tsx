@@ -13,7 +13,10 @@ import {
   Sparkles,
   Zap,
   RefreshCw,
+  Search,
+  Banknote,
 } from 'lucide-react'
+import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -63,6 +66,8 @@ import { formatCompetenciaExtenso, formatCompetenciaAbrev } from '@/lib/competen
 export default function PaymentsPage() {
   const navigate = useNavigate()
   const { toast } = useToast()
+  const { perfil } = useAuth()
+  const isGestorConciliacao = perfil === 'admin' || perfil === 'analista'
 
   const [payments, setPayments] = useState<Payment[]>([])
   const [totalItems, setTotalItems] = useState(0)
@@ -71,7 +76,8 @@ export default function PaymentsPage() {
   const [perPage, setPerPage] = useState(25)
   const [loading, setLoading] = useState(true)
 
-  // Filtros
+  // Filtros e Pesquisa
+  const [searchTerm, setSearchTerm] = useState('')
   const [statusFilter, setStatusFilter] = useState('todos')
   const [formaFilter, setFormaFilter] = useState('todas')
   const [mesFilter, setMesFilter] = useState('todos')
@@ -91,7 +97,9 @@ export default function PaymentsPage() {
   const [manualPaymentModalOpen, setManualPaymentModalOpen] = useState(false)
   const [selectedPaymentForManual, setSelectedPaymentForManual] = useState<Payment | null>(null)
   const [viewDocModalOpen, setViewDocModalOpen] = useState(false)
-  const [docType, setDocType] = useState<'holerite' | 'boleto' | 'debito' | 'cartao'>('holerite')
+  const [docType, setDocType] = useState<'holerite' | 'boleto' | 'debito' | 'cartao' | 'dinheiro'>(
+    'holerite',
+  )
   const [selectedPaymentForDoc, setSelectedPaymentForDoc] = useState<Payment | null>(null)
 
   // Estado Formulário Geração em Lote
@@ -127,7 +135,7 @@ export default function PaymentsPage() {
   const fetchPaymentsList = useCallback(async () => {
     try {
       setLoading(true)
-      const res = await getPayments(page, perPage, statusFilter, formaFilter, mesFilter)
+      const res = await getPayments(page, perPage, statusFilter, formaFilter, mesFilter, searchTerm)
       setPayments(res.items)
       setTotalItems(res.totalItems)
       setTotalPages(res.totalPages)
@@ -141,7 +149,7 @@ export default function PaymentsPage() {
     } finally {
       setLoading(false)
     }
-  }, [page, perPage, statusFilter, formaFilter, mesFilter, toast])
+  }, [page, perPage, statusFilter, formaFilter, mesFilter, searchTerm, toast])
 
   const fetchInadimplencia = useCallback(async () => {
     try {
@@ -188,8 +196,10 @@ export default function PaymentsPage() {
   }, [unmatchedStatusFilter])
 
   useEffect(() => {
-    fetchUnmatchedList()
-  }, [fetchUnmatchedList])
+    if (isGestorConciliacao) {
+      fetchUnmatchedList()
+    }
+  }, [fetchUnmatchedList, isGestorConciliacao])
 
   // Realtime com debounce de 1500ms para evitar tempestade de re-fetch quando múltiplos registros mudam
   const paymentsDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -204,6 +214,7 @@ export default function PaymentsPage() {
   })
 
   useRealtime('unmatched_asaas_payments', () => {
+    if (!isGestorConciliacao) return
     if (unmatchedDebounceRef.current) clearTimeout(unmatchedDebounceRef.current)
     unmatchedDebounceRef.current = setTimeout(() => {
       fetchUnmatchedList()
@@ -367,7 +378,10 @@ export default function PaymentsPage() {
     handleOpenManualPayment(payment)
   }
 
-  const handleOpenDoc = (payment: Payment, type: 'holerite' | 'boleto' | 'debito' | 'cartao') => {
+  const handleOpenDoc = (
+    payment: Payment,
+    type: 'holerite' | 'boleto' | 'debito' | 'cartao' | 'dinheiro',
+  ) => {
     setSelectedPaymentForDoc(payment)
     setDocType(type)
     setViewDocModalOpen(true)
@@ -460,16 +474,18 @@ export default function PaymentsPage() {
             Portal Checkout / Pagamento Online
           </a>
 
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleOpenSyncConfirm}
-            disabled={isSyncing}
-            className="h-10 text-xs font-semibold bg-white text-blue-700 border-blue-300 hover:bg-blue-50 shadow-xs gap-2"
-          >
-            <RefreshCw className={`h-4 w-4 text-blue-600 ${isSyncing ? 'animate-spin' : ''}`} />
-            {isSyncing ? 'Sincronizando...' : 'Sincronizar com Asaas'}
-          </Button>
+          {isGestorConciliacao && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleOpenSyncConfirm}
+              disabled={isSyncing}
+              className="h-10 text-xs font-semibold bg-white text-blue-700 border-blue-300 hover:bg-blue-50 shadow-xs gap-2"
+            >
+              <RefreshCw className={`h-4 w-4 text-blue-600 ${isSyncing ? 'animate-spin' : ''}`} />
+              {isSyncing ? 'Sincronizando...' : 'Sincronizar com Asaas'}
+            </Button>
+          )}
 
           <Button
             onClick={() => handleOpenManualPayment()}
@@ -479,14 +495,16 @@ export default function PaymentsPage() {
             Baixa Manual (FIFO)
           </Button>
 
-          <Button
-            onClick={() => setGenerateModalOpen(true)}
-            variant="outline"
-            className="bg-white text-slate-700 hover:bg-slate-50 gap-2 h-10 shadow-xs border-slate-300"
-          >
-            <Sparkles className="h-4 w-4 text-emerald-600" />
-            Gerar Mensalidades
-          </Button>
+          {isGestorConciliacao && (
+            <Button
+              onClick={() => setGenerateModalOpen(true)}
+              variant="outline"
+              className="bg-white text-slate-700 hover:bg-slate-50 gap-2 h-10 shadow-xs border-slate-300"
+            >
+              <Sparkles className="h-4 w-4 text-emerald-600" />
+              Gerar Mensalidades
+            </Button>
+          )}
         </div>
       </div>
 
@@ -527,8 +545,8 @@ export default function PaymentsPage() {
         </div>
       </div>
 
-      {/* Fila de Pagamentos Asaas Não Conciliados / Pendentes de Baixa */}
-      {unmatchedList.length > 0 && (
+      {/* Fila de Pagamentos Asaas Não Conciliados / Pendentes de Baixa (Apenas Admin e Analista) */}
+      {isGestorConciliacao && unmatchedList.length > 0 && (
         <div className="rounded-xl border border-amber-300 bg-amber-50/40 p-5 shadow-sm space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-amber-200/80 pb-3">
             <div className="flex items-center gap-2">

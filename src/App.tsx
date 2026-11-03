@@ -136,11 +136,11 @@ const App = () => (
             />
             {/* 2.5 Documentos Digitalizados */}
             <Route path="/documentos" element={<DocumentsPage />} />
-            {/* 3. Mensalidades (Admin & Analista) */}
+            {/* 3. Mensalidades (Admin, Analista & Atendente) */}
             <Route
               path="/mensalidades"
               element={
-                <ProtectedRoute allowedPerfis={['admin', 'analista']}>
+                <ProtectedRoute allowedPerfis={['admin', 'analista', 'atendente']}>
                   <PaymentsPage />
                 </ProtectedRoute>
               }

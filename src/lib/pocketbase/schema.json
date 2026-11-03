@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-03T15:09:55.015Z",
+  "generatedAt": "2026-11-03T15:38:07.847Z",
   "collections": [
     {
       "name": "users",
@@ -579,7 +579,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["holerite", "boleto", "debito", "cartao"]
+          "selectValues": ["holerite", "boleto", "debito", "cartao", "dinheiro"]
         },
         {
           "name": "data_pagamento",
