@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Search,
   Banknote,
+  X,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -78,9 +79,19 @@ export default function PaymentsPage() {
 
   // Filtros e Pesquisa
   const [searchTerm, setSearchTerm] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('todos')
   const [formaFilter, setFormaFilter] = useState('todas')
   const [mesFilter, setMesFilter] = useState('todos')
+
+  // Debounce da pesquisa (300ms) para filtrar a lista em tempo real suavemente
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchTerm)
+      setPage(1)
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [searchTerm])
 
   // Membros para selects
   const [membersList, setMembersList] = useState<Member[]>([])
@@ -135,7 +146,14 @@ export default function PaymentsPage() {
   const fetchPaymentsList = useCallback(async () => {
     try {
       setLoading(true)
-      const res = await getPayments(page, perPage, statusFilter, formaFilter, mesFilter, searchTerm)
+      const res = await getPayments(
+        page,
+        perPage,
+        statusFilter,
+        formaFilter,
+        mesFilter,
+        debouncedSearch,
+      )
       setPayments(res.items)
       setTotalItems(res.totalItems)
       setTotalPages(res.totalPages)
@@ -149,7 +167,7 @@ export default function PaymentsPage() {
     } finally {
       setLoading(false)
     }
-  }, [page, perPage, statusFilter, formaFilter, mesFilter, searchTerm, toast])
+  }, [page, perPage, statusFilter, formaFilter, mesFilter, debouncedSearch, toast])
 
   const fetchInadimplencia = useCallback(async () => {
     try {
@@ -756,8 +774,32 @@ export default function PaymentsPage() {
 
       {/* Filters Bar */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-          <div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+          {/* Campo de pesquisa por nome ou CPF */}
+          <div className="sm:col-span-5">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 pointer-events-none" />
+              <Input
+                placeholder="Buscar por nome ou CPF..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-9 pr-8 h-10 text-xs sm:text-sm bg-slate-50/70"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 rounded-full hover:bg-slate-200/60 transition-colors"
+                  title="Limpar busca"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Filtro por Status */}
+          <div className="sm:col-span-2">
             <Select
               value={statusFilter}
               onValueChange={(val) => {
@@ -765,7 +807,7 @@ export default function PaymentsPage() {
                 setPage(1)
               }}
             >
-              <SelectTrigger className="h-10 text-xs bg-slate-50">
+              <SelectTrigger className="h-10 text-xs bg-slate-50/70">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
@@ -777,7 +819,8 @@ export default function PaymentsPage() {
             </Select>
           </div>
 
-          <div>
+          {/* Filtro por Forma de Cobrança */}
+          <div className="sm:col-span-2">
             <Select
               value={formaFilter}
               onValueChange={(val) => {
@@ -785,7 +828,7 @@ export default function PaymentsPage() {
                 setPage(1)
               }}
             >
-              <SelectTrigger className="h-10 text-xs bg-slate-50">
+              <SelectTrigger className="h-10 text-xs bg-slate-50/70">
                 <SelectValue placeholder="Forma de Cobrança" />
               </SelectTrigger>
               <SelectContent>
@@ -797,7 +840,8 @@ export default function PaymentsPage() {
             </Select>
           </div>
 
-          <div className="sm:col-span-2 flex items-center justify-end text-xs text-slate-500 font-medium">
+          {/* Total de cobranças */}
+          <div className="sm:col-span-3 flex items-center justify-start sm:justify-end text-xs text-slate-500 font-medium">
             Total de {totalItems} cobranças registradas
           </div>
         </div>
