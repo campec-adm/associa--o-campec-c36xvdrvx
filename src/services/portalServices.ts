@@ -37,6 +37,20 @@ export interface PortalAgendarResponse {
   error?: string
 }
 
+export interface PortalHorariosDisponiveisResponse {
+  success: boolean
+  data: string
+  serviceId: string
+  prestador: string
+  tipo: string
+  gradeDoDia?: string[]
+  horariosDisponiveis: string[]
+  ocupados?: string[]
+  bloqueados?: string[]
+  motivo?: string
+  error?: string
+}
+
 export interface PortalBenefitInput {
   tipo: BenefitRequestTipo
   memberId: string
@@ -167,6 +181,50 @@ export async function getPortalProfessionalSchedules(): Promise<ProfessionalSche
   } catch (err) {
     console.warn('Falha ao buscar agendas de profissionais:', err)
     return []
+  }
+}
+
+/**
+ * 3.1 Consultar horários disponíveis do dia chamando GET /backend/v1/portal/horarios-disponiveis
+ * Exclui reservas existentes e bloqueios do profissional
+ */
+export async function getPortalHorariosDisponiveis(
+  serviceId: string,
+  dataStr: string,
+): Promise<PortalHorariosDisponiveisResponse> {
+  if (!serviceId || !dataStr) {
+    return {
+      success: false,
+      data: dataStr,
+      serviceId,
+      prestador: '',
+      tipo: '',
+      horariosDisponiveis: [],
+      error: 'Serviço e data são obrigatórios.',
+    }
+  }
+
+  try {
+    const res = await pb.send<PortalHorariosDisponiveisResponse>(
+      `/backend/v1/portal/horarios-disponiveis?serviceId=${encodeURIComponent(serviceId)}&data=${encodeURIComponent(dataStr)}`,
+      { method: 'GET' },
+    )
+    return res
+  } catch (err: unknown) {
+    console.warn('[Portal Horários Disponíveis] Erro ao consultar backend:', err)
+    const message =
+      (err as { response?: { error?: string }; message?: string })?.response?.error ||
+      (err as { message?: string })?.message ||
+      'Não foi possível consultar os horários disponíveis.'
+    return {
+      success: false,
+      data: dataStr,
+      serviceId,
+      prestador: '',
+      tipo: '',
+      horariosDisponiveis: [],
+      error: message,
+    }
   }
 }
 

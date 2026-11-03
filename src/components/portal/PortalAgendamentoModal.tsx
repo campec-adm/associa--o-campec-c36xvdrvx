@@ -16,6 +16,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import {
   getPortalServices,
   getPortalProfessionalSchedules,
+  getPortalHorariosDisponiveis,
   agendarServicoPortal,
 } from '@/services/portalServices'
 import { ServiceItem, ProfessionalSchedule } from '@/types/association'
@@ -39,6 +40,11 @@ export function PortalAgendamentoModal({ isOpen, onClose, member }: PortalAgenda
   const [selectedServiceId, setSelectedServiceId] = useState('')
   const [selectedDate, setSelectedDate] = useState('')
   const [selectedTime, setSelectedTime] = useState('')
+  const [loadingSlots, setLoadingSlots] = useState(false)
+  const [availableSlots, setAvailableSlots] = useState<string[]>([])
+  const [occupiedSlots, setOccupiedSlots] = useState<string[]>([])
+  const [blockedSlots, setBlockedSlots] = useState<string[]>([])
+  const [slotsMotivo, setSlotsMotivo] = useState<string>('')
   const [telefone, setTelefone] = useState('')
   const [email, setEmail] = useState('')
   const [observacao, setObservacao] = useState('')
@@ -92,78 +98,55 @@ export function PortalAgendamentoModal({ isOpen, onClose, member }: PortalAgenda
     }
   }, [isOpen])
 
+  // Buscar horários disponíveis no backend sempre que serviço ou data mudarem
+  // Exclui no servidor reservas existentes e bloqueios do profissional
+  useEffect(() => {
+    if (!isOpen || !selectedServiceId || !selectedDate) {
+      setAvailableSlots([])
+      setOccupiedSlots([])
+      setBlockedSlots([])
+      setSlotsMotivo('')
+      return
+    }
+
+    let isCurrent = true
+    setLoadingSlots(true)
+    setSelectedTime('')
+
+    async function fetchSlots() {
+      try {
+        const res = await getPortalHorariosDisponiveis(selectedServiceId, selectedDate)
+        if (!isCurrent) return
+        if (res.success) {
+          setAvailableSlots(res.horariosDisponiveis || [])
+          setOccupiedSlots(res.ocupados || [])
+          setBlockedSlots(res.bloqueados || [])
+          setSlotsMotivo(res.motivo || '')
+        } else {
+          setAvailableSlots([])
+          setOccupiedSlots([])
+          setBlockedSlots([])
+          setSlotsMotivo(res.error || 'Não foi possível carregar os horários.')
+        }
+      } catch (err) {
+        if (!isCurrent) return
+        setAvailableSlots([])
+        setSlotsMotivo('Erro ao consultar agenda do profissional.')
+      } finally {
+        if (isCurrent) setLoadingSlots(false)
+      }
+    }
+
+    fetchSlots()
+
+    return () => {
+      isCurrent = false
+    }
+  }, [isOpen, selectedServiceId, selectedDate])
+
   if (!isOpen) return null
 
   const selectedService = services.find((s) => s.id === selectedServiceId)
-
-  // Calcular horários válidos do profissional selecionado no dia escolhido
-  const getAvailableTimesForDate = (dateStr: string): string[] => {
-    if (!dateStr || !selectedService) return []
-    // Parse da data local (YYYY-MM-DD)
-    const parts = dateStr.split('-')
-    if (parts.length !== 3) return []
-    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))
-    const diaSemana = d.getDay() // 0 = Dom, 1 = Seg, ..., 6 = Sab
-
-    // Filtrar schedules do serviço
-    const serviceSchedules = schedules.filter((sc) => {
-      const scServId =
-        typeof sc.service === 'string' ? sc.service : (sc.service as { id?: string })?.id
-      return scServId === selectedService.id && Number(sc.dia_semana) === Number(diaSemana)
-    })
-
-    if (serviceSchedules.length > 0) {
-      const times: string[] = []
-      for (const sc of serviceSchedules) {
-        let rawHorarios: unknown = sc.horarios
-        if (typeof rawHorarios === 'string') {
-          try {
-            rawHorarios = JSON.parse(rawHorarios)
-          } catch {
-            rawHorarios = []
-          }
-        }
-        if (Array.isArray(rawHorarios)) {
-          times.push(...rawHorarios.map((h) => String(h).trim()))
-        }
-      }
-      return times.sort()
-    }
-
-    // Regras padrão por tipo de serviço
-    if (selectedService.tipo === 'advogado') {
-      if ([1, 3, 5].includes(diaSemana)) {
-        return ['09:00', '10:00', '11:00']
-      }
-      return []
-    }
-
-    if (selectedService.tipo === 'massagista') {
-      if ([1, 2, 3, 4, 5].includes(diaSemana)) {
-        return [
-          '08:00',
-          '09:00',
-          '10:00',
-          '11:00',
-          '12:00',
-          '13:00',
-          '14:00',
-          '15:00',
-          '16:00',
-          '17:00',
-        ]
-      }
-      return []
-    }
-
-    if ([1, 2, 3, 4, 5].includes(diaSemana)) {
-      return ['13:00', '14:00', '15:00', '16:00', '17:00']
-    }
-
-    return []
-  }
-
-  const availableTimes = getAvailableTimesForDate(selectedDate)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -346,54 +329,94 @@ export function PortalAgendamentoModal({ isOpen, onClose, member }: PortalAgenda
               </div>
 
               {/* Data e Horário */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="space-y-3 pt-1">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Data do Atendimento <span className="text-red-500">*</span>
                   </label>
-                  <Input
-                    type="date"
-                    value={selectedDate}
-                    min={new Date().toISOString().substring(0, 10)}
-                    onChange={(e) => {
-                      setSelectedDate(e.target.value)
-                      setSelectedTime('')
-                    }}
-                    className="h-10 text-xs"
-                    required
-                  />
+                  <div className="flex items-center gap-2 max-w-sm">
+                    <Input
+                      type="date"
+                      value={selectedDate}
+                      min={new Date().toISOString().substring(0, 10)}
+                      onChange={(e) => {
+                        setSelectedDate(e.target.value)
+                        setSelectedTime('')
+                      }}
+                      className="h-10 text-xs"
+                      required
+                    />
+                  </div>
                   <span className="text-[10px] text-slate-500">
-                    Selecione um dia útil de atendimento do profissional
+                    Escolha a data para consultar e selecionar os horários livres
                   </span>
                 </div>
 
+                {/* Seleção de Horários por Clique (Grade sem campo livre) */}
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Horário Disponível <span className="text-red-500">*</span>
-                  </label>
-                  {selectedDate ? (
-                    availableTimes.length > 0 ? (
-                      <select
-                        value={selectedTime}
-                        onChange={(e) => setSelectedTime(e.target.value)}
-                        className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-xs ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        required
-                      >
-                        <option value="">Selecione um horário...</option>
-                        {availableTimes.map((h) => (
-                          <option key={h} value={h}>
-                            {h}h
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">
-                        Profissional não atende nesta data. Escolha outro dia.
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Horários Disponíveis no Dia <span className="text-red-500">*</span>
+                    </label>
+                    {selectedTime && (
+                      <span className="text-xs font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
+                        Selecionado: {selectedTime}h
+                      </span>
+                    )}
+                  </div>
+
+                  {!selectedDate ? (
+                    <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4 text-center text-xs text-slate-500">
+                      <Clock className="mx-auto h-5 w-5 text-slate-400 mb-1" />
+                      Informe a data acima para visualizar a grade de horários livres.
+                    </div>
+                  ) : loadingSlots ? (
+                    <div className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
+                      <Loader2 className="h-4 w-4 animate-spin text-teal-700" />
+                      <span>Consultando agenda e bloqueios do profissional...</span>
+                    </div>
+                  ) : availableSlots.length > 0 ? (
+                    <div>
+                      <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
+                        {availableSlots.map((slot) => {
+                          const isSelected = selectedTime === slot
+                          return (
+                            <button
+                              key={slot}
+                              type="button"
+                              onClick={() => setSelectedTime(slot)}
+                              className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-all flex items-center justify-center gap-1.5 ${
+                                isSelected
+                                  ? 'bg-teal-800 text-white border-teal-900 shadow-sm ring-2 ring-teal-600/30'
+                                  : 'bg-white text-slate-800 border-slate-200 hover:border-teal-600 hover:bg-teal-50/50'
+                              }`}
+                            >
+                              <Clock
+                                className={`h-3 w-3 ${isSelected ? 'text-teal-200' : 'text-slate-400'}`}
+                              />
+                              <span>{slot}h</span>
+                            </button>
+                          )
+                        })}
                       </div>
-                    )
+
+                      {/* Legenda informativa dos horários ocupados/bloqueados ocultados */}
+                      {(occupiedSlots.length > 0 || blockedSlots.length > 0) && (
+                        <p className="text-[11px] text-slate-500 mt-2">
+                          Horários já reservados ou bloqueados pelo profissional foram excluídos da
+                          lista.
+                        </p>
+                      )}
+                    </div>
                   ) : (
-                    <div className="text-xs text-slate-400 p-2 border rounded bg-slate-50">
-                      Informe primeiro a data
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-800">
+                      <div className="font-semibold mb-0.5">Nenhum horário livre nesta data</div>
+                      <p className="text-[11px] text-amber-700">
+                        {slotsMotivo ||
+                          (occupiedSlots.length > 0 || blockedSlots.length > 0
+                            ? 'Todos os horários deste dia já estão reservados ou bloqueados pelo profissional. Escolha outra data.'
+                            : 'O profissional não possui expediente configurado para este dia da semana. Escolha outra data.')}
+                      </p>
                     </div>
                   )}
                 </div>

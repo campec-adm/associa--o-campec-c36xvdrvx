@@ -229,10 +229,15 @@ routerAdd('POST', '/backend/v1/portal/agendar', (e) => {
       0,
     )
     if (conflicts && conflicts.length > 0) {
+      const confRec = conflicts[0]
+      const isBloqueado =
+        confRec.getBool('bloqueado') || confRec.getString('status') === 'bloqueado'
+      const errorMsg = isBloqueado
+        ? 'Horário indisponível! Este horário está bloqueado pelo profissional.'
+        : 'Horário indisponível! Já existe atendimento agendado para este profissional neste intervalo.'
       return e.json(400, {
         success: false,
-        error:
-          'Horário indisponível! Já existe atendimento agendado para este profissional neste intervalo.',
+        error: errorMsg,
       })
     }
   } catch (err) {
@@ -285,9 +290,260 @@ routerAdd('POST', '/backend/v1/portal/agendar', (e) => {
     })
   } catch (saveErr) {
     console.error('[Portal Agendar] Falha ao salvar:', saveErr)
+    const errText = saveErr && (saveErr.message || String(saveErr))
+    if (
+      errText &&
+      (errText.indexOf('BLOQUEADO') >= 0 ||
+        errText.indexOf('Conflito') >= 0 ||
+        errText.indexOf('disponível') >= 0)
+    ) {
+      return e.json(400, {
+        success: false,
+        error:
+          'Horário indisponível! Já existe atendimento agendado ou bloqueio para este horário.',
+      })
+    }
     return e.json(500, {
       success: false,
       error: 'Não foi possível confirmar o agendamento. Tente novamente mais tarde.',
     })
   }
+})
+
+// 3. Consultar horários disponíveis do dia para o portal
+// GET /backend/v1/portal/horarios-disponiveis?serviceId=...&data=YYYY-MM-DD
+routerAdd('GET', '/backend/v1/portal/horarios-disponiveis', (e) => {
+  const reqInfo = e.requestInfo()
+  const query = (reqInfo && reqInfo.query) || {}
+  const serviceId = String(query.serviceId || '').trim()
+  const dateStr = String(query.data || query.date || '').trim() // YYYY-MM-DD
+
+  if (!serviceId || !dateStr) {
+    return e.json(400, {
+      success: false,
+      error: 'Parâmetros serviceId e data (YYYY-MM-DD) são obrigatórios.',
+    })
+  }
+
+  // Validar formato YYYY-MM-DD
+  const parts = dateStr.split('-')
+  if (parts.length !== 3) {
+    return e.json(400, { success: false, error: 'Data em formato inválido. Use YYYY-MM-DD.' })
+  }
+  const y = parseInt(parts[0], 10)
+  const m = parseInt(parts[1], 10) - 1
+  const dayNum = parseInt(parts[2], 10)
+  const targetDate = new Date(Date.UTC(y, m, dayNum, 12, 0, 0))
+  if (isNaN(targetDate.getTime())) {
+    return e.json(400, { success: false, error: 'Data inválida.' })
+  }
+  const diaSemana = targetDate.getUTCDay() // 0 = Dom, 1 = Seg, ..., 6 = Sab
+
+  // Buscar serviço
+  let serviceRec = null
+  try {
+    serviceRec = $app.findRecordById('services', serviceId)
+  } catch (_) {
+    return e.json(404, { success: false, error: 'Serviço/Profissional não encontrado.' })
+  }
+
+  const tipo = serviceRec.getString('tipo')
+  const prestador = serviceRec.getString('prestador') || 'Profissional'
+
+  // Buscar grade em professional_schedules
+  let schedules = []
+  try {
+    schedules = $app.findRecordsByFilter(
+      'professional_schedules',
+      "service = '" + serviceId + "' && ativo = true",
+      'dia_semana',
+      50,
+      0,
+    )
+  } catch (_) {
+    schedules = []
+  }
+
+  let allowedSlots = []
+  let hasExplicitSchedule = false
+
+  if (schedules && schedules.length > 0) {
+    for (let i = 0; i < schedules.length; i++) {
+      const sc = schedules[i]
+      if (sc.getInt('dia_semana') === diaSemana) {
+        hasExplicitSchedule = true
+        let rawVal = sc.get('horarios')
+        let extractedSlots = []
+
+        if (typeof rawVal === 'string') {
+          try {
+            const parsed = JSON.parse(rawVal)
+            if (Array.isArray(parsed)) {
+              for (let k = 0; k < parsed.length; k++) {
+                extractedSlots.push(String(parsed[k]).trim())
+              }
+            }
+          } catch (_) {}
+        } else if (Array.isArray(rawVal)) {
+          let isByteArray = rawVal.length > 0 && typeof rawVal[0] === 'number'
+          if (isByteArray) {
+            let reconstructed = ''
+            for (let b = 0; b < rawVal.length; b++) {
+              reconstructed += String.fromCharCode(rawVal[b])
+            }
+            try {
+              const parsedBytes = JSON.parse(reconstructed)
+              if (Array.isArray(parsedBytes)) {
+                for (let k = 0; k < parsedBytes.length; k++) {
+                  extractedSlots.push(String(parsedBytes[k]).trim())
+                }
+              }
+            } catch (_) {}
+          } else {
+            for (let j = 0; j < rawVal.length; j++) {
+              if (rawVal[j] != null) extractedSlots.push(String(rawVal[j]).trim())
+            }
+          }
+        }
+
+        if (extractedSlots.length === 0) {
+          try {
+            const strVal = sc.getString('horarios')
+            if (strVal && strVal.trim()) {
+              const parsedStr = JSON.parse(strVal)
+              if (Array.isArray(parsedStr)) {
+                for (let k = 0; k < parsedStr.length; k++) {
+                  extractedSlots.push(String(parsedStr[k]).trim())
+                }
+              }
+            }
+          } catch (_) {}
+        }
+
+        for (let sIdx = 0; sIdx < extractedSlots.length; sIdx++) {
+          const slotVal = extractedSlots[sIdx]
+          if (slotVal && slotVal.indexOf(':') > 0 && allowedSlots.indexOf(slotVal) === -1) {
+            allowedSlots.push(slotVal)
+          }
+        }
+      }
+    }
+  }
+
+  // Se tem agenda cadastrada mas não atende neste dia
+  if (schedules && schedules.length > 0 && !hasExplicitSchedule) {
+    allowedSlots = []
+  }
+
+  // Fallback padrão se nenhuma agenda foi configurada
+  if (!schedules || schedules.length === 0) {
+    if (tipo === 'advogado') {
+      if (diaSemana === 1 || diaSemana === 3 || diaSemana === 5) {
+        allowedSlots = ['09:00', '10:00', '11:00']
+      }
+    } else if (tipo === 'massagista') {
+      if (diaSemana >= 1 && diaSemana <= 5) {
+        allowedSlots = [
+          '08:00',
+          '09:00',
+          '10:00',
+          '11:00',
+          '12:00',
+          '13:00',
+          '14:00',
+          '15:00',
+          '16:00',
+          '17:00',
+        ]
+      }
+    } else {
+      if (diaSemana >= 1 && diaSemana <= 5) {
+        allowedSlots = ['13:00', '14:00', '15:00', '16:00', '17:00']
+      }
+    }
+  }
+
+  allowedSlots.sort()
+
+  if (allowedSlots.length === 0) {
+    return e.json(200, {
+      success: true,
+      data: dateStr,
+      serviceId: serviceId,
+      prestador: prestador,
+      tipo: tipo,
+      totalSlots: 0,
+      horariosDisponiveis: [],
+      ocupados: [],
+      motivo: 'Profissional não atende nesta data.',
+    })
+  }
+
+  // Buscar todos os agendamentos e bloqueios do profissional no dia
+  const startDayIso = dateStr + 'T00:00:00.000Z'
+  const endDayIso = dateStr + 'T23:59:59.999Z'
+
+  let dayAppointments = []
+  try {
+    dayAppointments = $app.findRecordsByFilter(
+      'appointments',
+      "service = '" +
+        serviceId +
+        "' && status != 'cancelado' && data_hora >= '" +
+        startDayIso +
+        "' && data_hora <= '" +
+        endDayIso +
+        "'",
+      'data_hora',
+      100,
+      0,
+    )
+  } catch (appErr) {
+    console.warn('[Portal Horários] Erro ao buscar appointments do dia:', appErr)
+    dayAppointments = []
+  }
+
+  const occupiedSlots = []
+  const blockedSlots = []
+
+  for (let a = 0; a < dayAppointments.length; a++) {
+    const item = dayAppointments[a]
+    const rawDataHora = item.getString('data_hora')
+    const appD = new Date(rawDataHora)
+    if (!isNaN(appD.getTime())) {
+      const pad = function (n) {
+        return n < 10 ? '0' + n : String(n)
+      }
+      const timeStr = pad(appD.getUTCHours()) + ':' + pad(appD.getUTCMinutes())
+      const isBloq = item.getBool('bloqueado') || item.getString('status') === 'bloqueado'
+      if (isBloq) {
+        if (blockedSlots.indexOf(timeStr) === -1) blockedSlots.push(timeStr)
+      } else {
+        if (occupiedSlots.indexOf(timeStr) === -1) occupiedSlots.push(timeStr)
+      }
+    }
+  }
+
+  // Filtrar apenas os horários que NÃO estão ocupados nem bloqueados
+  const availableSlots = []
+  for (let s = 0; s < allowedSlots.length; s++) {
+    const slot = allowedSlots[s]
+    const isOccupied = occupiedSlots.indexOf(slot) !== -1
+    const isBlocked = blockedSlots.indexOf(slot) !== -1
+    if (!isOccupied && !isBlocked) {
+      availableSlots.push(slot)
+    }
+  }
+
+  return e.json(200, {
+    success: true,
+    data: dateStr,
+    serviceId: serviceId,
+    prestador: prestador,
+    tipo: tipo,
+    gradeDoDia: allowedSlots,
+    horariosDisponiveis: availableSlots,
+    ocupados: occupiedSlots,
+    bloqueados: blockedSlots,
+  })
 })
