@@ -195,13 +195,14 @@ async function loadDashboardStatsFallback(): Promise<DashboardStatsData> {
 
     members.forEach((m) => {
       // Isentos
-      if (m.vinculo === 'funcionario' || m.vinculo === 'diretoria') {
+      if (m.vinculo === 'funcionario' || m.vinculo === 'diretoria' || m.vinculo === 'isencao_adm') {
         isentos++
       }
 
       // Meios de pagamento (ativos e não isentos)
       const isAtivo = !m.data_exclusao
-      const isIsento = m.vinculo === 'funcionario' || m.vinculo === 'diretoria'
+      const isIsento =
+        m.vinculo === 'funcionario' || m.vinculo === 'diretoria' || m.vinculo === 'isencao_adm'
       if (isAtivo && !isIsento) {
         totalElegiveis++
         const forma = Number(m.formadesconto)

@@ -202,13 +202,19 @@ export const MemberModal: React.FC<MemberModalProps> = ({
     }
   }
 
-  const isIsento = formData.vinculo === 'funcionario' || formData.vinculo === 'diretoria'
+  const isIsento =
+    formData.vinculo === 'funcionario' ||
+    formData.vinculo === 'diretoria' ||
+    formData.vinculo === 'isencao_adm'
 
   const handleChange = (field: keyof Member, value: unknown) => {
     setFormData((prev) => {
       const next = { ...prev, [field]: value }
       // Se for isento, zera mensalidade
-      if (field === 'vinculo' && (value === 'funcionario' || value === 'diretoria')) {
+      if (
+        field === 'vinculo' &&
+        (value === 'funcionario' || value === 'diretoria' || value === 'isencao_adm')
+      ) {
         next.valormensal = 0
       } else if (
         field === 'vinculo' &&
@@ -508,6 +514,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
                     <SelectItem value="associado">Associado Padrão</SelectItem>
                     <SelectItem value="funcionario">Funcionário (Isento)</SelectItem>
                     <SelectItem value="diretoria">Diretoria (Isento)</SelectItem>
+                    <SelectItem value="isencao_adm">Isenção Adm (Isento)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

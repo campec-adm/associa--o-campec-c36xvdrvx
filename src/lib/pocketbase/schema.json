@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-03T21:26:02.297Z",
+  "generatedAt": "2026-11-03T21:48:42.839Z",
   "collections": [
     {
       "name": "users",
@@ -301,7 +301,7 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["associado", "funcionario", "diretoria"]
+          "selectValues": ["associado", "funcionario", "diretoria", "isencao_adm"]
         },
         {
           "name": "usuario_sistema",

@@ -101,6 +101,7 @@ export const EXPORT_COLLECTIONS: ExportCollectionConfig[] = [
           { value: 'associado', label: 'Associado' },
           { value: 'funcionario', label: 'Funcionário' },
           { value: 'diretoria', label: 'Diretoria' },
+          { value: 'isencao_adm', label: 'Isenção Adm' },
         ],
       },
       {

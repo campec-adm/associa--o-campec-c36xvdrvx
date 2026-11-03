@@ -619,8 +619,16 @@ export default function MemberAreaPage() {
                         )}
                         <span>
                           Vínculo:{' '}
-                          <span className="font-semibold capitalize text-teal-800">
-                            {member.vinculo || 'Associado'}
+                          <span className="font-semibold text-teal-800">
+                            {member.vinculo === 'funcionario'
+                              ? 'Funcionário'
+                              : member.vinculo === 'diretoria'
+                                ? 'Diretoria'
+                                : member.vinculo === 'isencao_adm'
+                                  ? 'Isenção Adm'
+                                  : member.vinculo
+                                    ? member.vinculo
+                                    : 'Associado'}
                           </span>
                         </span>
                       </div>

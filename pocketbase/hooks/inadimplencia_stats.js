@@ -67,7 +67,7 @@ routerAdd(
             AND p.mes_referencia IS NOT NULL
             AND p.mes_referencia != ''
             AND p.mes_referencia < ${safeMonthThreshold}
-            AND (m.vinculo IS NULL OR (m.vinculo != 'funcionario' AND m.vinculo != 'diretoria'))
+            AND (m.vinculo IS NULL OR (m.vinculo != 'funcionario' AND m.vinculo != 'diretoria' AND m.vinculo != 'isencao_adm'))
           ORDER BY m.nome ASC, p.mes_referencia ASC
         `)
         .all(rows)
@@ -93,6 +93,9 @@ routerAdd(
           } else if (formaCode === 3) {
             formaKey = 'boleto'
             formaLabel = 'Boleto'
+          } else if (formaCode === 4) {
+            formaKey = 'isencao_adm'
+            formaLabel = 'Isenção Adm'
           }
 
           membersMap[mId] = {
@@ -120,6 +123,7 @@ routerAdd(
       let formaBoletoCount = 0
       let formaHoleriteCount = 0
       let formaDebitoCount = 0
+      let formaIsencaoAdmCount = 0
       let formaOutroCount = 0
 
       // Recorte 2: Por quantidade de mensalidades (1, 2, 3+)
@@ -139,6 +143,8 @@ routerAdd(
           formaHoleriteCount++
         } else if (m.forma_key === 'debito') {
           formaDebitoCount++
+        } else if (m.forma_key === 'isencao_adm') {
+          formaIsencaoAdmCount++
         } else {
           formaOutroCount++
         }
@@ -178,6 +184,11 @@ routerAdd(
             codigo: 2,
             label: 'Débito em Conta',
             count: formaDebitoCount,
+          },
+          isencao_adm: {
+            codigo: 4,
+            label: 'Isenção Adm',
+            count: formaIsencaoAdmCount,
           },
           outro: {
             codigo: 0,

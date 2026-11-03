@@ -556,8 +556,8 @@ export default function PaymentsPage() {
           <div>
             <strong className="font-bold text-blue-900">Regra de Isenção Automática:</strong>
             <span className="ml-1 text-blue-800">
-              Vínculos funcional e diretoria possuem isenção estatutária (R$ 0,00) e não geram
-              mensalidades de cobrança.
+              Vínculos funcional, diretoria e isenção adm. possuem isenção estatutária (R$ 0,00) e
+              não geram mensalidades de cobrança.
             </span>
           </div>
         </div>
@@ -1399,8 +1399,8 @@ export default function PaymentsPage() {
             <div className="rounded-lg bg-teal-50 p-3 text-[11px] text-teal-800 border border-teal-200">
               <strong>Atenção:</strong> A forma de cobrança é herdada automaticamente do cadastro de
               cada associado. Cobranças já geradas para o mesmo mês e associado não serão
-              duplicadas. Membros com vínculo funcionário ou diretoria são ignorados automaticamente
-              por isenção de mensalidade.
+              duplicadas. Membros com vínculo funcionário, diretoria ou isenção adm. são ignorados
+              automaticamente por isenção de mensalidade.
             </div>
           </div>
 

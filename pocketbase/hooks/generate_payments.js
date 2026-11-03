@@ -20,6 +20,8 @@ cronAdd('automacao_mensal_mensalidades', '0 9 1 * *', () => {
     const operadorNome = 'sistema (automático)'
 
     const paymentsCol = $app.findCollectionByNameOrId('payments')
+    // Isentos por vínculo (funcionario/diretoria/isencao_adm) ficam fora da geração:
+    // só vinculo = 'associado' recebe mensalidade.
     let eligibleMembers = []
     let page = 0
     const pageSize = 500
@@ -189,6 +191,8 @@ routerAdd(
         filter += " && id = '" + memberId.replace(/'/g, '') + "'"
       }
 
+      // Isentos por vínculo (funcionario/diretoria/isencao_adm) ficam fora da geração:
+      // só vinculo = 'associado' recebe mensalidade.
       let eligibleMembers = []
       let page = 0
       const pageSize = 500

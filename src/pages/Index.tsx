@@ -100,8 +100,30 @@ export default function IndexPage() {
   ]
   const currentMonthName = monthNames[new Date().getMonth()]
 
+  // Alerta de mandato: visível a partir de 01/05/2027, restrito a admin/analista.
+  const perfil = (user?.perfil || '').toLowerCase()
+  const isAdminOuAnalista =
+    perfil === 'admin' || perfil === 'administrador' || perfil === 'analista'
+  const showMandatoAlert = isAdminOuAnalista && new Date() >= new Date(2027, 4, 1)
+
   return (
     <div className="space-y-6">
+      {/* Alerta de mandato da diretoria (a partir de 01/05/2027) */}
+      {showMandatoAlert && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 shadow-sm flex items-start gap-3">
+          <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <p className="text-sm font-semibold text-amber-800">
+              Mandato da diretoria vence em 15/05/2027 — atualize o status da diretoria e conselhos
+            </p>
+            <p className="text-xs text-amber-700 mt-0.5">
+              Revise os vínculos de diretoria/conselheiros na aba Diretoria para manter os isentos
+              corretos.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Welcome Banner */}
       <div className="rounded-2xl bg-gradient-to-r from-[#0F3A4D] to-[#15536e] p-6 text-white shadow-md">
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
@@ -297,7 +319,7 @@ export default function IndexPage() {
                     <span className="h-2 w-2 rounded-full bg-indigo-500" />
                     Isentos
                     <span className="text-[10px] text-slate-400 font-normal">
-                      (Func./Diretoria)
+                      (Func./Diretoria/Isenção Adm)
                     </span>
                   </span>
                   <span className="font-semibold text-slate-800 text-[11px]">

@@ -256,7 +256,10 @@ export default function MemberDetailPage() {
     )
   }
 
-  const isIsento = member.vinculo === 'funcionario' || member.vinculo === 'diretoria'
+  const isIsento =
+    member.vinculo === 'funcionario' ||
+    member.vinculo === 'diretoria' ||
+    member.vinculo === 'isencao_adm'
   const isExcluido = Boolean(excluidoRecord)
   const dataExclusaoFormatada = excluidoRecord?.data_exclusao
     ? new Date(excluidoRecord.data_exclusao).toLocaleDateString('pt-BR')

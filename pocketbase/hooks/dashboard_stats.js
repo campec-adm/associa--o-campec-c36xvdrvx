@@ -25,7 +25,7 @@ routerAdd(
       $app
         .db()
         .newQuery(
-          "SELECT COUNT(*) AS total FROM members WHERE vinculo = 'funcionario' OR vinculo = 'diretoria'",
+          "SELECT COUNT(*) AS total FROM members WHERE vinculo IN ('funcionario', 'diretoria', 'isencao_adm')",
         )
         .one(isentosRow)
       const isentosCount = Number(isentosRow.total) || 0
@@ -39,7 +39,7 @@ routerAdd(
           SELECT formadesconto, COUNT(*) AS count
           FROM members
           WHERE (data_exclusao IS NULL OR data_exclusao = '')
-            AND (vinculo IS NULL OR (vinculo != 'funcionario' AND vinculo != 'diretoria'))
+            AND (vinculo IS NULL OR (vinculo != 'funcionario' AND vinculo != 'diretoria' AND vinculo != 'isencao_adm'))
           GROUP BY formadesconto
         `)
         .all(meiosRows)

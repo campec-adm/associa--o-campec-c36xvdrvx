@@ -35,7 +35,11 @@ export const IMPORTABLE_COLLECTIONS: ImportCollectionDefinition[] = [
       { key: 'nome', label: 'Nome Completo', required: true, type: 'text' },
       { key: 'categoria', label: 'Categoria (1 a 15)', type: 'number' },
       { key: 'dtanasc', label: 'Data de Nascimento', type: 'date' },
-      { key: 'vinculo', label: 'Vínculo (associado/funcionario/diretoria)', type: 'select' },
+      {
+        key: 'vinculo',
+        label: 'Vínculo (associado/funcionario/diretoria/isencao_adm)',
+        type: 'select',
+      },
       { key: 'valormensal', label: 'Valor Mensal (R$)', type: 'currency' },
       { key: 'formadesconto', label: 'Forma Desconto (1 a 4)', type: 'number' },
       { key: 'banco', label: 'Banco', type: 'text' },
@@ -1608,7 +1612,11 @@ export function buildRecordPayload(
   // Regras de negócio adicionais para members
   if (collectionDef.id === 'members') {
     if (!payload.vinculo) payload.vinculo = 'associado'
-    if (payload.vinculo === 'funcionario' || payload.vinculo === 'diretoria') {
+    if (
+      payload.vinculo === 'funcionario' ||
+      payload.vinculo === 'diretoria' ||
+      payload.vinculo === 'isencao_adm'
+    ) {
       payload.valormensal = 0
     }
   }

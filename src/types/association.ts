@@ -1,4 +1,4 @@
-export type VinculoType = 'associado' | 'funcionario' | 'diretoria'
+export type VinculoType = 'associado' | 'funcionario' | 'diretoria' | 'isencao_adm'
 export type PerfilType = 'atendente' | 'analista' | 'admin' | 'profissional' | (string & {})
 export type PaymentStatus = 'pago' | 'pendente' | 'atrasado'
 export type PaymentMethod = 'holerite' | 'boleto' | 'debito' | 'cartao' | 'dinheiro'

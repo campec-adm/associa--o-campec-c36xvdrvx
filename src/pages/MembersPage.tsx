@@ -169,6 +169,13 @@ export default function MembersPage() {
         </span>
       )
     }
+    if (v === 'isencao_adm') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-300/40">
+          ● Isenção Adm (Isento)
+        </span>
+      )
+    }
     return (
       <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">
         Associado
@@ -367,7 +374,9 @@ export default function MembersPage() {
                         )}
                         <span>
                           <strong>Mensalidade:</strong>{' '}
-                          {m.vinculo === 'funcionario' || m.vinculo === 'diretoria'
+                          {m.vinculo === 'funcionario' ||
+                          m.vinculo === 'diretoria' ||
+                          m.vinculo === 'isencao_adm'
                             ? 'Isento'
                             : `R$ ${(m.valormensal || 0).toFixed(2)}`}
                         </span>

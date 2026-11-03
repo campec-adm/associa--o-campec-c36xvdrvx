@@ -115,7 +115,7 @@ const MEMBER_FIELDS: { key: keyof Member; label: string; required?: boolean }[] 
   { key: 'NUAvebcSCC', label: 'Nº Averb. S.C.C (NUAvebcSCC)' },
   { key: 'NumCtrlConsigrio', label: 'Nº Ctrl Consignatário (NumCtrlConsigrio)' },
   { key: 'captacao', label: 'Captação (captacao)' },
-  { key: 'vinculo', label: 'Vínculo (associado/funcionario/diretoria)' },
+  { key: 'vinculo', label: 'Vínculo (associado/funcionario/diretoria/isencao_adm)' },
   { key: 'perfil', label: 'Perfil (atendente/analista/admin)' },
 ]
 
@@ -713,7 +713,11 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     if (!memberPayload.vinculo) {
       memberPayload.vinculo = 'associado'
     }
-    if (memberPayload.vinculo === 'funcionario' || memberPayload.vinculo === 'diretoria') {
+    if (
+      memberPayload.vinculo === 'funcionario' ||
+      memberPayload.vinculo === 'diretoria' ||
+      memberPayload.vinculo === 'isencao_adm'
+    ) {
       memberPayload.valormensal = 0
     }
 
