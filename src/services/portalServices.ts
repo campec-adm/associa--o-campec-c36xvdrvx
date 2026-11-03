@@ -12,6 +12,8 @@ export interface PortalIdentificarResponse {
     cpf: string
     categoria: number
     adesao?: string
+    telefone?: string
+    email?: string
   }
   adimplencia?: {
     isAdimplente: boolean

@@ -155,6 +155,7 @@ routerAdd('POST', '/backend/v1/portal/identificar', (e) => {
   isAdimplente = atrasadosCount === 0
 
   // 4. Retorno seguro e estrito
+  // Inclui telefone e email para exibição e edição no agendamento do portal (decisão do usuário)
   return e.json(200, {
     success: true,
     member: {
@@ -163,6 +164,8 @@ routerAdd('POST', '/backend/v1/portal/identificar', (e) => {
       cpf: cleanCpf,
       categoria: member.getInt('categoria') || 6,
       adesao: member.getString('adesao') || '',
+      telefone: member.getString('telefone') || '',
+      email: member.getString('email') || '',
     },
     adimplencia: {
       isAdimplente: isAdimplente,
@@ -264,6 +267,33 @@ routerAdd('POST', '/backend/v1/portal/agendar', (e) => {
     appRecord.set('observacao', fullObs)
 
     $app.save(appRecord)
+
+    // Decisão do usuário: atualizar telefone e e-mail no cadastro do associado (coleção members)
+    try {
+      let memberUpdated = false
+      if (telefone !== undefined && telefone !== null) {
+        const currentTel = member.getString('telefone') || ''
+        if (telefone !== currentTel) {
+          member.set('telefone', telefone)
+          memberUpdated = true
+        }
+      }
+      if (email !== undefined && email !== null) {
+        const currentEmail = member.getString('email') || ''
+        if (email !== currentEmail) {
+          member.set('email', email)
+          memberUpdated = true
+        }
+      }
+      if (memberUpdated) {
+        $app.save(member)
+      }
+    } catch (memUpdErr) {
+      console.warn(
+        '[Portal Agendar] Falha ao atualizar dados de contato do associado em members:',
+        memUpdErr,
+      )
+    }
 
     // Notificar atendentes sobre o agendamento
     try {
@@ -480,8 +510,12 @@ routerAdd('GET', '/backend/v1/portal/horarios-disponiveis', (e) => {
   }
 
   // Buscar todos os agendamentos e bloqueios do profissional no dia
-  const startDayIso = dateStr + 'T00:00:00.000Z'
-  const endDayIso = dateStr + 'T23:59:59.999Z'
+  // Cobertura ampla de fuso horário UTC (dia anterior a dia posterior: 48h) para garantir
+  // que qualquer data_hora armazenada em UTC ou horário de Brasília seja encontrada e comparada
+  const prevDate = new Date(targetDate.getTime() - 24 * 3600 * 1000).toISOString().substring(0, 10)
+  const nextDate = new Date(targetDate.getTime() + 24 * 3600 * 1000).toISOString().substring(0, 10)
+  const rangeStartIso = prevDate + 'T00:00:00.000Z'
+  const rangeEndIso = nextDate + 'T23:59:59.999Z'
 
   let dayAppointments = []
   try {
@@ -490,12 +524,12 @@ routerAdd('GET', '/backend/v1/portal/horarios-disponiveis', (e) => {
       "service = '" +
         serviceId +
         "' && status != 'cancelado' && data_hora >= '" +
-        startDayIso +
+        rangeStartIso +
         "' && data_hora <= '" +
-        endDayIso +
+        rangeEndIso +
         "'",
       'data_hora',
-      100,
+      200,
       0,
     )
   } catch (appErr) {
@@ -506,20 +540,58 @@ routerAdd('GET', '/backend/v1/portal/horarios-disponiveis', (e) => {
   const occupiedSlots = []
   const blockedSlots = []
 
+  const pad = function (n) {
+    return n < 10 ? '0' + n : String(n)
+  }
+
   for (let a = 0; a < dayAppointments.length; a++) {
     const item = dayAppointments[a]
-    const rawDataHora = item.getString('data_hora')
+    const rawDataHora = String(item.getString('data_hora') || '').trim()
+    if (!rawDataHora) continue
+
     const appD = new Date(rawDataHora)
-    if (!isNaN(appD.getTime())) {
-      const pad = function (n) {
-        return n < 10 ? '0' + n : String(n)
-      }
-      const timeStr = pad(appD.getUTCHours()) + ':' + pad(appD.getUTCMinutes())
-      const isBloq = item.getBool('bloqueado') || item.getString('status') === 'bloqueado'
+    if (isNaN(appD.getTime())) continue
+
+    const isBloq = item.getBool('bloqueado') || item.getString('status') === 'bloqueado'
+
+    // Formas de casamento da data:
+    // 1) Caso ISO direto (ex: "2026-11-04T09:00:00.000Z" -> date "2026-11-04", time "09:00")
+    const isoDateStr = rawDataHora.substring(0, 10)
+    let directTimeStr = ''
+    const tIdx = rawDataHora.indexOf('T') >= 0 ? rawDataHora.indexOf('T') : rawDataHora.indexOf(' ')
+    if (tIdx >= 0) {
+      directTimeStr = rawDataHora.substring(tIdx + 1, tIdx + 6)
+    }
+
+    // 2) Caso via getUTC*
+    const utcDateStr = `${appD.getUTCFullYear()}-${pad(appD.getUTCMonth() + 1)}-${pad(appD.getUTCDate())}`
+    const utcTimeStr = pad(appD.getUTCHours()) + ':' + pad(appD.getUTCMinutes())
+
+    // 3) Caso horário local Brasília (UTC-3)
+    const bsbOffsetMs = -3 * 60 * 60 * 1000
+    const bsbDate = new Date(appD.getTime() + bsbOffsetMs)
+    const bsbDateStr = `${bsbDate.getUTCFullYear()}-${pad(bsbDate.getUTCMonth() + 1)}-${pad(bsbDate.getUTCDate())}`
+    const bsbTimeStr = pad(bsbDate.getUTCHours()) + ':' + pad(bsbDate.getUTCMinutes())
+
+    // Verificar se corresponde à data consultada (dateStr)
+    const matchedTimes = []
+
+    if (isoDateStr === dateStr && directTimeStr && directTimeStr.indexOf(':') > 0) {
+      if (matchedTimes.indexOf(directTimeStr) === -1) matchedTimes.push(directTimeStr)
+    }
+    if (utcDateStr === dateStr && utcTimeStr && utcTimeStr.indexOf(':') > 0) {
+      if (matchedTimes.indexOf(utcTimeStr) === -1) matchedTimes.push(utcTimeStr)
+    }
+    if (bsbDateStr === dateStr && bsbTimeStr && bsbTimeStr.indexOf(':') > 0) {
+      if (matchedTimes.indexOf(bsbTimeStr) === -1) matchedTimes.push(bsbTimeStr)
+    }
+
+    for (let mIdx = 0; mIdx < matchedTimes.length; mIdx++) {
+      const slotTime = matchedTimes[mIdx]
       if (isBloq) {
-        if (blockedSlots.indexOf(timeStr) === -1) blockedSlots.push(timeStr)
+        if (blockedSlots.indexOf(slotTime) === -1) blockedSlots.push(slotTime)
       } else {
-        if (occupiedSlots.indexOf(timeStr) === -1) occupiedSlots.push(timeStr)
+        if (occupiedSlots.indexOf(slotTime) === -1) occupiedSlots.push(slotTime)
       }
     }
   }

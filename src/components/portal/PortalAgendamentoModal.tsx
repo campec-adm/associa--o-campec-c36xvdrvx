@@ -29,6 +29,8 @@ interface PortalAgendamentoModalProps {
     id: string
     nome: string
     cpf: string
+    telefone?: string
+    email?: string
   }
 }
 
@@ -65,8 +67,8 @@ export function PortalAgendamentoModal({ isOpen, onClose, member }: PortalAgenda
     setSelectedServiceId('')
     setSelectedDate('')
     setSelectedTime('')
-    setTelefone('')
-    setEmail('')
+    setTelefone(member.telefone || '')
+    setEmail(member.email || '')
     setObservacao('')
 
     async function loadData() {
@@ -422,31 +424,46 @@ export function PortalAgendamentoModal({ isOpen, onClose, member }: PortalAgenda
                 </div>
               </div>
 
-              {/* Contatos para confirmação */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Telefone / WhatsApp (para lembrete)
-                  </label>
-                  <Input
-                    type="tel"
-                    placeholder="(00) 00000-0000"
-                    value={telefone}
-                    onChange={(e) => setTelefone(e.target.value)}
-                    className="h-10 text-xs"
-                  />
+              {/* Contatos cadastrados (Editáveis — atualizam o cadastro do associado ao confirmar) */}
+              <div className="rounded-xl border border-teal-200/80 bg-teal-50/40 p-3.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-teal-950 flex items-center gap-1.5">
+                    <span>Telefone e E-mail Cadastrados</span>
+                  </span>
+                  <span className="text-[10px] text-teal-700 font-medium bg-teal-100/70 px-2 py-0.5 rounded-full border border-teal-200">
+                    Editável • Atualiza o cadastro
+                  </span>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    E-mail (para confirmação e convite .ics)
-                  </label>
-                  <Input
-                    type="email"
-                    placeholder="seu.email@exemplo.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="h-10 text-xs"
-                  />
+                <p className="text-[11px] text-slate-600">
+                  Verifique e edite seu celular e e-mail. Ao confirmar o agendamento, os dados
+                  alterados serão atualizados automaticamente na base de associados da Associação.
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Celular / WhatsApp (para confirmação e lembrete)
+                    </label>
+                    <Input
+                      type="tel"
+                      placeholder="(00) 00000-0000"
+                      value={telefone}
+                      onChange={(e) => setTelefone(e.target.value)}
+                      className="h-10 text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      E-mail (para confirmação e convite de calendário)
+                    </label>
+                    <Input
+                      type="email"
+                      placeholder="seu.email@exemplo.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="h-10 text-xs bg-white"
+                    />
+                  </div>
                 </div>
               </div>
 

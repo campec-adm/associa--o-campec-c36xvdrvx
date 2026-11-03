@@ -35,8 +35,8 @@ export default function PortalAssociadoPage() {
   const [identificando, setIdentificando] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  // Estado do Associado Identificado (SOMENTE nome, cpf, categoria e adimplência)
-  // NUNCA endereço, telefone, dependentes ou dados bancários
+  // Estado do Associado Identificado
+  // Contém nome, cpf, categoria, adimplência, e agora telefone/email para edição no agendamento
   const [session, setSession] = useState<{
     member: {
       id: string
@@ -44,6 +44,8 @@ export default function PortalAssociadoPage() {
       cpf: string
       categoria: number
       adesao?: string
+      telefone?: string
+      email?: string
     }
     adimplencia: {
       isAdimplente: boolean
@@ -500,7 +502,7 @@ export default function PortalAssociadoPage() {
               Orientações do Auxílio Funeral
             </Link>
           </div>
-          <span>Portal do Associado • Versão 0.0.219</span>
+          <span>Portal do Associado • Versão 0.0.220</span>
         </div>
       </footer>
 
