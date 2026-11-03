@@ -288,6 +288,16 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
     const rawDescription = String(paymentData.description || '').trim()
     let asaasCustomerId = String(paymentData.customer || '').trim()
     const billingType = String(paymentData.billingType || '').toUpperCase()
+    const billingLabel =
+      billingType === 'PIX'
+        ? 'Pix'
+        : billingType === 'BOLETO'
+          ? 'Boleto'
+          : billingType === 'CREDIT_CARD'
+            ? 'Cartão de Crédito'
+            : billingType === 'DEBIT_CARD'
+              ? 'Cartão de Débito'
+              : billingType || 'Asaas'
 
     totalProcessed++
 
@@ -1689,15 +1699,6 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
     } else if (billingType === 'PIX') {
       formaCobranca = 'boleto'
     }
-
-    const billingLabel =
-      billingType === 'PIX'
-        ? 'Pix'
-        : billingType === 'BOLETO'
-          ? 'Boleto'
-          : billingType === 'CREDIT_CARD'
-            ? 'Cartão de Crédito'
-            : billingType || 'Asaas'
 
     const multiList = multiPaymentsMap.get(matchedPayment.id) || [matchedPayment]
     const totalMulti = multiList.length
