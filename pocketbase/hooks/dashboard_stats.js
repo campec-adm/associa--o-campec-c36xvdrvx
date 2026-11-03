@@ -153,6 +153,52 @@ routerAdd(
         .one(emDiaRow)
       const emDiaCount = Number(emDiaRow.total) || 0
 
+      // 6b. "Pagas no mês": mensalidades com status='pago' cuja data_pagamento cai no mês corrente
+      // (inclui baixa manual em dinheiro e conciliação Asaas/Stripe — mesma regra da tela /mensalidades)
+      // + % da competência corrente já quitada (pagas da competência / cobradas da competência, por mes_referencia)
+      const nowStats = new Date()
+      const statsYear = nowStats.getFullYear()
+      const statsMonthIdx = nowStats.getMonth() // 0..11
+      const mesInicio = `${statsYear}-${String(statsMonthIdx + 1).padStart(2, '0')}-01 00:00:00.000Z`
+      const proximoMesDate = new Date(statsYear, statsMonthIdx + 1, 1)
+      const mesFim = `${proximoMesDate.getFullYear()}-${String(
+        proximoMesDate.getMonth() + 1,
+      ).padStart(2, '0')}-01 00:00:00.000Z`
+
+      const pagasNoMesRow = new DynamicModel({ total: 0, valor_total: 0 })
+      $app
+        .db()
+        .newQuery(
+          `SELECT COUNT(*) AS total, COALESCE(SUM(COALESCE(valor_total_pago, valor, 0) - COALESCE(desconto, 0)), 0) AS valor_total
+             FROM payments
+            WHERE status = 'pago'
+              AND data_pagamento IS NOT NULL AND data_pagamento != ''
+              AND data_pagamento >= '${mesInicio}'
+              AND data_pagamento < '${mesFim}'`,
+        )
+        .one(pagasNoMesRow)
+
+      const competenciaAtual = `${statsYear}-${String(statsMonthIdx + 1).padStart(2, '0')}-01 00:00:00.000Z`
+      const cobradasCompRow = new DynamicModel({ total: 0 })
+      $app
+        .db()
+        .newQuery(
+          `SELECT COUNT(*) AS total FROM payments WHERE mes_referencia = '${competenciaAtual}'`,
+        )
+        .one(cobradasCompRow)
+      const pagasCompRow = new DynamicModel({ total: 0 })
+      $app
+        .db()
+        .newQuery(
+          `SELECT COUNT(*) AS total FROM payments WHERE mes_referencia = '${competenciaAtual}' AND status = 'pago'`,
+        )
+        .one(pagasCompRow)
+
+      const cobradasCompetencia = Number(cobradasCompRow.total) || 0
+      const pagasCompetencia = Number(pagasCompRow.total) || 0
+      const pctCompetenciaQuitada =
+        cobradasCompetencia > 0 ? Math.round((pagasCompetencia / cobradasCompetencia) * 100) : 0
+
       const atrasadosRows = arrayOf(
         new DynamicModel({
           id: '',
@@ -293,6 +339,14 @@ routerAdd(
       const payload = {
         totalAssociados,
         emDia: emDiaCount,
+        pagasNoMes: {
+          quantidade: Number(pagasNoMesRow.total) || 0,
+          valorTotal: Number(pagasNoMesRow.valor_total) || 0,
+          competencia: competenciaAtual,
+          competenciaCobradas: cobradasCompetencia,
+          competenciaPagas: pagasCompetencia,
+          pctCompetenciaQuitada,
+        },
         meiosPagamento,
         rawCategoriaCounts,
         aniversariantes,

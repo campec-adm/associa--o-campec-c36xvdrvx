@@ -23,9 +23,30 @@ export interface ExclusoesDashboardStats {
   }>
 }
 
+export interface PagasNoMesStats {
+  quantidade: number
+  valorTotal: number
+  competencia: string
+  competenciaCobradas: number
+  competenciaPagas: number
+  pctCompetenciaQuitada: number
+}
+
+export function emptyPagasNoMes(): PagasNoMesStats {
+  return {
+    quantidade: 0,
+    valorTotal: 0,
+    competencia: '',
+    competenciaCobradas: 0,
+    competenciaPagas: 0,
+    pctCompetenciaQuitada: 0,
+  }
+}
+
 export interface DashboardStatsData {
   totalAssociados: number
   emDia: number
+  pagasNoMes: PagasNoMesStats
   meiosPagamento: MeiosPagamentoStats
   categoriaCounts: Record<string, number>
   aniversariantes: Member[]
@@ -64,6 +85,7 @@ export async function getDashboardStats(forceRefresh = false): Promise<Dashboard
       success: boolean
       totalAssociados: number
       emDia: number
+      pagasNoMes: PagasNoMesStats
       meiosPagamento: MeiosPagamentoStats
       rawCategoriaCounts: Record<string, number>
       aniversariantes: Member[]
@@ -93,6 +115,7 @@ export async function getDashboardStats(forceRefresh = false): Promise<Dashboard
       const result: DashboardStatsData = {
         totalAssociados: res.totalAssociados ?? 0,
         emDia: res.emDia ?? 0,
+        pagasNoMes: res.pagasNoMes ?? emptyPagasNoMes(),
         meiosPagamento: res.meiosPagamento ?? {
           totalElegiveis: 0,
           isentosCount: 0,
@@ -137,47 +160,89 @@ async function loadDashboardStatsFallback(): Promise<DashboardStatsData> {
   const currentMonth = new Date().getMonth() + 1 // 1..12
   const currentMonthStr = String(currentMonth).padStart(2, '0')
 
+  const nowFallback = new Date()
+  const fallbackYear = nowFallback.getFullYear()
+  const fallbackMonthIdx = nowFallback.getMonth() // 0..11
+  const fallbackMesInicio = `${fallbackYear}-${String(fallbackMonthIdx + 1).padStart(2, '0')}-01 00:00:00.000Z`
+  const fallbackProxMes = new Date(fallbackYear, fallbackMonthIdx + 1, 1)
+  const fallbackMesFim = `${fallbackProxMes.getFullYear()}-${String(
+    fallbackProxMes.getMonth() + 1,
+  ).padStart(2, '0')}-01 00:00:00.000Z`
+  const fallbackCompetencia = fallbackMesInicio
+  // Competência em formato "YYYY-MM" para o filtro ~ (mes_referencia é date, gravado como YYYY-MM-DD...)
+  const fallbackCompetenciaPrefix = `${fallbackYear}-${String(fallbackMonthIdx + 1).padStart(2, '0')}`
+
   // Executa consultas independentes em paralelo com tratamento de erro individual
-  const [membersStatsResult, aniversariantesResult, emDiaResult, atrasadosResult, excluidosResult] =
-    await Promise.allSettled([
-      // 1. Busca associados apenas com os campos essenciais para métricas de resumo
-      pb.collection('members').getFullList<{
-        id: string
-        categoria?: number
-        formadesconto?: number
-        vinculo?: string
-        data_exclusao?: string
-      }>({
-        fields: 'id,categoria,formadesconto,vinculo,data_exclusao',
-      }),
+  const [
+    membersStatsResult,
+    aniversariantesResult,
+    emDiaResult,
+    atrasadosResult,
+    excluidosResult,
+    pagasNoMesResult,
+    cobradasCompResult,
+    pagasCompResult,
+  ] = await Promise.allSettled([
+    // 1. Busca associados apenas com os campos essenciais para métricas de resumo
+    pb.collection('members').getFullList<{
+      id: string
+      categoria?: number
+      formadesconto?: number
+      vinculo?: string
+      data_exclusao?: string
+    }>({
+      fields: 'id,categoria,formadesconto,vinculo,data_exclusao',
+    }),
 
-      // 2. Aniversariantes do mês atual (filtro por texto '-MM-' para buscar direto no backend)
-      pb.collection('members').getList<Member>(1, 100, {
-        filter: `dtanasc ~ '-${currentMonthStr}-'`,
-        fields: 'id,nome,dtanasc,telefone',
-        sort: 'nome',
-      }),
+    // 2. Aniversariantes do mês atual (filtro por texto '-MM-' para buscar direto no backend)
+    pb.collection('members').getList<Member>(1, 100, {
+      filter: `dtanasc ~ '-${currentMonthStr}-'`,
+      fields: 'id,nome,dtanasc,telefone',
+      sort: 'nome',
+    }),
 
-      // 3. Contagem de mensalidades pagas (page 1, perPage 1 para obter totalItems com baixíssimo overhead)
-      pb.collection('payments').getList(1, 1, {
-        filter: "status = 'pago'",
-        fields: 'id',
-      }),
+    // 3. Contagem de mensalidades pagas (page 1, perPage 1 para obter totalItems com baixíssimo overhead)
+    pb.collection('payments').getList(1, 1, {
+      filter: "status = 'pago'",
+      fields: 'id',
+    }),
 
-      // 4. Apenas as 5 mensalidades em atraso mais recentes com expand de member
-      pb.collection('payments').getList<Payment>(1, 5, {
-        filter: "status = 'atrasado'",
-        sort: '-mes_referencia,-created',
-        expand: 'member',
-        fields:
-          'id,valor,desconto,status,forma_cobranca,mes_referencia,expand.member.id,expand.member.nome',
-      }),
+    // 4. Apenas as 5 mensalidades em atraso mais recentes com expand de member
+    pb.collection('payments').getList<Payment>(1, 5, {
+      filter: "status = 'atrasado'",
+      sort: '-mes_referencia,-created',
+      expand: 'member',
+      fields:
+        'id,valor,desconto,status,forma_cobranca,mes_referencia,expand.member.id,expand.member.nome',
+    }),
 
-      // 5. Histórico de exclusões da coleção excluidos (apenas campo data_exclusao)
-      pb.collection('excluidos').getFullList<{ id: string; data_exclusao?: string }>({
-        fields: 'id,data_exclusao',
-      }),
-    ])
+    // 5. Histórico de exclusões da coleção excluidos (apenas campo data_exclusao)
+    pb.collection('excluidos').getFullList<{ id: string; data_exclusao?: string }>({
+      fields: 'id,data_exclusao',
+    }),
+
+    // 6. Mensalidades pagas no mês corrente (por data_pagamento, mesma regra da tela /mensalidades)
+    pb.collection('payments').getFullList<{
+      valor?: number
+      desconto?: number
+      valor_total_pago?: number
+    }>({
+      filter: `status = 'pago' && data_pagamento >= '${fallbackMesInicio}' && data_pagamento < '${fallbackMesFim}'`,
+      fields: 'id,valor,desconto,valor_total_pago',
+    }),
+
+    // 7. Total de mensalidades cobradas na competência corrente (mes_referencia)
+    pb.collection('payments').getList(1, 1, {
+      filter: `mes_referencia ~ '${fallbackCompetenciaPrefix}'`,
+      fields: 'id',
+    }),
+
+    // 8. Pagas dentro da competência corrente
+    pb.collection('payments').getList(1, 1, {
+      filter: `mes_referencia ~ '${fallbackCompetenciaPrefix}' && status = 'pago'`,
+      fields: 'id',
+    }),
+  ])
 
   // 1. Processar membros
   let totalAssociados = 0
@@ -260,6 +325,33 @@ async function loadDashboardStatsFallback(): Promise<DashboardStatsData> {
 
   // 3. Pagamentos em dia
   const emDia = emDiaResult.status === 'fulfilled' ? emDiaResult.value.totalItems || 0 : 0
+
+  // 3b. Pagas no mês corrente (por data_pagamento)
+  let pagasNoMesQuantidade = 0
+  let pagasNoMesValor = 0
+  if (pagasNoMesResult.status === 'fulfilled') {
+    const pagas = pagasNoMesResult.value || []
+    pagasNoMesQuantidade = pagas.length
+    pagas.forEach((p: { valor?: number; desconto?: number; valor_total_pago?: number }) => {
+      const base = p.valor_total_pago && p.valor_total_pago > 0 ? p.valor_total_pago : p.valor || 0
+      pagasNoMesValor += base - (p.desconto || 0)
+    })
+  }
+  const pagasNoMesCompetenciaCobradas =
+    cobradasCompResult.status === 'fulfilled' ? cobradasCompResult.value.totalItems || 0 : 0
+  const pagasNoMesCompetenciaPagas =
+    pagasCompResult.status === 'fulfilled' ? pagasCompResult.value.totalItems || 0 : 0
+  const pagasNoMes: PagasNoMesStats = {
+    quantidade: pagasNoMesQuantidade,
+    valorTotal: pagasNoMesValor,
+    competencia: fallbackCompetencia,
+    competenciaCobradas: pagasNoMesCompetenciaCobradas,
+    competenciaPagas: pagasNoMesCompetenciaPagas,
+    pctCompetenciaQuitada:
+      pagasNoMesCompetenciaCobradas > 0
+        ? Math.round((pagasNoMesCompetenciaPagas / pagasNoMesCompetenciaCobradas) * 100)
+        : 0,
+  }
 
   // 4. Atrasados
   const atrasados: Payment[] =
@@ -358,6 +450,7 @@ async function loadDashboardStatsFallback(): Promise<DashboardStatsData> {
   const fallbackData: DashboardStatsData = {
     totalAssociados,
     emDia,
+    pagasNoMes,
     meiosPagamento,
     categoriaCounts: catMap,
     aniversariantes,

@@ -19,7 +19,12 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Member, Payment } from '@/types/association'
 import { useAuth } from '@/contexts/AuthContext'
-import { getDashboardStats, DashboardStatsData, MeiosPagamentoStats } from '@/services/dashboard'
+import {
+  getDashboardStats,
+  DashboardStatsData,
+  MeiosPagamentoStats,
+  emptyPagasNoMes,
+} from '@/services/dashboard'
 import { formatCompetenciaAbrev } from '@/lib/competencia'
 import {
   ResponsiveContainer,
@@ -43,6 +48,7 @@ export default function IndexPage() {
   const [stats, setStats] = useState<DashboardStatsData>({
     totalAssociados: 0,
     emDia: 0,
+    pagasNoMes: emptyPagasNoMes(),
     meiosPagamento: {
       totalElegiveis: 0,
       isentosCount: 0,
@@ -99,6 +105,9 @@ export default function IndexPage() {
     'Dezembro',
   ]
   const currentMonthName = monthNames[new Date().getMonth()]
+
+  const formatCurrencyBRL = (value: number) =>
+    (value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
   // Alerta de mandato: visível a partir de 01/05/2027, restrito a admin/analista.
   const perfil = (user?.perfil || '').toLowerCase()
@@ -364,15 +373,26 @@ export default function IndexPage() {
           </div>
         </div>
 
-        {/* Mensalidades em Dia */}
+        {/* Pagas no Mês */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Mensalidades Pagas
+              Pagas no Mês
             </span>
-            <div className="text-2xl font-bold text-[#2E9E6B] mt-1">{stats.emDia}</div>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="text-2xl font-bold text-[#2E9E6B]">
+                {stats.pagasNoMes.quantidade}
+              </span>
+              <span className="text-sm font-semibold text-[#0F3A4D]">
+                {formatCurrencyBRL(stats.pagasNoMes.valorTotal)}
+              </span>
+            </div>
             <span className="text-[11px] text-slate-500 font-medium mt-1 block">
-              Pagamentos confirmados
+              {stats.pagasNoMes.competenciaCobradas > 0
+                ? `${stats.pagasNoMes.pctCompetenciaQuitada}% de ${formatCompetenciaAbrev(
+                    stats.pagasNoMes.competencia,
+                  )} quitada (${stats.pagasNoMes.competenciaPagas}/${stats.pagasNoMes.competenciaCobradas})`
+                : `Sem cobranças de ${formatCompetenciaAbrev(stats.pagasNoMes.competencia)} ainda`}
             </span>
           </div>
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-[#2E9E6B]">
