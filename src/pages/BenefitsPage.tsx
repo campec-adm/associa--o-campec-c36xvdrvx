@@ -651,8 +651,14 @@ export default function BenefitsPage() {
                 <span class="data-value mono">${req.chave_pix || 'Não informada'}</span>
               </div>
               <div>
-                <span class="data-label">Valor Solicitado:</span>
-                <span class="data-value">${req.valor_solicitado ? `R$ ${req.valor_solicitado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}` : 'Tabela Oficial'}</span>
+                <span class="data-label">Valor do Benefício:</span>
+                <span class="data-value">${
+                  req.valor_aprovado
+                    ? `R$ ${req.valor_aprovado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} (Definido na 1ª Aprovação)`
+                    : req.valor_solicitado
+                      ? `R$ ${req.valor_solicitado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} (Referência anterior)`
+                      : 'A ser definido pela Diretoria'
+                }</span>
               </div>
             </div>
           </div>
@@ -1122,7 +1128,7 @@ export default function BenefitsPage() {
                     <tr>
                       <th className="py-3 px-4">Benefício / Protocolo</th>
                       <th className="py-3 px-4">Associado Solicitante</th>
-                      <th className="py-3 px-4">Valores (Solic./Aprov.)</th>
+                      <th className="py-3 px-4">Valor do Benefício</th>
                       <th className="py-3 px-4">1. Triagem (Atendente)</th>
                       <th className="py-3 px-4">2. 1ª Aprovação (Diretoria)</th>
                       <th className="py-3 px-4">3. 2ª Aprovação (Diretoria)</th>
@@ -1189,26 +1195,43 @@ export default function BenefitsPage() {
 
                           <td className="py-3 px-4">
                             <div className="space-y-0.5 text-xs">
-                              <div className="text-slate-600 text-[11px]">
-                                Solicitado:{' '}
-                                <strong>
-                                  {req.valor_solicitado
-                                    ? `R$ ${req.valor_solicitado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
-                                    : 'Ref. Tabela'}
-                                </strong>
-                              </div>
-                              <div
-                                className={
-                                  req.valor_aprovado
-                                    ? 'text-emerald-800 font-bold'
-                                    : 'text-slate-400 italic text-[11px]'
-                                }
-                              >
-                                Aprovado:{' '}
-                                {req.valor_aprovado
-                                  ? `R$ ${req.valor_aprovado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
-                                  : 'A definir'}
-                              </div>
+                              {req.valor_aprovado ? (
+                                <div>
+                                  <span className="text-[10px] text-emerald-700 font-semibold block uppercase tracking-wider">
+                                    Definido na 1ª Aprov.
+                                  </span>
+                                  <strong className="text-emerald-800 font-bold text-xs">
+                                    R${' '}
+                                    {req.valor_aprovado.toLocaleString('pt-BR', {
+                                      minimumFractionDigits: 2,
+                                    })}
+                                  </strong>
+                                </div>
+                              ) : req.valor_solicitado ? (
+                                <div>
+                                  <span className="text-[10px] text-slate-500 block">
+                                    Ref. anterior:
+                                  </span>
+                                  <strong className="text-slate-700 text-xs">
+                                    R${' '}
+                                    {req.valor_solicitado.toLocaleString('pt-BR', {
+                                      minimumFractionDigits: 2,
+                                    })}
+                                  </strong>
+                                  <span className="text-[10px] text-amber-600 block italic">
+                                    Aguardando 1ª aprovação
+                                  </span>
+                                </div>
+                              ) : (
+                                <div>
+                                  <span className="inline-block px-1.5 py-0.5 rounded text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200">
+                                    A ser definido
+                                  </span>
+                                  <span className="text-[10px] text-slate-400 block mt-0.5">
+                                    (1ª Aprovação Diretoria)
+                                  </span>
+                                </div>
+                              )}
                             </div>
                           </td>
 
@@ -2124,11 +2147,13 @@ export default function BenefitsPage() {
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-500 block">Valor Solicitado:</span>
+                    <span className="text-slate-500 block">Valor do Benefício:</span>
                     <span>
-                      {selectedRequest.valor_solicitado
-                        ? `R$ ${selectedRequest.valor_solicitado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
-                        : 'Conforme Tabela'}
+                      {selectedRequest.valor_aprovado
+                        ? `R$ ${selectedRequest.valor_aprovado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} (Definido na 1ª Aprovação)`
+                        : selectedRequest.valor_solicitado
+                          ? `R$ ${selectedRequest.valor_solicitado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} (Referência anterior)`
+                          : 'A ser definido pela Diretoria na 1ª Aprovação'}
                     </span>
                   </div>
                 </div>

@@ -1250,26 +1250,42 @@ export default function MemberAreaPage() {
 
                       {/* Detalhes de valores */}
                       <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-600 pt-1">
-                        {req.valor_solicitado !== undefined && req.valor_solicitado !== null && (
-                          <span>
-                            Valor Solicitado (Referência):{' '}
-                            <strong className="text-slate-800">
-                              R${' '}
-                              {Number(req.valor_solicitado).toLocaleString('pt-BR', {
-                                minimumFractionDigits: 2,
-                              })}
-                            </strong>
-                          </span>
-                        )}
-                        {req.valor_aprovado !== undefined && req.valor_aprovado !== null && (
+                        {req.valor_aprovado !== undefined &&
+                        req.valor_aprovado !== null &&
+                        req.valor_aprovado > 0 ? (
                           <span className="text-emerald-700 font-medium">
-                            Valor Definido pela Diretoria:{' '}
+                            Valor do Benefício:{' '}
                             <strong className="text-emerald-900 font-bold">
                               R${' '}
                               {Number(req.valor_aprovado).toLocaleString('pt-BR', {
                                 minimumFractionDigits: 2,
                               })}
-                            </strong>
+                            </strong>{' '}
+                            <span className="text-[10px] text-emerald-800">
+                              (Definido na 1ª Aprovação)
+                            </span>
+                          </span>
+                        ) : req.valor_solicitado !== undefined &&
+                          req.valor_solicitado !== null &&
+                          req.valor_solicitado > 0 ? (
+                          <span>
+                            Valor do Benefício:{' '}
+                            <strong className="text-slate-800">
+                              R${' '}
+                              {Number(req.valor_solicitado).toLocaleString('pt-BR', {
+                                minimumFractionDigits: 2,
+                              })}
+                            </strong>{' '}
+                            <span className="text-[10px] text-slate-500">
+                              (Referência registrada)
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-slate-600">
+                            Valor do Benefício:{' '}
+                            <span className="italic font-medium text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
+                              A ser definido pela Diretoria
+                            </span>
                           </span>
                         )}
                         {req.assinatura_solicitante && (

@@ -60,7 +60,11 @@ onRecordAfterUpdateSuccess((e) => {
     payment.set('member_cpf', current.getString('member_cpf'))
     payment.set('member_nome', current.getString('member_nome'))
     payment.set('benefit_type', tipo)
-    payment.set('valor', current.getFloat('valor_solicitado') || 0)
+    const valorFinal =
+      Number(current.getFloat('valor_aprovado')) ||
+      Number(current.getFloat('valor_solicitado')) ||
+      0
+    payment.set('valor', valorFinal)
 
     // Dados bancários e PIX
     payment.set('banco', current.getString('banco'))

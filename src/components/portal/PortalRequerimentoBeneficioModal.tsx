@@ -39,7 +39,6 @@ export function PortalRequerimentoBeneficioModal({
   const [tipo, setTipo] = useState<BenefitRequestTipo>(initialTipo)
   const [dataFato, setDataFato] = useState('')
   const [descricaoFato, setDescricaoFato] = useState('')
-  const [valorSolicitado, setValorSolicitado] = useState('')
 
   // Funeral cônjuge
   const [nomeConjuge, setNomeConjuge] = useState('')
@@ -137,7 +136,7 @@ export function PortalRequerimentoBeneficioModal({
         memberAdesao: member.adesao,
         dataFato,
         descricaoFato: descricaoFato.trim(),
-        valorSolicitado: valorSolicitado ? parseFloat(valorSolicitado) : undefined,
+        valorSolicitado: undefined,
         nomeConjuge: nomeConjuge.trim(),
         cpfConjuge: cpfConjuge.trim(),
         dataFalecimento: dataFalecimento || dataFato,
@@ -303,15 +302,15 @@ export function PortalRequerimentoBeneficioModal({
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Valor de Referência Pretendido (R$)
+                    Valor do Benefício
                   </label>
                   <Input
-                    type="number"
-                    step="0.01"
-                    placeholder="0,00 (Definido na aprovação)"
-                    value={valorSolicitado}
-                    onChange={(e) => setValorSolicitado(e.target.value)}
-                    className="h-9 text-xs"
+                    type="text"
+                    readOnly
+                    disabled
+                    value="A ser definido"
+                    className="h-9 text-xs bg-slate-100/80 text-slate-500 cursor-not-allowed select-none font-medium"
+                    title="Definido pela Diretoria na 1ª Aprovação"
                   />
                 </div>
               </div>

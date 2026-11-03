@@ -89,7 +89,6 @@ export function BenefitRequestModal({
 
   // Dados do fato
   const [dataFato, setDataFato] = useState('')
-  const [valorSolicitado, setValorSolicitado] = useState('')
   const [descricaoFato, setDescricaoFato] = useState('')
 
   // Campos específicos
@@ -132,7 +131,6 @@ export function BenefitRequestModal({
 
       // Zera dados do fato ao trocar
       setDataFato('')
-      setValorSolicitado('')
       setDescricaoFato('')
       setNomeConjuge('')
       setCpfConjuge('')
@@ -401,8 +399,8 @@ export function BenefitRequestModal({
                 <span class="data-value mono">${chavePix || 'Não informada'}</span>
               </div>
               <div>
-                <span class="data-label">Valor Solicitado:</span>
-                <span class="data-value">${valorSolicitado ? `R$ ${Number(valorSolicitado).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}` : 'Conforme Tabela Estatutária'}</span>
+                <span class="data-label">Valor do Benefício:</span>
+                <span class="data-value">A ser definido pela Diretoria na 1ª Aprovação</span>
               </div>
             </div>
           </div>
@@ -591,7 +589,7 @@ export function BenefitRequestModal({
         tipo_chave_pix: tipoChavePix,
 
         data_fato: dataFato,
-        valor_solicitado: valorSolicitado ? parseFloat(valorSolicitado) : undefined,
+        valor_solicitado: undefined,
         descricao_fato: descricaoFato,
 
         nome_conjuge: nomeConjuge,
@@ -855,15 +853,16 @@ export function BenefitRequestModal({
               </div>
               <div className="sm:col-span-2 lg:col-span-2">
                 <label className="font-semibold text-slate-700 block mb-1">
-                  Valor Solicitado (Opcional)
+                  Valor do Benefício
                 </label>
                 <Input
-                  type="number"
-                  step="0.01"
-                  value={valorSolicitado}
-                  onChange={(e) => setValorSolicitado(e.target.value)}
-                  placeholder="R$ Conforme regulamento"
-                  className="h-9 text-xs"
+                  type="text"
+                  readOnly
+                  disabled
+                  value="A ser definido"
+                  placeholder="A ser definido"
+                  className="h-9 text-xs bg-slate-100 text-slate-500 cursor-not-allowed select-none font-medium"
+                  title="Definido pela Diretoria na 1ª Aprovação"
                 />
               </div>
             </div>

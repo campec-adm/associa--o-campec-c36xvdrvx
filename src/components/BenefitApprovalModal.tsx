@@ -115,8 +115,8 @@ export function BenefitApprovalModal({
     setObservacao('')
 
     if (etapa === 'aprovacao1') {
-      // 1ª aprovação: valor inicial sugerido vem do valor_solicitado (referência da Área do Associado)
-      // ou de valor_aprovado se já tiver sido iniciado
+      // 1ª aprovação: valor é definido pela diretoria nesta etapa
+      // Se já houver valor_aprovado ou valor_solicitado legado, preenche como referência
       const val =
         request.valor_aprovado !== undefined && request.valor_aprovado > 0
           ? request.valor_aprovado
@@ -135,7 +135,7 @@ export function BenefitApprovalModal({
           : request.valor_solicitado !== undefined && request.valor_solicitado > 0
             ? request.valor_solicitado
             : 0
-      setValorAprovadoStr(String(val))
+      setValorAprovadoStr(val > 0 ? String(val) : '')
       if (request.aprovacao2_observacao) {
         setObservacao(request.aprovacao2_observacao)
       }
@@ -339,14 +339,18 @@ export function BenefitApprovalModal({
               </div>
               <div className="text-right">
                 <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
-                  Valor Solicitado (Referência)
+                  Valor do Benefício
                 </span>
                 <strong className="text-slate-700 text-sm block">
-                  {request.valor_solicitado
-                    ? `R$ ${request.valor_solicitado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
-                    : 'Conforme Tabela Estatutária'}
+                  {request.valor_aprovado
+                    ? `R$ ${request.valor_aprovado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+                    : request.valor_solicitado
+                      ? `R$ ${request.valor_solicitado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+                      : 'A ser definido'}
                 </strong>
-                <span className="text-[10px] text-slate-500">Área do Associado</span>
+                <span className="text-[10px] text-slate-500">
+                  {request.valor_aprovado ? 'Fixado na 1ª Aprovação' : 'A definir na 1ª Aprovação'}
+                </span>
               </div>
             </div>
 
@@ -576,12 +580,11 @@ export function BenefitApprovalModal({
                       className="text-sm font-bold bg-white text-slate-900 h-9"
                     />
                     <span className="text-[10px] text-slate-500 mt-1 block">
-                      O valor informado na Área do Associado (
                       {request.valor_solicitado
-                        ? `R$ ${request.valor_solicitado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
-                        : 'não informado'}
-                      ) serve como referência estatutária; na 1ª aprovação o Diretor define o valor
-                      final a ser concedido.
+                        ? `Valor de referência registrado: R$ ${request.valor_solicitado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}. `
+                        : ''}
+                      Na 1ª Aprovação a Diretoria define formalmente o valor a ser deferido para
+                      este benefício.
                     </span>
                   </div>
                 ) : (
