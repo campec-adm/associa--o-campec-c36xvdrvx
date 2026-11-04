@@ -12,6 +12,9 @@ import {
   DollarSign,
   Calendar,
   ExternalLink,
+  PenTool,
+  FileText,
+  FileCheck,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -38,9 +41,11 @@ import { SolicitacaoExclusao, Member } from '@/types/association'
 import {
   getSolicitacoesExclusao,
   atualizarStatusSolicitacao,
+  getSolicitacaoFileUrl,
 } from '@/services/solicitacoesExclusao'
 import { getMemberById } from '@/services/members'
 import { formatCpf } from '@/lib/cpf'
+import { openBackendFileUrl } from '@/lib/publicUrls'
 import { MemberExclusaoEtapasModal } from '@/components/MemberExclusaoEtapasModal'
 import { useAuth } from '@/contexts/AuthContext'
 
@@ -74,6 +79,35 @@ export function FilaSolicitacoesExclusaoSection({
   )
   const [motivoRecusa, setMotivoRecusa] = useState('')
   const [salvandoRecusa, setSalvandoRecusa] = useState(false)
+
+  // Estado para visualização de anexo via blob autenticado
+  const [loadingFileId, setLoadingFileId] = useState<string | null>(null)
+
+  const handleVisualizarArquivo = async (
+    sol: SolicitacaoExclusao,
+    field: 'assinatura' | 'documento',
+  ) => {
+    const filename = sol[field]
+    if (!filename) return
+
+    const url = getSolicitacaoFileUrl(sol, field)
+    if (!url) return
+
+    const loadKey = `${sol.id}-${field}`
+    setLoadingFileId(loadKey)
+    try {
+      await openBackendFileUrl(url, { filename })
+    } catch (err) {
+      console.error('Erro ao abrir anexo da solicitação:', err)
+      toast({
+        title: 'Erro ao abrir anexo',
+        description: 'Não foi possível carregar o anexo do servidor.',
+        variant: 'destructive',
+      })
+    } finally {
+      setLoadingFileId(null)
+    }
+  }
 
   const fetchSolicitacoes = useCallback(async () => {
     try {
@@ -305,6 +339,66 @@ export function FilaSolicitacoesExclusaoSection({
                           {sol.verificacoes_resumo}
                         </div>
                       )}
+
+                      {/* Anexos de legalização do pedido (Assinatura e Documento com foto) */}
+                      <div className="flex items-center gap-2 flex-wrap pt-1">
+                        <span className="text-[11px] font-semibold text-slate-700 mr-1">
+                          Anexos para legalização:
+                        </span>
+
+                        {sol.assinatura ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleVisualizarArquivo(sol, 'assinatura')}
+                            disabled={loadingFileId === `${sol.id}-assinatura`}
+                            className="h-7 text-[11px] border-teal-300 text-teal-800 hover:bg-teal-50 gap-1.5"
+                          >
+                            {loadingFileId === `${sol.id}-assinatura` ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <PenTool className="h-3 w-3 text-teal-700" />
+                            )}
+                            <span>Ver Assinatura</span>
+                            <ExternalLink className="h-2.5 w-2.5 opacity-70" />
+                          </Button>
+                        ) : (
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] bg-slate-100 text-slate-500 border-dashed"
+                          >
+                            Sem assinatura anexada
+                          </Badge>
+                        )}
+
+                        {sol.documento ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleVisualizarArquivo(sol, 'documento')}
+                            disabled={loadingFileId === `${sol.id}-documento`}
+                            className="h-7 text-[11px] border-blue-300 text-blue-800 hover:bg-blue-50 gap-1.5"
+                          >
+                            {loadingFileId === `${sol.id}-documento` ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <FileCheck className="h-3 w-3 text-blue-700" />
+                            )}
+                            <span>Ver Cópia do Documento</span>
+                            <ExternalLink className="h-2.5 w-2.5 opacity-70" />
+                          </Button>
+                        ) : (
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] bg-slate-100 text-slate-500 border-dashed"
+                          >
+                            Sem documento anexado
+                          </Badge>
+                        )}
+                      </div>
+
                       {sol.atendido_por && (
                         <div className="text-[11px] text-slate-500">
                           Atendido/revisado por: <strong>{sol.atendido_por}</strong>

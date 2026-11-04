@@ -3,15 +3,20 @@ import { normalizeCpf } from '@/lib/cpf'
 import { SolicitacaoExclusao, SolicitacaoExclusaoStatus } from '@/types/association'
 import { createSystemNotification } from '@/services/notifications'
 import { VerificacaoExclusaoResult } from '@/services/exclusionVerification'
+import { toPublicBackendUrl } from '@/lib/publicUrls'
+
+export const MOTIVO_EXCLUSAO_PORTAL = 'SOLICITOU CANCELAMENTO'
 
 export interface CreateSolicitacaoExclusaoInput {
   memberId?: string
   memberCpf: string
   memberNome: string
   memberControle?: number
-  motivo: string
+  motivo?: string
   observacoes?: string
   verificacoes: VerificacaoExclusaoResult
+  assinaturaBlob?: Blob | File | null
+  documentoFile?: File | Blob | null
 }
 
 /**
@@ -25,37 +30,73 @@ export async function createSolicitacaoExclusao(
   if (!cleanCpf) {
     throw new Error('CPF do associado é obrigatório.')
   }
-  if (!input.motivo || !input.motivo.trim()) {
-    throw new Error('O motivo da solicitação é obrigatório.')
+
+  // Motivo do solicitante é sempre fixado em "SOLICITOU CANCELAMENTO"
+  const motivoFinal = MOTIVO_EXCLUSAO_PORTAL
+
+  // Validação estrita: assinatura e documento são obrigatórios para legalizar o pedido
+  if (!input.assinaturaBlob) {
+    throw new Error('A assinatura do solicitante é obrigatória para legalizar o pedido.')
+  }
+  if (!input.documentoFile) {
+    throw new Error('A cópia do documento de identificação com foto é obrigatória.')
   }
 
-  const payload: Record<string, unknown> = {
-    member: input.memberId || null,
-    member_cpf: cleanCpf,
-    member_nome: input.memberNome.trim().toUpperCase(),
-    member_controle: input.memberControle || null,
-    motivo: input.motivo.trim(),
-    observacoes: input.observacoes?.trim() || '',
-    status: 'pendente',
-    verificacoes_resumo: input.verificacoes.resumoTexto,
-    verificacoes_json: {
+  const formData = new FormData()
+  if (input.memberId) {
+    formData.append('member', input.memberId)
+  }
+  formData.append('member_cpf', cleanCpf)
+  formData.append('member_nome', input.memberNome.trim().toUpperCase())
+  if (input.memberControle) {
+    formData.append('member_controle', String(input.memberControle))
+  }
+  formData.append('motivo', motivoFinal)
+  if (input.observacoes?.trim()) {
+    formData.append('observacoes', input.observacoes.trim())
+  }
+  formData.append('status', 'pendente')
+  formData.append('verificacoes_resumo', input.verificacoes.resumoTexto)
+  formData.append(
+    'verificacoes_json',
+    JSON.stringify({
       mensalidadesPendentes: input.verificacoes.mensalidadesPendentes,
       casosJuridicos: input.verificacoes.casosJuridicos,
       temPendenciaMensalidade: input.verificacoes.temPendenciaMensalidade,
       temPendenciaJuridico: input.verificacoes.temPendenciaJuridico,
       dataVerificacao: input.verificacoes.dataVerificacao,
-    },
-    solicitado_em: new Date().toISOString(),
+    }),
+  )
+  formData.append('solicitado_em', new Date().toISOString())
+
+  // Anexar assinatura (Blob -> File)
+  if (input.assinaturaBlob instanceof File) {
+    formData.append('assinatura', input.assinaturaBlob)
+  } else {
+    const assinaturaFile = new File([input.assinaturaBlob], `assinatura_${cleanCpf}.png`, {
+      type: 'image/png',
+    })
+    formData.append('assinatura', assinaturaFile)
   }
 
-  const record = await pb.collection('solicitacoes_exclusao').create<SolicitacaoExclusao>(payload)
+  // Anexar cópia do documento
+  if (input.documentoFile instanceof File) {
+    formData.append('documento', input.documentoFile)
+  } else {
+    const docFile = new File([input.documentoFile], `documento_${cleanCpf}.jpg`, {
+      type: 'image/jpeg',
+    })
+    formData.append('documento', docFile)
+  }
+
+  const record = await pb.collection('solicitacoes_exclusao').create<SolicitacaoExclusao>(formData)
 
   // Notificar a retaguarda via system_notifications
   try {
     await createSystemNotification({
       tipo: 'system',
       titulo: 'Nova Solicitação de Exclusão no Portal',
-      mensagem: `${input.memberNome.trim().toUpperCase()} solicitou exclusão pelo Portal do Associado. Motivo: ${input.motivo.trim()}.`,
+      mensagem: `${input.memberNome.trim().toUpperCase()} solicitou exclusão pelo Portal do Associado. Motivo: ${motivoFinal}.`,
       detalhe: input.verificacoes.resumoTexto,
       link: '/excluidos?tab=fila',
       destinatario_perfil: 'admin',
@@ -180,4 +221,27 @@ export async function atualizarStatusSolicitacao(params: {
     data.excluido_id = params.excluidoId
   }
   return await pb.collection('solicitacoes_exclusao').update<SolicitacaoExclusao>(params.id, data)
+}
+
+/**
+ * Retorna a URL pública/backend do arquivo de assinatura ou documento de uma solicitação de exclusão.
+ */
+export function getSolicitacaoExclusaoFileUrl(
+  record: SolicitacaoExclusao,
+  filename: string | undefined,
+): string {
+  if (!filename) return ''
+  return toPublicBackendUrl(pb.files.getURL(record as unknown as Record<string, unknown>, filename))
+}
+
+/**
+ * Atalho para obter a URL do arquivo de um campo específico da solicitação ('assinatura' ou 'documento')
+ */
+export function getSolicitacaoFileUrl(
+  record: SolicitacaoExclusao,
+  field: 'assinatura' | 'documento',
+): string {
+  const filename = record[field]
+  if (!filename) return ''
+  return getSolicitacaoExclusaoFileUrl(record, filename)
 }

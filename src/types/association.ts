@@ -124,6 +124,8 @@ export interface SolicitacaoExclusao {
   atendido_em?: string
   motivo_recusa?: string
   excluido_id?: string
+  assinatura?: string
+  documento?: string
   created: string
   updated: string
   expand?: {

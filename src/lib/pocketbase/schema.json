@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-04T15:26:33.198Z",
+  "generatedAt": "2026-11-04T21:26:49.579Z",
   "collections": [
     {
       "name": "users",
@@ -3232,6 +3232,18 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "assinatura",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "documento",
+          "type": "file",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

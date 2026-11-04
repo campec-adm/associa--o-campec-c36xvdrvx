@@ -43,6 +43,8 @@ import {
   VerificacaoExclusaoResult,
 } from '@/services/exclusionVerification'
 import { transferMemberToExcluidos } from '@/services/excluidos'
+import { atualizarStatusSolicitacao, getSolicitacaoFileUrl } from '@/services/solicitacoesExclusao'
+import { openBackendFileUrl } from '@/lib/publicUrls'
 import { formatCompetenciaExtenso } from '@/lib/competencia'
 import { formatCpf } from '@/lib/cpf'
 import { getCategoriaLabel } from '@/lib/constants/categories'
@@ -78,6 +80,29 @@ export function MemberExclusaoEtapasModal({
   const [motivoOutro, setMotivoOutro] = useState('')
   const [dataExclusao, setDataExclusao] = useState(() => new Date().toISOString().slice(0, 10))
   const [observacoes, setObservacoes] = useState('')
+  const [loadingFileField, setLoadingFileField] = useState<'assinatura' | 'documento' | null>(null)
+
+  const handleVisualizarAnexoOrigem = async (field: 'assinatura' | 'documento') => {
+    if (!solicitacaoOrigem) return
+    const filename = solicitacaoOrigem[field]
+    if (!filename) return
+    const url = getSolicitacaoFileUrl(solicitacaoOrigem, field)
+    if (!url) return
+
+    setLoadingFileField(field)
+    try {
+      await openBackendFileUrl(url, { filename })
+    } catch (err) {
+      console.error('Erro ao abrir anexo do pedido de exclusão:', err)
+      toast({
+        title: 'Erro ao abrir arquivo',
+        description: 'Não foi possível carregar o anexo do servidor.',
+        variant: 'destructive',
+      })
+    } finally {
+      setLoadingFileField(null)
+    }
+  }
 
   const [efetivando, setEfetivando] = useState(false)
 
@@ -303,6 +328,60 @@ export function MemberExclusaoEtapasModal({
                 </Badge>
               </div>
               <p className="text-base font-bold text-slate-900">{member.nome}</p>
+              {solicitacaoOrigem && (
+                <div className="mt-2 rounded bg-white border border-slate-200 p-2 text-xs space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-teal-900">
+                      Origem: Solicitação do Portal #{solicitacaoOrigem.id.slice(0, 6)}
+                    </span>
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] bg-teal-50 text-teal-800 border-teal-300"
+                    >
+                      Motivo: {solicitacaoOrigem.motivo}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap pt-0.5">
+                    <span className="text-[11px] text-slate-500 font-medium">
+                      Anexos legalizados:
+                    </span>
+                    {solicitacaoOrigem.assinatura && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleVisualizarAnexoOrigem('assinatura')}
+                        disabled={loadingFileField === 'assinatura'}
+                        className="h-6 text-[10px] border-teal-300 text-teal-800 hover:bg-teal-50 px-2 gap-1"
+                      >
+                        {loadingFileField === 'assinatura' ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <FileText className="h-3 w-3 text-teal-700" />
+                        )}
+                        <span>Ver Assinatura</span>
+                      </Button>
+                    )}
+                    {solicitacaoOrigem.documento && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleVisualizarAnexoOrigem('documento')}
+                        disabled={loadingFileField === 'documento'}
+                        className="h-6 text-[10px] border-blue-300 text-blue-800 hover:bg-blue-50 px-2 gap-1"
+                      >
+                        {loadingFileField === 'documento' ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <FileText className="h-3 w-3 text-blue-700" />
+                        )}
+                        <span>Ver Cópia Documento</span>
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600 pt-0.5">
                 <span>
                   CPF: <strong className="font-mono">{formatCpf(member.cpf || '')}</strong>

@@ -3,13 +3,16 @@ import {
   UserMinus,
   AlertTriangle,
   CheckCircle2,
-  Clock,
   Loader2,
-  FileText,
   Scale,
   DollarSign,
   Send,
-  HelpCircle,
+  AlertCircle,
+  PenTool,
+  Upload,
+  ShieldCheck,
+  FileCheck,
+  FileText,
 } from 'lucide-react'
 import {
   Dialog,
@@ -20,25 +23,19 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { useToast } from '@/hooks/use-toast'
-import { Member, ExclusionReason } from '@/types/association'
-import { getAllExclusionReasons } from '@/services/exclusionReasons'
+import { Member } from '@/types/association'
 import {
   verificarPendenciasExclusao,
   VerificacaoExclusaoResult,
 } from '@/services/exclusionVerification'
-import { createSolicitacaoExclusao } from '@/services/solicitacoesExclusao'
+import { createSolicitacaoExclusao, MOTIVO_EXCLUSAO_PORTAL } from '@/services/solicitacoesExclusao'
+import { SignatureCanvas } from '@/components/SignatureCanvas'
 import { formatCompetenciaExtenso } from '@/lib/competencia'
 import { formatCpf } from '@/lib/cpf'
 
@@ -59,26 +56,25 @@ export function PortalSolicitarExclusaoModal({
 
   const [loadingVerificacoes, setLoadingVerificacoes] = useState(false)
   const [verificacoes, setVerificacoes] = useState<VerificacaoExclusaoResult | null>(null)
-  const [motivosOficiais, setMotivosOficiais] = useState<ExclusionReason[]>([])
-  const [motivoSelecionado, setMotivoSelecionado] = useState('')
-  const [motivoOutro, setMotivoOutro] = useState('')
   const [observacoes, setObservacoes] = useState('')
+
+  // Anexos obrigatórios para legalizar o pedido
+  const [assinaturaBlob, setAssinaturaBlob] = useState<Blob | null>(null)
+  const [documentoFile, setDocumentoFile] = useState<File | null>(null)
+  const [formValidationErrors, setFormValidationErrors] = useState<string[]>([])
+
   const [submitting, setSubmitting] = useState(false)
   const [enviadoSucesso, setEnviadoSucesso] = useState(false)
 
-  // Carregar motivos e rodar verificações automáticas ao abrir
+  // Ao abrir, resetar campos e rodar verificações automáticas
   useEffect(() => {
     if (!open || !member) return
 
     setEnviadoSucesso(false)
-    setMotivoSelecionado('')
-    setMotivoOutro('')
     setObservacoes('')
-
-    // Carregar motivos oficiais
-    getAllExclusionReasons()
-      .then((reasons) => setMotivosOficiais(reasons))
-      .catch((err) => console.warn('Erro ao carregar motivos:', err))
+    setAssinaturaBlob(null)
+    setDocumentoFile(null)
+    setFormValidationErrors([])
 
     // Executar verificação automática
     setLoadingVerificacoes(true)
@@ -95,19 +91,28 @@ export function PortalSolicitarExclusaoModal({
       .finally(() => setLoadingVerificacoes(false))
   }, [open, member, toast])
 
-  const motivoFinal = motivoSelecionado === 'OUTRO' ? motivoOutro.trim() : motivoSelecionado
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    if (!motivoFinal) {
+    const errors: string[] = []
+    if (!assinaturaBlob) {
+      errors.push('Assinatura do solicitante (desenhe no quadro abaixo e salve).')
+    }
+    if (!documentoFile) {
+      errors.push('Cópia do documento de identificação com foto (anexo obrigatório).')
+    }
+
+    if (errors.length > 0) {
+      setFormValidationErrors(errors)
       toast({
-        title: 'Motivo obrigatório',
-        description: 'Selecione ou informe o motivo do pedido de exclusão.',
+        title: 'Requisitos obrigatórios incompletos',
+        description: 'O pedido precisa ter assinatura e cópia de documento para ser legalizado.',
         variant: 'destructive',
       })
       return
     }
+
+    setFormValidationErrors([])
 
     if (!verificacoes) {
       toast({
@@ -125,9 +130,11 @@ export function PortalSolicitarExclusaoModal({
         memberCpf: member.cpf || '',
         memberNome: member.nome,
         memberControle: member.controle,
-        motivo: motivoFinal,
+        motivo: MOTIVO_EXCLUSAO_PORTAL,
         observacoes,
         verificacoes,
+        assinaturaBlob,
+        documentoFile,
       })
 
       setEnviadoSucesso(true)
@@ -192,7 +199,7 @@ export function PortalSolicitarExclusaoModal({
                 • CPF: <span className="font-mono">{formatCpf(member.cpf || '')}</span>
               </p>
               <p>
-                • Motivo: <span className="font-medium">{motivoFinal}</span>
+                • Motivo: <span className="font-medium">{MOTIVO_EXCLUSAO_PORTAL}</span>
               </p>
               {verificacoes && (
                 <p className="text-slate-600 pt-1 border-t border-slate-200">
@@ -387,59 +394,191 @@ export function PortalSolicitarExclusaoModal({
               </div>
             </div>
 
-            {/* SEÇÃO DO FORMULÁRIO: MOTIVO E OBSERVAÇÕES */}
-            <div className="space-y-3 pt-1 border-t border-slate-200">
-              <div className="space-y-1">
-                <Label htmlFor="motivo-select" className="text-xs font-bold text-slate-900">
-                  Motivo da Exclusão <span className="text-red-500">*</span>
-                </Label>
-                <Select value={motivoSelecionado} onValueChange={setMotivoSelecionado}>
-                  <SelectTrigger id="motivo-select" className="text-xs h-9">
-                    <SelectValue placeholder="Selecione o motivo da solicitação..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {motivosOficiais.map((m) => (
-                      <SelectItem key={m.id} value={m.descricao} className="text-xs">
-                        {m.descricao}
-                      </SelectItem>
-                    ))}
-                    <SelectItem value="OUTRO" className="text-xs font-semibold text-teal-800">
-                      Outro motivo (especificar)
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {motivoSelecionado === 'OUTRO' && (
-                <div className="space-y-1">
-                  <Label htmlFor="motivo-outro" className="text-xs font-semibold text-slate-700">
-                    Especifique o Motivo <span className="text-red-500">*</span>
+            {/* SEÇÃO DO FORMULÁRIO: MOTIVO FIXO, REQUISITOS LEGAIS, ANEXOS E OBSERVAÇÕES */}
+            <div className="space-y-4 pt-1 border-t border-slate-200">
+              {/* Motivo institucional fixo */}
+              <div className="space-y-1 rounded-lg bg-slate-50 border border-slate-200 p-3">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-bold text-slate-900">
+                    Motivo do Pedido de Exclusão
                   </Label>
-                  <Textarea
-                    id="motivo-outro"
-                    rows={2}
-                    value={motivoOutro}
-                    onChange={(e) => setMotivoOutro(e.target.value)}
-                    placeholder="Descreva o motivo da exclusão..."
-                    className="text-xs"
-                    required
+                  <Badge
+                    variant="outline"
+                    className="bg-white text-slate-700 text-[11px] font-mono"
+                  >
+                    Padrão institucional do portal
+                  </Badge>
+                </div>
+                <div className="mt-1 flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={MOTIVO_EXCLUSAO_PORTAL}
+                    className="w-full text-xs font-semibold bg-white border border-slate-300 rounded px-2.5 py-1.5 text-slate-800 cursor-not-allowed select-all"
                   />
                 </div>
-              )}
+                <p className="text-[11px] text-slate-500 mt-1">
+                  O motivo registrado neste pedido é institucionalmente fixado em{' '}
+                  <strong className="text-slate-700">SOLICITOU CANCELAMENTO</strong>. A
+                  categorização específica de motivos do quadro social é de uso interno da Diretoria
+                  e da retaguarda.
+                </p>
+              </div>
 
+              {/* Box de requisitos legais obrigatórios */}
+              <div className="rounded-lg border border-teal-200 bg-teal-50/70 p-3 space-y-1.5">
+                <div className="flex items-center gap-2 text-teal-900 font-bold text-xs">
+                  <ShieldCheck className="h-4 w-4 text-teal-700 shrink-0" />
+                  <span>Requisitos Obrigatórios para Legalização do Pedido</span>
+                </div>
+                <p className="text-[11px] text-teal-950 leading-relaxed">
+                  Conforme a regulamentação do quadro social, todo pedido de exclusão precisa conter{' '}
+                  <strong>assinatura do associado</strong> e{' '}
+                  <strong>cópia de documento de identidade com foto</strong> anexados para validação
+                  jurídica perante a Diretoria. Pedidos sem esses dois itens não são aceitos pelo
+                  sistema.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  <div
+                    className={`flex items-center gap-2 rounded px-2.5 py-1.5 text-[11px] border ${
+                      assinaturaBlob
+                        ? 'bg-emerald-100 text-emerald-900 border-emerald-300 font-semibold'
+                        : 'bg-white text-slate-700 border-slate-300'
+                    }`}
+                  >
+                    {assinaturaBlob ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                    ) : (
+                      <PenTool className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                    )}
+                    <span>
+                      1. Assinatura desenhada: {assinaturaBlob ? 'Capturada' : 'Pendente *'}
+                    </span>
+                  </div>
+                  <div
+                    className={`flex items-center gap-2 rounded px-2.5 py-1.5 text-[11px] border ${
+                      documentoFile
+                        ? 'bg-emerald-100 text-emerald-900 border-emerald-300 font-semibold'
+                        : 'bg-white text-slate-700 border-slate-300'
+                    }`}
+                  >
+                    {documentoFile ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                    )}
+                    <span>2. Cópia do documento: {documentoFile ? 'Anexado' : 'Pendente *'}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* 1. Assinatura desenhada do solicitante */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                    <PenTool className="h-3.5 w-3.5 text-teal-700" />
+                    Assinatura do Solicitante <span className="text-red-500">*</span>
+                  </Label>
+                  {assinaturaBlob && (
+                    <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px]">
+                      Assinatura capturada
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Desenhe sua assinatura no quadro abaixo com o dedo (celular/tablet) ou o mouse do
+                  computador. Clique em "Salvar Assinatura" no próprio quadro para fixá-la.
+                </p>
+                <div className="border border-slate-300 rounded-lg overflow-hidden bg-white p-2">
+                  <SignatureCanvas
+                    onSaveSignature={(blob) => {
+                      setAssinaturaBlob(blob)
+                      if (blob) {
+                        setFormValidationErrors((prev) =>
+                          prev.filter((err) => !err.toLowerCase().includes('assinatura')),
+                        )
+                      }
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* 2. Cópia do documento de identidade com foto */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label
+                    htmlFor="doc-identidade"
+                    className="text-xs font-bold text-slate-900 flex items-center gap-1.5"
+                  >
+                    <Upload className="h-3.5 w-3.5 text-teal-700" />
+                    Cópia do Documento de Identidade com Foto{' '}
+                    <span className="text-red-500">*</span>
+                  </Label>
+                  {documentoFile && (
+                    <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px] gap-1">
+                      <FileCheck className="h-3 w-3" />
+                      Arquivo selecionado
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Anexe foto legível ou PDF do seu RG, CNH, carteira profissional ou documento
+                  oficial com foto (máx. 10MB).
+                </p>
+                <Input
+                  id="doc-identidade"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,application/pdf"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] || null
+                    setDocumentoFile(file)
+                    if (file) {
+                      setFormValidationErrors((prev) =>
+                        prev.filter((err) => !err.toLowerCase().includes('documento')),
+                      )
+                    }
+                  }}
+                  className="text-xs bg-white"
+                />
+                {documentoFile && (
+                  <div className="text-[11px] text-slate-600 flex items-center justify-between bg-white border border-slate-200 rounded px-2 py-1">
+                    <span className="truncate font-medium">{documentoFile.name}</span>
+                    <span className="text-slate-400 shrink-0 ml-2">
+                      {(documentoFile.size / 1024 / 1024).toFixed(2)} MB
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Campo livre de Observações / Justificativa */}
               <div className="space-y-1">
                 <Label htmlFor="obs-exclusao" className="text-xs font-semibold text-slate-700">
-                  Observações / Justificativa Adicional (opcional)
+                  Observações / Justificativa Adicional do Solicitante (opcional)
                 </Label>
                 <Textarea
                   id="obs-exclusao"
                   rows={2}
                   value={observacoes}
                   onChange={(e) => setObservacoes(e.target.value)}
-                  placeholder="Informações complementares para a Diretoria..."
+                  placeholder="Se desejar, adicione observações ou esclarecimentos para a Diretoria..."
                   className="text-xs"
                 />
               </div>
+
+              {/* Exibição de erros de validação antes do envio */}
+              {formValidationErrors.length > 0 && (
+                <div className="rounded-lg border border-red-200 bg-red-50 p-3 space-y-1">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-red-900">
+                    <AlertCircle className="h-4 w-4 text-red-600" />
+                    <span>Não é possível enviar o pedido incompleto:</span>
+                  </div>
+                  <ul className="list-disc list-inside text-[11px] text-red-800 space-y-0.5">
+                    {formValidationErrors.map((err, idx) => (
+                      <li key={idx}>{err}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
 
             <DialogFooter className="gap-2 sm:gap-0 pt-2 border-t border-slate-100">
@@ -454,13 +593,13 @@ export function PortalSolicitarExclusaoModal({
               </Button>
               <Button
                 type="submit"
-                disabled={submitting || loadingVerificacoes || !motivoFinal}
+                disabled={submitting || loadingVerificacoes || !assinaturaBlob || !documentoFile}
                 className="bg-red-700 hover:bg-red-800 text-white text-xs font-semibold gap-1.5"
               >
                 {submitting ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>Enviando Pedido...</span>
+                    <span>Enviando Pedido Legalizado...</span>
                   </>
                 ) : (
                   <>
