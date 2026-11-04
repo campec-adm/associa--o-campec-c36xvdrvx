@@ -74,6 +74,7 @@ import {
 } from '@/types/association'
 import { MemberModal } from '@/components/MemberModal'
 import { RegistrarPagamentoManualModal } from '@/components/RegistrarPagamentoManualModal'
+import { MemberExclusaoEtapasModal } from '@/components/MemberExclusaoEtapasModal'
 import { DependentDetailModal } from '@/components/DependentDetailModal'
 import { DocumentUploadModal } from '@/components/DocumentUploadModal'
 import { DocumentBatchImportModal } from '@/components/DocumentBatchImportModal'
@@ -478,6 +479,12 @@ export default function MemberDetailPage() {
               Associado Excluído por {motivoExclusaoFormatado}
               {dataExclusaoFormatada ? ` em ${dataExclusaoFormatada}` : ''}, por {operadorExclusao}
             </h3>
+            {excluidoRecord?.verificacoes_exclusao && (
+              <p className="text-xs text-rose-900 bg-rose-100/70 p-2 rounded border border-rose-200 mt-1">
+                <strong>Verificações registradas no momento da exclusão:</strong>{' '}
+                {excluidoRecord.verificacoes_exclusao}
+              </p>
+            )}
             <p className="text-xs text-rose-800">
               Ficha em modo <strong>somente-leitura</strong>. Este associado pertence à Base de
               Excluídos da SACCAMPEC e não faz parte do quadro ativo.
@@ -1515,68 +1522,16 @@ export default function MemberDetailPage() {
         onOpenChange={setDocBatchModalOpen}
         onSuccess={reloadDocuments}
       />
-      {/* Diálogo de Exclusão do Associado */}
-      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpenOpen}>
-        <AlertDialogContent className="max-w-md">
-          <AlertDialogHeader>
-            <AlertDialogTitle className="text-[#0F3A4D] flex items-center gap-2">
-              <Trash2 className="h-5 w-5 text-rose-600" />
-              Excluir e Transferir Associado
-            </AlertDialogTitle>
-            <AlertDialogDescription className="text-slate-600 text-xs">
-              O associado <strong>{member.nome}</strong> será desvinculado do quadro ativo e
-              transferido para a base de excluídos com o registro do operador logado (
-              {user?.nome_completo || user?.name || user?.email || 'Você'}).
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-
-          <div className="space-y-3 py-2 text-xs">
-            <div>
-              <Label className="text-xs font-semibold text-slate-700">
-                Motivo da Exclusão <span className="text-rose-600">*</span>
-              </Label>
-              <Select value={deleteMotivo} onValueChange={setDeleteMotivo}>
-                <SelectTrigger className="h-9 text-xs mt-1 bg-white border-slate-300">
-                  <SelectValue placeholder="Selecione o motivo oficial..." />
-                </SelectTrigger>
-                <SelectContent className="max-h-56">
-                  {exclusionReasonsList.map((r) => (
-                    <SelectItem key={r.id} value={`${r.codigo} - ${r.descricao}`}>
-                      {r.codigo} - {r.descricao}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div>
-              <Label className="text-xs font-semibold text-slate-700">
-                Data de Exclusão <span className="text-rose-600">*</span>
-              </Label>
-              <Input
-                type="date"
-                value={deleteData}
-                onChange={(e) => setDeleteData(e.target.value)}
-                className="h-9 text-xs mt-1 bg-white border-slate-300"
-              />
-            </div>
-          </div>
-
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={(e) => {
-                e.preventDefault()
-                handleConfirmExclusao()
-              }}
-              disabled={deleting || !deleteMotivo.trim()}
-              className="bg-rose-600 text-white hover:bg-rose-700"
-            >
-              {deleting ? 'Transferindo...' : 'Confirmar Exclusão'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {/* Modal de Exclusão em Etapas com Verificações Automáticas */}
+      <MemberExclusaoEtapasModal
+        open={deleteDialogOpen}
+        onOpenChange={setDeleteDialogOpenOpen}
+        member={member}
+        operadorNome={user?.nome_completo || user?.name || user?.email || 'Operador'}
+        onSuccess={() => {
+          navigate('/excluidos')
+        }}
+      />
       {/* Confirmação de exclusão de documento */}{' '}
       <AlertDialog open={!!deleteDocId} onOpenChange={(open) => !open && setDeleteDocId(null)}>
         <AlertDialogContent>

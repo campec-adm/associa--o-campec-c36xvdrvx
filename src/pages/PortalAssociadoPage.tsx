@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Sparkles,
+  UserMinus,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -26,6 +27,7 @@ import { identificarAssociadoPortal } from '@/services/portalServices'
 import { PortalAgendamentoModal } from '@/components/portal/PortalAgendamentoModal'
 import { PortalRequerimentoBeneficioModal } from '@/components/portal/PortalRequerimentoBeneficioModal'
 import { PortalAtualizacaoCadastralModal } from '@/components/portal/PortalAtualizacaoCadastralModal'
+import { PortalSolicitarExclusaoModal } from '@/components/portal/PortalSolicitarExclusaoModal'
 import { BenefitRequestTipo } from '@/types/association'
 
 export default function PortalAssociadoPage() {
@@ -57,9 +59,11 @@ export default function PortalAssociadoPage() {
   // Modais de ações do portal
   const [agendamentoOpen, setAgendamentoOpen] = useState(false)
   const [beneficioOpen, setBeneficioOpen] = useState(false)
-  const [beneficioTipo, setBeneficioTipo] = useState<BenefitRequestTipo>('funeral_conjuge')
+  const [beneficioTipo, setBeneficioTipo] = useState<
+    'funeral_conjuge' | 'natalidade' | 'solidariedade'
+  >('funeral_conjuge')
   const [atualizacaoOpen, setAtualizacaoOpen] = useState(false)
-
+  const [exclusaoOpen, setExclusaoOpen] = useState(false)
   // Submissão do login leve
   const handleIdentificar = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -473,6 +477,40 @@ export default function PortalAssociadoPage() {
                     </div>
                   </CardContent>
                 </Card>
+
+                {/* CARD 4: Solicitar Exclusão */}
+                <Card
+                  onClick={() => setExclusaoOpen(true)}
+                  className="group relative cursor-pointer border-red-200 bg-white shadow-sm hover:border-red-600 hover:shadow-md transition-all duration-150 flex flex-col justify-between"
+                >
+                  <CardHeader className="pb-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-red-700 text-white shadow-sm">
+                        <UserMinus className="h-6 w-6" />
+                      </div>
+                      <div className="rounded-full bg-red-50 p-2 text-red-700 group-hover:bg-red-700 group-hover:text-white transition-colors">
+                        <ArrowRight className="h-4 w-4" />
+                      </div>
+                    </div>
+                    <CardTitle className="pt-2 text-base font-bold text-slate-900">
+                      Solicitar Exclusão
+                    </CardTitle>
+                    <CardDescription className="text-xs text-slate-500">
+                      Desfiliação do quadro associativo
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="pt-0">
+                    <p className="text-xs text-slate-600">
+                      Inicie o pedido de desfiliação. O sistema realiza verificações automáticas de
+                      mensalidades e processos jurídicos e encaminha para conferência e homologação
+                      da Diretoria.
+                    </p>
+                    <div className="mt-4 flex items-center text-xs font-semibold text-red-700">
+                      <span>Solicitar desfiliação</span>
+                      <ChevronRight className="ml-1 h-3.5 w-3.5 group-hover:translate-x-1 transition-transform" />
+                    </div>
+                  </CardContent>
+                </Card>
               </div>
             </div>
 
@@ -502,7 +540,7 @@ export default function PortalAssociadoPage() {
               Orientações do Auxílio Funeral
             </Link>
           </div>
-          <span>Portal do Associado • Versão 0.0.227</span>
+          <span>Portal do Associado • Versão 0.0.228</span>
         </div>
       </footer>
 
@@ -525,6 +563,12 @@ export default function PortalAssociadoPage() {
           <PortalAtualizacaoCadastralModal
             isOpen={atualizacaoOpen}
             onClose={() => setAtualizacaoOpen(false)}
+            member={session.member}
+          />
+
+          <PortalSolicitarExclusaoModal
+            open={exclusaoOpen}
+            onOpenChange={setExclusaoOpen}
             member={session.member}
           />
         </>

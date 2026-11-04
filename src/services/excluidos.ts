@@ -239,8 +239,10 @@ export async function transferMemberToExcluidos(params: {
   motivo: string
   dataExclusao: string
   operador: string
+  verificacoesExclusao?: string
+  solicitacaoId?: string
 }): Promise<{ excluidoId: string }> {
-  const { member, motivo, dataExclusao, operador } = params
+  const { member, motivo, dataExclusao, operador, verificacoesExclusao, solicitacaoId } = params
 
   if (!member || !member.id) {
     throw new Error('Associado inválido para exclusão.')
@@ -259,6 +261,8 @@ export async function transferMemberToExcluidos(params: {
           memberId: member.id,
           motivo: motivo.trim(),
           data_exclusao: dataExclusao,
+          verificacoes_exclusao: verificacoesExclusao || '',
+          solicitacao_id: solicitacaoId || '',
         },
       },
     )
@@ -328,10 +332,28 @@ export async function transferMemberToExcluidos(params: {
     vinculo: member.vinculo,
     usuario_sistema: member.usuario_sistema,
     perfil: member.perfil,
+    verificacoes_exclusao: verificacoesExclusao || '',
   }
 
   // ETAPA 1: Criar na coleção excluidos
   const createdRecord = await pb.collection('excluidos').create<Excluido>(excluidoPayload)
+
+  // Se houver solicitacaoId, marcar como atendida no fallback
+  if (solicitacaoId) {
+    try {
+      await pb.collection('solicitacoes_exclusao').update(solicitacaoId, {
+        status: 'atendida',
+        atendido_por: operador || 'Sistema',
+        atendido_em: new Date().toISOString(),
+        excluido_id: createdRecord.id,
+      })
+    } catch (solicErr) {
+      console.warn(
+        '[transferMemberToExcluidos] Falha ao marcar solicitacao como atendida:',
+        solicErr,
+      )
+    }
+  }
 
   // ETAPA 2: SOMENTE APÓS SUCESSO DO CREATE, remover da coleção members
   try {

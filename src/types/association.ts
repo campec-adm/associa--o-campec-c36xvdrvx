@@ -78,8 +78,57 @@ export interface Member {
   vinculo?: VinculoType
   usuario_sistema?: boolean
   perfil?: PerfilType
+  verificacoes_exclusao?: string
   created: string
   updated: string
+}
+
+export type SolicitacaoExclusaoStatus = 'pendente' | 'atendida' | 'recusada'
+
+export interface SolicitacaoExclusao {
+  id: string
+  member?: string
+  member_cpf: string
+  member_nome: string
+  member_controle?: number
+  motivo: string
+  observacoes?: string
+  status: SolicitacaoExclusaoStatus
+  verificacoes_resumo?: string
+  verificacoes_json?: {
+    mensalidadesPendentes: {
+      total: number
+      valorTotal: number
+      atrasadasCount: number
+      correnteCount: number
+      itens: Array<{
+        id: string
+        mes_referencia: string
+        valor: number
+        status: string
+      }>
+    }
+    casosJuridicos: Array<{
+      id: string
+      numero_processo?: string
+      assunto: string
+      tipo: string
+      status: string
+    }>
+    temPendenciaMensalidade: boolean
+    temPendenciaJuridico: boolean
+    dataVerificacao: string
+  }
+  solicitado_em?: string
+  atendido_por?: string
+  atendido_em?: string
+  motivo_recusa?: string
+  excluido_id?: string
+  created: string
+  updated: string
+  expand?: {
+    member?: Member
+  }
 }
 
 export interface Excluido {
@@ -120,6 +169,8 @@ export interface Excluido {
   vinculo?: VinculoType
   usuario_sistema?: boolean
   perfil?: PerfilType
+  verificacoes_exclusao?: string
+  verificacoes_resumo?: string
   created: string
   updated: string
 }

@@ -16,6 +16,8 @@ routerAdd('POST', '/backend/v1/members/excluir', (e) => {
   const memberId = String(body.memberId || '').trim()
   const rawMotivo = String(body.motivo || '').trim()
   const rawDataExclusao = String(body.data_exclusao || '').trim()
+  const rawVerificacoes = String(body.verificacoes_exclusao || '').trim()
+  const rawSolicitacaoId = String(body.solicitacao_id || '').trim()
 
   if (!memberId) {
     return e.json(400, {
@@ -101,6 +103,9 @@ routerAdd('POST', '/backend/v1/members/excluir', (e) => {
       excluidoRec.set('motivo', rawMotivo)
       excluidoRec.set('data_exclusao', dataExclusaoIso)
       excluidoRec.set('operador', operadorNome)
+      if (rawVerificacoes) {
+        excluidoRec.set('verificacoes_exclusao', rawVerificacoes)
+      }
 
       // Histórico original
       excluidoRec.set('data_inclusao', memberRecord.getString('data_inclusao'))
@@ -118,7 +123,23 @@ routerAdd('POST', '/backend/v1/members/excluir', (e) => {
       txApp.save(excluidoRec)
       transferredId = excluidoRec.id
 
-      // 3. Remover de members
+      // 3. Se houver solicitacao_id vinculada da fila, atualizar como atendida
+      if (rawSolicitacaoId) {
+        try {
+          const solicRec = txApp.findRecordById('solicitacoes_exclusao', rawSolicitacaoId)
+          if (solicRec) {
+            solicRec.set('status', 'atendida')
+            solicRec.set('atendido_por', operadorNome)
+            solicRec.set('atendido_em', new Date().toISOString())
+            solicRec.set('excluido_id', transferredId)
+            txApp.save(solicRec)
+          }
+        } catch (solicErr) {
+          console.warn('[excluir_associado] Falha ao marcar solicitacao como atendida:', solicErr)
+        }
+      }
+
+      // 4. Remover de members
       txApp.delete(memberRecord)
     })
 

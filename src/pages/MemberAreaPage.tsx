@@ -28,6 +28,7 @@ import {
   Sparkles,
   FileCheck,
   XCircle,
+  UserMinus,
 } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -57,6 +58,7 @@ import { Member, Dependent, BenefitRequest, BenefitRequestTipo } from '@/types/a
 import { BenefitRequestModal } from '@/components/BenefitRequestModal'
 import { IcatuFuneralTitularModal } from '@/components/IcatuFuneralTitularModal'
 import { SendFuneralEmailModal } from '@/components/SendFuneralEmailModal'
+import { PortalSolicitarExclusaoModal } from '@/components/portal/PortalSolicitarExclusaoModal'
 
 export default function MemberAreaPage() {
   const navigate = useNavigate()
@@ -86,6 +88,9 @@ export default function MemberAreaPage() {
   // Modal para os outros 3 auxílios funcionais com Requerimento Oficial
   const [benefitModalOpen, setBenefitModalOpen] = useState(false)
   const [activeBenefitTipo, setActiveBenefitTipo] = useState<BenefitRequestTipo>('funeral_conjuge')
+
+  // Modal para Solicitação de Exclusão do Quadro Associativo
+  const [solicitarExclusaoModalOpen, setSolicitarExclusaoModalOpen] = useState(false)
 
   const lastCheckedCpfRef = useRef<string>('')
   const searchRequestIdRef = useRef<number>(0)
@@ -1103,6 +1108,43 @@ export default function MemberAreaPage() {
                   </div>
                 </CardContent>
               </Card>
+
+              {/* CARD 7: Solicitar Exclusão do Quadro Associativo */}
+              <Card
+                onClick={() => setSolicitarExclusaoModalOpen(true)}
+                className="group relative cursor-pointer border-red-200 bg-white shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:border-red-600 hover:shadow-md"
+              >
+                <div className="absolute right-4 top-4 rounded-full bg-red-50 p-2 text-red-700 transition-colors group-hover:bg-red-700 group-hover:text-white">
+                  <ArrowRight className="h-4 w-4" />
+                </div>
+                <CardHeader className="pb-2">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-red-700 text-white shadow-sm">
+                    <UserMinus className="h-6 w-6" />
+                  </div>
+                  <div className="flex items-center justify-between pt-2">
+                    <CardTitle className="text-base font-bold text-slate-900">
+                      Solicitar Exclusão
+                    </CardTitle>
+                    <Badge className="bg-red-100 text-red-800 border-red-300 text-[10px]">
+                      Análise Diretoria
+                    </Badge>
+                  </div>
+                  <CardDescription className="text-xs text-slate-500">
+                    Pedido de desfiliação com verificações automáticas
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="pt-0">
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Inicie o pedido de desfiliação. O sistema verifica automaticamente mensalidades
+                    em aberto e processos no jurídico, registrando a solicitação para conferência e
+                    homologação da Diretoria.
+                  </p>
+                  <div className="mt-3 flex items-center text-xs font-semibold text-red-700">
+                    <span>Solicitar Desfiliação</span>
+                    <ChevronRight className="ml-1 h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
+                  </div>
+                </CardContent>
+              </Card>
             </div>
           </div>
 
@@ -1328,6 +1370,15 @@ export default function MemberAreaPage() {
           member={member}
           initialTipo={activeBenefitTipo}
           onSuccess={() => member && reloadBenefitRequests(member.cpf)}
+        />
+      )}
+
+      {/* MODAL SOLICITAR EXCLUSÃO DO QUADRO ASSOCIATIVO */}
+      {member && (
+        <PortalSolicitarExclusaoModal
+          open={solicitarExclusaoModalOpen}
+          onOpenChange={setSolicitarExclusaoModalOpen}
+          member={member}
         />
       )}
 
