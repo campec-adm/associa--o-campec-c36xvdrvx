@@ -9,9 +9,8 @@ import {
   Send,
   AlertCircle,
   PenTool,
-  Upload,
+  Camera,
   ShieldCheck,
-  FileCheck,
   FileText,
 } from 'lucide-react'
 import {
@@ -23,7 +22,6 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
@@ -36,6 +34,7 @@ import {
 } from '@/services/exclusionVerification'
 import { createSolicitacaoExclusao, MOTIVO_EXCLUSAO_PORTAL } from '@/services/solicitacoesExclusao'
 import { SignatureCanvas } from '@/components/SignatureCanvas'
+import { DocumentPhotoUpload } from '@/components/DocumentPhotoUpload'
 import { formatCompetenciaExtenso } from '@/lib/competencia'
 import { formatCpf } from '@/lib/cpf'
 
@@ -99,14 +98,15 @@ export function PortalSolicitarExclusaoModal({
       errors.push('Assinatura do solicitante (desenhe no quadro abaixo e salve).')
     }
     if (!documentoFile) {
-      errors.push('Cópia do documento de identificação com foto (anexo obrigatório).')
+      errors.push("Fotografia do documento de identificação com marca d'água (foto obrigatória).")
     }
 
     if (errors.length > 0) {
       setFormValidationErrors(errors)
       toast({
         title: 'Requisitos obrigatórios incompletos',
-        description: 'O pedido precisa ter assinatura e cópia de documento para ser legalizado.',
+        description:
+          'O pedido precisa ter assinatura e fotografia do documento para ser legalizado.',
         variant: 'destructive',
       })
       return
@@ -434,9 +434,9 @@ export function PortalSolicitarExclusaoModal({
                 <p className="text-[11px] text-teal-950 leading-relaxed">
                   Conforme a regulamentação do quadro social, todo pedido de exclusão precisa conter{' '}
                   <strong>assinatura do associado</strong> e{' '}
-                  <strong>cópia de documento de identidade com foto</strong> anexados para validação
-                  jurídica perante a Diretoria. Pedidos sem esses dois itens não são aceitos pelo
-                  sistema.
+                  <strong>fotografia do documento de identidade com foto</strong> (com marca
+                  d&apos;água protetora SACCAMPEC) para validação jurídica perante a Diretoria.
+                  Pedidos sem esses dois itens não são aceitos pelo sistema.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                   <div
@@ -465,9 +465,9 @@ export function PortalSolicitarExclusaoModal({
                     {documentoFile ? (
                       <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
                     ) : (
-                      <Upload className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                      <Camera className="h-3.5 w-3.5 text-amber-600 shrink-0" />
                     )}
-                    <span>2. Cópia do documento: {documentoFile ? 'Anexado' : 'Pendente *'}</span>
+                    <span>2. Foto do documento: {documentoFile ? 'Capturada' : 'Pendente *'}</span>
                   </div>
                 </div>
               </div>
@@ -487,7 +487,8 @@ export function PortalSolicitarExclusaoModal({
                 </div>
                 <p className="text-[11px] text-slate-500">
                   Desenhe sua assinatura no quadro abaixo com o dedo (celular/tablet) ou o mouse do
-                  computador. Clique em "Salvar Assinatura" no próprio quadro para fixá-la.
+                  computador. Clique em &quot;Salvar Assinatura&quot; no próprio quadro para
+                  fixá-la.
                 </p>
                 <div className="border border-slate-300 rounded-lg overflow-hidden bg-white p-2">
                   <SignatureCanvas
@@ -503,34 +504,14 @@ export function PortalSolicitarExclusaoModal({
                 </div>
               </div>
 
-              {/* 2. Cópia do documento de identidade com foto */}
+              {/* 2. Fotografia do documento de identidade com foto (DocumentPhotoUpload) */}
               <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-3 space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label
-                    htmlFor="doc-identidade"
-                    className="text-xs font-bold text-slate-900 flex items-center gap-1.5"
-                  >
-                    <Upload className="h-3.5 w-3.5 text-teal-700" />
-                    Cópia do Documento de Identidade com Foto{' '}
-                    <span className="text-red-500">*</span>
-                  </Label>
-                  {documentoFile && (
-                    <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px] gap-1">
-                      <FileCheck className="h-3 w-3" />
-                      Arquivo selecionado
-                    </Badge>
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-500">
-                  Anexe foto legível ou PDF do seu RG, CNH, carteira profissional ou documento
-                  oficial com foto (máx. 10MB).
-                </p>
-                <Input
-                  id="doc-identidade"
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,application/pdf"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0] || null
+                <DocumentPhotoUpload
+                  label="Foto do Documento de Identidade Oficial (RG ou CNH)"
+                  description="Fotografe o documento (frente ou verso aberto) com a câmera do celular/computador ou envie da galeria. A marca d'água protetora SACCAMPEC é queimada automaticamente na foto."
+                  acceptPdf={false}
+                  file={documentoFile}
+                  onChange={(file) => {
                     setDocumentoFile(file)
                     if (file) {
                       setFormValidationErrors((prev) =>
@@ -538,16 +519,11 @@ export function PortalSolicitarExclusaoModal({
                       )
                     }
                   }}
-                  className="text-xs bg-white"
+                  disabled={submitting}
+                  required
+                  facingMode="environment"
+                  filePrefix="documento_exclusao"
                 />
-                {documentoFile && (
-                  <div className="text-[11px] text-slate-600 flex items-center justify-between bg-white border border-slate-200 rounded px-2 py-1">
-                    <span className="truncate font-medium">{documentoFile.name}</span>
-                    <span className="text-slate-400 shrink-0 ml-2">
-                      {(documentoFile.size / 1024 / 1024).toFixed(2)} MB
-                    </span>
-                  </div>
-                )}
               </div>
 
               {/* Campo livre de Observações / Justificativa */}
