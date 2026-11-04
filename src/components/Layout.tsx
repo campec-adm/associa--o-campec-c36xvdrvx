@@ -298,6 +298,27 @@ export default function Layout() {
     })
     .filter((entry): entry is NavEntry => entry !== null)
 
+  // O perfil atendente NÃO enxerga o grupo "Administração": seus itens permitidos
+  // (Benefícios, Mensalidades, Adesões, Dependentes, Documentos) sobem como itens
+  // diretos do menu. Admin/analista continuam vendo o grupo normalmente.
+  const finalNavEntries: NavEntry[] = []
+  filteredNavEntries.forEach((entry) => {
+    if (entry.type === 'group' && entry.id === 'administracao' && perfil === 'atendente') {
+      entry.items.forEach((sub) => {
+        finalNavEntries.push({
+          type: 'single',
+          to: sub.to,
+          label: sub.label,
+          icon: sub.icon,
+          roles: sub.roles,
+          allowDiretoria: sub.allowDiretoria,
+        })
+      })
+    } else {
+      finalNavEntries.push(entry)
+    }
+  })
+
   const getPageTitle = () => {
     const path = location.pathname
     if (path === '/') return 'Visão Geral & Indicadores'
@@ -369,7 +390,7 @@ export default function Layout() {
       el.removeEventListener('scroll', onScroll)
       resizeObserver.disconnect()
     }
-  }, [checkScrollState, openGroups, filteredNavEntries.length])
+  }, [checkScrollState, openGroups, finalNavEntries.length])
 
   const sidebarContent = (
     <div className="flex h-full min-h-0 flex-col text-slate-100">
@@ -405,7 +426,7 @@ export default function Layout() {
             Navegação Principal
           </p>
           <nav className="space-y-1">
-            {filteredNavEntries.map((entry) => {
+            {finalNavEntries.map((entry) => {
               if (entry.type === 'single') {
                 const Icon = entry.icon
                 const isActive =
@@ -697,7 +718,7 @@ export default function Layout() {
         {/* Footer */}
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.226</span>
+            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.227</span>
             <div className="flex items-center gap-4">
               <span className="text-[#2E9E6B] font-medium">● Base conectada</span>
               <a href="#" className="hover:text-slate-700 hover:underline">

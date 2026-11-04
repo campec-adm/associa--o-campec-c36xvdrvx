@@ -73,6 +73,7 @@ import {
   ExclusionReason,
 } from '@/types/association'
 import { MemberModal } from '@/components/MemberModal'
+import { RegistrarPagamentoManualModal } from '@/components/RegistrarPagamentoManualModal'
 import { DependentDetailModal } from '@/components/DependentDetailModal'
 import { DocumentUploadModal } from '@/components/DocumentUploadModal'
 import { DocumentBatchImportModal } from '@/components/DocumentBatchImportModal'
@@ -142,6 +143,10 @@ export default function MemberDetailPage() {
   const [deleteDocId, setDeleteDocId] = useState<string | null>(null)
   // Indicador de ocupado enquanto o documento é baixado (blob) para abrir em nova aba
   const [openDocBusyId, setOpenDocBusyId] = useState<string | null>(null)
+
+  // Baixa manual de mensalidade na ficha (reaproveita o mesmo modal da tela /mensalidades)
+  const [manualPayOpen, setManualPayOpen] = useState(false)
+  const [paymentForManual, setPaymentForManual] = useState<Payment | null>(null)
 
   const fetchAllDetails = useCallback(async () => {
     if (!id) return
@@ -366,6 +371,11 @@ export default function MemberDetailPage() {
   }
 
   const canDelete = perfil === 'admin' || perfil === 'analista'
+
+  // Baixa manual de mensalidade: mesmas permissões da tela /mensalidades
+  // (admin, analista e atendente). Conciliação Asaas NÃO entra na ficha.
+  const canRegistrarPagamento =
+    (perfil === 'admin' || perfil === 'analista' || perfil === 'atendente') && !isExcluido
 
   // Caminho PRINCIPAL para abrir documento do backend em nova aba: baixa via fetch
   // autenticado dentro do app e abre via URL de blob local (URL.createObjectURL).
@@ -1290,17 +1300,33 @@ export default function MemberDetailPage() {
                           )}
                         </td>
                         <td className="p-2.5 text-right">
-                          {p.status !== 'pago' && member.cpf ? (
-                            <a
-                              href={`/pagamento?cpf=${member.cpf}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 hover:text-teal-900 bg-teal-50 hover:bg-teal-100 px-2 py-1 rounded border border-teal-200 transition-colors"
-                            >
-                              <CreditCard className="h-3 w-3" />
-                              Pagar
-                            </a>
-                          ) : null}
+                          <div className="flex items-center justify-end gap-1">
+                            {p.status !== 'pago' && canRegistrarPagamento && (
+                              <button
+                                type="button"
+                                title="Registrar pagamento manual (regra FIFO) — mesma baixa da tela Mensalidades"
+                                onClick={() => {
+                                  setPaymentForManual(p)
+                                  setManualPayOpen(true)
+                                }}
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-white bg-[#2E9E6B] hover:bg-emerald-600 px-2 py-1 rounded border border-emerald-700/30 transition-colors"
+                              >
+                                <CheckCircle className="h-3 w-3" />
+                                Registrar Pagamento
+                              </button>
+                            )}
+                            {p.status !== 'pago' && member.cpf ? (
+                              <a
+                                href={`/pagamento?cpf=${member.cpf}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 hover:text-teal-900 bg-teal-50 hover:bg-teal-100 px-2 py-1 rounded border border-teal-200 transition-colors"
+                              >
+                                <CreditCard className="h-3 w-3" />
+                                Pagar
+                              </a>
+                            ) : null}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1436,6 +1462,22 @@ export default function MemberDetailPage() {
           </div>
         </TabsContent>
       </Tabs>
+      {/* Baixa manual de mensalidade na ficha (mesmo modal da tela /mensalidades;
+          inclui "Dinheiro (Espécie)" e regra FIFO; sem conciliação Asaas) */}
+      <RegistrarPagamentoManualModal
+        open={manualPayOpen}
+        onOpenChange={setManualPayOpen}
+        membersList={member ? [member] : []}
+        preSelectedMemberId={member?.id}
+        preSelectedPayment={paymentForManual}
+        onSuccess={async () => {
+          setPaymentForManual(null)
+          if (id) {
+            const fresh = await getMemberPayments(id).catch(() => [])
+            setPayments(fresh)
+          }
+        }}
+      />
       {/* Modal Editar */}
       <MemberModal
         open={editModalOpen}

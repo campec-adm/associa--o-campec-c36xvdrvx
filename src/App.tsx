@@ -239,6 +239,20 @@ const App = () => (
               path="/relatorios"
               element={<Navigate to="/retaguarda/relatorios/carga-mensalidades" replace />}
             />
+            {/* Bloqueio da área /admin (painel de Administração): acessível somente a
+                admin e analista. Atendente e demais perfis são redirecionados com aviso. */}
+            <Route
+              path="/admin/*"
+              element={
+                <ProtectedRoute
+                  allowedPerfis={['admin', 'analista']}
+                  redirectTo="/servicos"
+                  deniedMessage="Acesso restrito: a área de Administração é exclusiva de administradores e analistas."
+                >
+                  <Navigate to="/" replace />
+                </ProtectedRoute>
+              }
+            />
           </Route>
 
           {/* Rota não encontrada */}
