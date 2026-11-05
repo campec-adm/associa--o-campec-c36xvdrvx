@@ -536,6 +536,39 @@ routerAdd(
         juros_multa: encargoParcela,
       })
 
+      // Se a forma de cobrança for Dinheiro / Espécie, lançar automaticamente no Financeiro na conta Caixa
+      if (formaCobranca === 'dinheiro' && totalPagoParcela > 0) {
+        try {
+          // Buscar conta do tipo caixa ativa
+          let caixaAccount = null
+          try {
+            caixaAccount = $app.findFirstRecordByFilter(
+              'accounts',
+              "tipo = 'caixa' && ativa = true",
+            )
+          } catch (_) {
+            try {
+              caixaAccount = $app.findFirstRecordByFilter('accounts', "tipo = 'caixa'")
+            } catch (_) {}
+          }
+
+          if (caixaAccount) {
+            const ftxCol = $app.findCollectionByNameOrId('finance_transactions')
+            const ftx = new Record(ftxCol)
+            ftx.set('conta', caixaAccount.id)
+            ftx.set('tipo', 'entrada')
+            ftx.set('valor', totalPagoParcela)
+            ftx.set('data', dataPagamentoIso)
+            ftx.set('descricao', `Mensalidade ${currentComp} - ${memberNome} (dinheiro/espécie)`)
+            ftx.set('origem', 'mensalidade')
+            ftx.set('mensalidade', recToSave.id)
+            $app.save(ftx)
+          }
+        } catch (errTx) {
+          console.log('[FINANCE_TX] Erro ao registrar entrada no caixa:', errTx)
+        }
+      }
+
       currentComp = addMonths(currentComp, 1)
     }
 

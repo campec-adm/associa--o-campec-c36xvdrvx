@@ -18,6 +18,9 @@ import EmployeesPage from '@/pages/EmployeesPage'
 import DependentsPage from '@/pages/DependentsPage'
 import DocumentsPage from '@/pages/DocumentsPage'
 import PaymentsPage from '@/pages/PaymentsPage'
+import { FinanceiroPage } from '@/pages/finance/FinanceiroPage'
+import { BanksPage } from '@/pages/finance/BanksPage'
+import { AccountsPage } from '@/pages/finance/AccountsPage'
 import BenefitsPage from '@/pages/BenefitsPage'
 import ServicesPage from '@/pages/ServicesPage'
 import AgendaPage from '@/pages/AgendaPage'
@@ -157,6 +160,43 @@ const App = () => (
             {/* 5. Agenda de Serviços & Atendimentos */}
             <Route path="/agenda" element={<AgendaPage />} />
             <Route path="/servicos" element={<ServicesPage />} />
+            {/* Módulo Financeiro: restrito a admin e analista (atendente NÃO vê nem acessa) */}
+            <Route
+              path="/financeiro"
+              element={
+                <ProtectedRoute
+                  allowedPerfis={['admin', 'analista']}
+                  redirectTo="/servicos"
+                  deniedMessage="Acesso restrito: a área Financeira é exclusiva de administradores e analistas."
+                >
+                  <FinanceiroPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/financeiro/bancos"
+              element={
+                <ProtectedRoute
+                  allowedPerfis={['admin', 'analista']}
+                  redirectTo="/servicos"
+                  deniedMessage="Acesso restrito: o cadastro de bancos é exclusivo de administradores e analistas."
+                >
+                  <BanksPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/financeiro/contas"
+              element={
+                <ProtectedRoute
+                  allowedPerfis={['admin', 'analista']}
+                  redirectTo="/servicos"
+                  deniedMessage="Acesso restrito: o cadastro de contas financeiras é exclusivo de administradores e analistas."
+                >
+                  <AccountsPage />
+                </ProtectedRoute>
+              }
+            />
             {/* 6. Retaguarda (Somente Admin): Usuários, Motivos de Exclusão, Perfis e Exportação de Dados */}
             <Route
               path="/usuarios"

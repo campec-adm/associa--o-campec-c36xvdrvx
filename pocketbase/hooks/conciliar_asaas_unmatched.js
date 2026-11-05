@@ -263,6 +263,45 @@ routerAdd(
     }
     $app.save(unmatchedRec)
 
+    // Lançamento financeiro automático na conta Asaas (tipo virtual)
+    try {
+      let asaasAccount = null
+      try {
+        asaasAccount = $app.findFirstRecordByFilter(
+          'accounts',
+          "tipo = 'virtual' && apelido ~ 'Asaas' && ativa = true",
+        )
+      } catch (_) {
+        try {
+          asaasAccount = $app.findFirstRecordByFilter(
+            'accounts',
+            "tipo = 'virtual' && ativa = true",
+          )
+        } catch (_) {}
+      }
+
+      if (asaasAccount) {
+        const totalConciliado = paymentToUpdate.getFloat('valor_total_pago') || paidValue || 105.0
+        const memberDesc = candidateMember
+          ? candidateMember.getString('nome')
+          : unmatchedRec.getString('customer_name') || 'Associado'
+        const compDesc = (paymentToUpdate.getString('mes_referencia') || '').substring(0, 7)
+
+        const ftxCol = $app.findCollectionByNameOrId('finance_transactions')
+        const ftx = new Record(ftxCol)
+        ftx.set('conta', asaasAccount.id)
+        ftx.set('tipo', 'entrada')
+        ftx.set('valor', totalConciliado)
+        ftx.set('data', paymentToUpdate.getString('data_pagamento') || new Date().toISOString())
+        ftx.set('descricao', `Mensalidade ${compDesc} - ${memberDesc} (conciliação Asaas)`)
+        ftx.set('origem', 'mensalidade')
+        ftx.set('mensalidade', paymentToUpdate.id)
+        $app.save(ftx)
+      }
+    } catch (errTx) {
+      console.log('[FINANCE_TX] Erro ao registrar entrada Asaas:', errTx)
+    }
+
     return e.json(200, {
       success: true,
       message: 'Mensalidade baixada e conciliada com sucesso!',

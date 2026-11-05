@@ -820,3 +820,54 @@ export interface LegalCase {
     total: number
   }
 }
+
+// ==========================================
+// MÓDULO FINANCEIRO (Etapa A: Bancos e Contas)
+// ==========================================
+
+export interface Bank {
+  id: string
+  nome: string
+  codigo: string
+  created: string
+  updated: string
+}
+
+export type AccountTipo = 'corrente' | 'virtual' | 'caixa'
+
+export interface Account {
+  id: string
+  apelido: string
+  banco?: string
+  tipo: AccountTipo
+  saldo_inicial: number
+  data_referencia?: string
+  ativa: boolean
+  created: string
+  updated: string
+  expand?: {
+    banco?: Bank
+  }
+}
+
+export type FinanceTransactionTipo = 'entrada' | 'saida'
+export type FinanceTransactionOrigem = 'mensalidade' | 'transferencia' | 'manual'
+
+export interface FinanceTransaction {
+  id: string
+  conta: string
+  tipo: FinanceTransactionTipo
+  valor: number
+  data: string
+  descricao: string
+  categoria?: string
+  origem: FinanceTransactionOrigem
+  transferencia_vinculada_id?: string
+  mensalidade?: string
+  created: string
+  updated: string
+  expand?: {
+    conta?: Account
+    mensalidade?: Payment
+  }
+}

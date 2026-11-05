@@ -28,6 +28,10 @@ import {
   BarChart3,
   FileSpreadsheet,
   Scale,
+  Landmark,
+  Building2,
+  Wallet,
+  ArrowLeftRight,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { isUserDiretoriaOrAdmin } from '@/services/notifications'
@@ -216,6 +220,32 @@ export default function Layout() {
     },
     {
       type: 'group',
+      id: 'financeiro',
+      label: 'Financeiro',
+      icon: Landmark,
+      items: [
+        {
+          to: '/financeiro',
+          label: 'Visão Geral & Saldos',
+          icon: Scale,
+          roles: ['admin', 'analista'],
+        },
+        {
+          to: '/financeiro/bancos',
+          label: 'Bancos',
+          icon: Building2,
+          roles: ['admin', 'analista'],
+        },
+        {
+          to: '/financeiro/contas',
+          label: 'Contas',
+          icon: Wallet,
+          roles: ['admin', 'analista'],
+        },
+      ],
+    },
+    {
+      type: 'group',
       id: 'retaguarda',
       label: 'Retaguarda',
       icon: ShieldAlert,
@@ -343,6 +373,9 @@ export default function Layout() {
     if (path.startsWith('/exportacao')) return 'Exportação de Dados & Backup'
     if (path.startsWith('/retaguarda/importacao') || path.startsWith('/importacao'))
       return 'Importação de Dados & Carga de Bases'
+    if (path.startsWith('/financeiro/bancos')) return 'Cadastro de Bancos'
+    if (path.startsWith('/financeiro/contas')) return 'Contas Financeiras'
+    if (path.startsWith('/financeiro')) return 'Módulo Financeiro & Saldos'
     if (path.startsWith('/retaguarda/relatorios') || path.startsWith('/relatorios'))
       return 'Relatórios Administrativos'
     return 'Gestão de Associação'
@@ -718,7 +751,7 @@ export default function Layout() {
         {/* Footer */}
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.230</span>
+            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.231</span>
             <div className="flex items-center gap-4">
               <span className="text-[#2E9E6B] font-medium">● Base conectada</span>
               <a href="#" className="hover:text-slate-700 hover:underline">
