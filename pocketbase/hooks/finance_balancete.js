@@ -270,8 +270,88 @@ routerAdd(
         continue
       }
 
-      // 2. Se for PAGAMENTO (saída): entra JÁ CLASSIFICADA
+      // 2. Se for PAGAMENTO (saída): tentar casar com despesa recorrente prevista antes de criar nova
       if (tipo === 'saida') {
+        const mesCompetencia = dataIso.substring(0, 7) // 'YYYY-MM'
+        let txPrevistaCasada = null
+
+        try {
+          const candidatasPrevistas = $app.findRecordsByFilter(
+            'finance_transactions',
+            `conta = "${contaId}" && tipo = "saida" && status_pagamento = "pendente" && competencia = "${mesCompetencia}"`,
+            '-created',
+            50,
+            0,
+          )
+
+          const descNormLinha = normalizeTextComp(descricao)
+          const fornNormLinha = normalizeTextComp(fornecedor || '')
+
+          for (let cIdx = 0; cIdx < candidatasPrevistas.length; cIdx++) {
+            const cand = candidatasPrevistas[cIdx]
+            const candValor = cand.getFloat('valor')
+            const candForn = normalizeTextComp(cand.getString('fornecedor') || '')
+            const candDesc = normalizeTextComp(cand.getString('descricao') || '')
+
+            const valorMatch = Math.abs(candValor - valor) < 0.05
+            const textoMatch =
+              (candForn &&
+                (descNormLinha.includes(candForn) ||
+                  fornNormLinha.includes(candForn) ||
+                  candForn.includes(fornNormLinha))) ||
+              (candDesc && (descNormLinha.includes(candDesc) || candDesc.includes(descNormLinha)))
+
+            if (valorMatch && textoMatch) {
+              txPrevistaCasada = cand
+              break
+            }
+            if (!txPrevistaCasada && textoMatch && candForn.length >= 4) {
+              txPrevistaCasada = cand
+            }
+            if (!txPrevistaCasada && valorMatch && candidatasPrevistas.length === 1) {
+              txPrevistaCasada = cand
+            }
+          }
+        } catch (eMatch) {
+          console.warn('[finance_balancete] Erro ao buscar previsão para saída:', eMatch)
+        }
+
+        if (txPrevistaCasada) {
+          // BAIXA AUTOMÁTICA NA PREVISTA
+          txPrevistaCasada.set('status_pagamento', 'pago')
+          txPrevistaCasada.set('data_pagamento_efetiva', dataIso)
+          txPrevistaCasada.set('valor', valor)
+          txPrevistaCasada.set('extrato_fingerprint', fingerprint)
+          if (fornecedor && !txPrevistaCasada.getString('fornecedor')) {
+            txPrevistaCasada.set('fornecedor', fornecedor)
+          }
+          if (item.categoria_rel_id) txPrevistaCasada.set('categoria_rel', item.categoria_rel_id)
+          if (item.subcategoria_rel_id)
+            txPrevistaCasada.set('subcategoria_rel', item.subcategoria_rel_id)
+          txPrevistaCasada.set(
+            'observacao',
+            `${txPrevistaCasada.getString('observacao') || ''} [Baixado via balancete em ${dataIso.substring(0, 10)}]`.trim(),
+          )
+          $app.save(txPrevistaCasada)
+
+          const recId = txPrevistaCasada.getString('recorrente')
+          if (recId) {
+            try {
+              const rec = $app.findRecordById('finance_recurring_expenses', recId)
+              if (rec) {
+                rec.set('ultimo_valor_efetivado', valor)
+                $app.save(rec)
+              }
+            } catch (_) {}
+          }
+
+          existingFingerprints[fingerprint] = true
+          totalImportadas++
+          totalDespesasClassificadas++
+          continue
+        }
+
+        // Sem prevista para casar -> cria lançamento normal
         const ftx = new Record(txCol)
         ftx.set('conta', contaId)
         ftx.set('tipo', 'saida')

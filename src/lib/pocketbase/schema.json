@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-05T21:15:15.235Z",
+  "generatedAt": "2026-11-05T23:14:46.650Z",
   "collections": [
     {
       "name": "users",
@@ -3478,10 +3478,37 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "recorrente",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "finance_recurring_expenses"
+        },
+        {
+          "name": "status_pagamento",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["pago", "pendente", "cancelado"]
+        },
+        {
+          "name": "competencia",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_pagamento_efetiva",
+          "type": "date",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
-        "CREATE INDEX `idx_fintx_fingerprint` ON `finance_transactions` (extrato_fingerprint)"
+        "CREATE INDEX `idx_fintx_fingerprint` ON `finance_transactions` (extrato_fingerprint)",
+        "CREATE INDEX `idx_fintx_recorrente_comp` ON `finance_transactions` (recorrente, competencia)"
       ]
     },
     {
@@ -3702,6 +3729,127 @@
         "CREATE INDEX idx_revisao_status ON finance_extrato_revisao (status)",
         "CREATE INDEX idx_revisao_fingerprint ON finance_extrato_revisao (extrato_fingerprint)",
         "CREATE INDEX idx_revisao_conta ON finance_extrato_revisao (conta)"
+      ]
+    },
+    {
+      "name": "finance_recurring_expenses",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
+        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
+        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
+        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
+        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')"
+      },
+      "fields": [
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "favorecido",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tipo_valor",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["fixo", "variavel"]
+        },
+        {
+          "name": "valor_base",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "conta",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "accounts"
+        },
+        {
+          "name": "categoria_rel",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "finance_categories"
+        },
+        {
+          "name": "subcategoria_rel",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "finance_subcategories"
+        },
+        {
+          "name": "dia_vencimento",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "periodicidade",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["mensal"]
+        },
+        {
+          "name": "data_inicio",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "data_fim",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ativa",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ultimo_valor_efetivado",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_finrec_ativa ON finance_recurring_expenses (ativa)",
+        "CREATE INDEX idx_finrec_conta ON finance_recurring_expenses (conta)",
+        "CREATE INDEX idx_finrec_dia ON finance_recurring_expenses (dia_vencimento)"
       ]
     }
   ]

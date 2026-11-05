@@ -914,6 +914,35 @@ export interface ExtratoRevisaoItem {
   }
 }
 
+export type FinanceRecurringTipoValor = 'fixo' | 'variavel'
+export type FinanceRecurringPeriodicidade = 'mensal'
+export type FinanceTransactionStatusPagamento = 'pendente' | 'pago' | 'cancelado'
+
+export interface FinanceRecurringExpense {
+  id: string
+  descricao: string
+  favorecido?: string
+  tipo_valor: FinanceRecurringTipoValor
+  valor_base: number
+  ultimo_valor_efetivado: number
+  conta: string
+  categoria_rel?: string
+  subcategoria_rel?: string
+  dia_vencimento: number
+  periodicidade: FinanceRecurringPeriodicidade
+  data_inicio: string
+  data_fim?: string
+  ativa: boolean
+  observacao?: string
+  created: string
+  updated: string
+  expand?: {
+    conta?: Account
+    categoria_rel?: FinanceCategory
+    subcategoria_rel?: FinanceSubcategory
+  }
+}
+
 export interface FinanceTransaction {
   id: string
   conta: string
@@ -930,6 +959,10 @@ export interface FinanceTransaction {
   origem: FinanceTransactionOrigem
   transferencia_vinculada_id?: string
   mensalidade?: string
+  recorrente?: string
+  competencia?: string
+  status_pagamento?: FinanceTransactionStatusPagamento
+  data_pagamento_efetiva?: string
   created: string
   updated: string
   expand?: {
@@ -937,5 +970,6 @@ export interface FinanceTransaction {
     mensalidade?: Payment
     categoria_rel?: FinanceCategory
     subcategoria_rel?: FinanceSubcategory
+    recorrente?: FinanceRecurringExpense
   }
 }

@@ -376,20 +376,94 @@ routerAdd(
       const chosenMemberId = item.candidatoEscolhidoId || null
 
       if (tipo === 'saida') {
-        // Toda SAÍDA vai para fila de despesas pendentes de classificação em finance_extrato_revisao
-        const rev = new Record(revCol)
-        rev.set('conta', contaId)
-        rev.set('tipo', 'saida')
-        rev.set('valor', valor)
-        rev.set('data', dataIso)
-        rev.set('descricao', descricao)
-        rev.set('extrato_fingerprint', fingerprint)
-        rev.set('status', 'pendente')
-        rev.set('motivo_revisao', 'despesa_pendente')
-        $app.save(rev)
+        // 1. TENTAR CASAR COM DESPESA RECORRENTE PREVISTA/PENDENTE
+        // Critério: mesma conta, mesmo mês de competência (YYYY-MM), e valor compatível (ou favorecido/descrição compatível)
+        const mesCompetencia = dataIso.substring(0, 7) // 'YYYY-MM'
+        let txPrevistaCasada = null
 
-        despesasPendentesCount++
-        aplicadasCount++
+        try {
+          const candidatasPrevistas = $app.findRecordsByFilter(
+            'finance_transactions',
+            `conta = "${contaId}" && tipo = "saida" && status_pagamento = "pendente" && competencia = "${mesCompetencia}"`,
+            '-created',
+            50,
+            0,
+          )
+
+          const descNormLinha = normalizeTextComp(descricao)
+
+          for (let cIdx = 0; cIdx < candidatasPrevistas.length; cIdx++) {
+            const cand = candidatasPrevistas[cIdx]
+            const candValor = cand.getFloat('valor')
+            const candForn = normalizeTextComp(cand.getString('fornecedor') || '')
+            const candDesc = normalizeTextComp(cand.getString('descricao') || '')
+
+            // Casamento exato de valor E (favorecido em comum OU descrição em comum)
+            const valorMatch = Math.abs(candValor - valor) < 0.05
+            const textoMatch =
+              (candForn &&
+                (descNormLinha.includes(candForn) || candForn.includes(descNormLinha))) ||
+              (candDesc && (descNormLinha.includes(candDesc) || candDesc.includes(descNormLinha)))
+
+            // Se valor bate e texto bate, match perfeito!
+            if (valorMatch && textoMatch) {
+              txPrevistaCasada = cand
+              break
+            }
+            // Se só o texto bate com forte correspondência e a recorrente é variável (candValor <= 0 ou valor diferente)
+            if (!txPrevistaCasada && textoMatch && candForn.length >= 4) {
+              txPrevistaCasada = cand
+            }
+            // Se só o valor bate e tem apenas uma candidata prevista na conta
+            if (!txPrevistaCasada && valorMatch && candidatasPrevistas.length === 1) {
+              txPrevistaCasada = cand
+            }
+          }
+        } catch (eMatch) {
+          console.warn('[finance_extrato] Erro ao buscar previsão para saída:', eMatch)
+        }
+
+        if (txPrevistaCasada) {
+          // BAIXA AUTOMÁTICA NA DESPESA PREVISTA (Sem duplicar!)
+          txPrevistaCasada.set('status_pagamento', 'pago')
+          txPrevistaCasada.set('data_pagamento_efetiva', dataIso)
+          txPrevistaCasada.set('valor', valor)
+          txPrevistaCasada.set('extrato_fingerprint', fingerprint)
+          txPrevistaCasada.set(
+            'observacao',
+            `${txPrevistaCasada.getString('observacao') || ''} [Baixado automaticamente via extrato ${contaRec.getString('apelido')} em ${dataIso.substring(0, 10)}]`.trim(),
+          )
+          $app.save(txPrevistaCasada)
+
+          // Atualizar último valor efetivado na recorrente
+          const recId = txPrevistaCasada.getString('recorrente')
+          if (recId) {
+            try {
+              const rec = $app.findRecordById('finance_recurring_expenses', recId)
+              if (rec) {
+                rec.set('ultimo_valor_efetivado', valor)
+                $app.save(rec)
+              }
+            } catch (_) {}
+          }
+
+          aplicadasCount++
+        } else {
+          // Sem previsão casada -> Toda SAÍDA não casada vai para fila de despesas pendentes de classificação em finance_extrato_revisao
+          const rev = new Record(revCol)
+          rev.set('conta', contaId)
+          rev.set('tipo', 'saida')
+          rev.set('valor', valor)
+          rev.set('data', dataIso)
+          rev.set('descricao', descricao)
+          rev.set('extrato_fingerprint', fingerprint)
+          rev.set('status', 'pendente')
+          rev.set('motivo_revisao', 'despesa_pendente')
+          $app.save(rev)
+
+          despesasPendentesCount++
+          aplicadasCount++
+        }
       } else {
         // ENTRADA:
         if ((classificacao === 'casada' || item.forcarBaixa) && chosenMemberId) {

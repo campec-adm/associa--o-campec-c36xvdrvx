@@ -22,6 +22,7 @@ import { FinanceiroPage } from '@/pages/finance/FinanceiroPage'
 import { BanksPage } from '@/pages/finance/BanksPage'
 import { AccountsPage } from '@/pages/finance/AccountsPage'
 import { DespesasPage } from '@/pages/finance/DespesasPage'
+import { DespesasRecorrentesPage } from '@/pages/finance/DespesasRecorrentesPage'
 import { CategoriasPage } from '@/pages/finance/CategoriasPage'
 import BenefitsPage from '@/pages/BenefitsPage'
 import ServicesPage from '@/pages/ServicesPage'
@@ -208,6 +209,18 @@ const App = () => (
                   deniedMessage="Acesso restrito: a gestão de despesas é exclusiva de administradores e analistas."
                 >
                   <DespesasPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/financeiro/recorrentes"
+              element={
+                <ProtectedRoute
+                  allowedPerfis={['admin', 'analista']}
+                  redirectTo="/servicos"
+                  deniedMessage="Acesso restrito: a gestão de despesas recorrentes é exclusiva de administradores e analistas."
+                >
+                  <DespesasRecorrentesPage />
                 </ProtectedRoute>
               }
             />
