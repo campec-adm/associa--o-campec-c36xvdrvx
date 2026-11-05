@@ -13,7 +13,37 @@ export function normalizeLegacyEncoding(text: string): string {
   if (!text) return ''
   let s = String(text)
 
-  // Mapeamentos comuns de mojibake / caracteres corrompidos
+  // 1. Des-escapar entidades HTML ('&amp;' -> '&', '&lt;' -> '<', '&gt;' -> '>', '&quot;' -> '"', '&#39;' -> "'")
+  s = s
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+
+  // Casos específicos conhecidos
+  s = s.replace(/DI-PLUSáAGIL/gi, 'DI-PLUS AGIL')
+
+  // 2. Sequências compostas de mojibake DOS/CP437 e UTF-8 mal interpretado
+  // Sequência 'Ã├' -> 'Ç' (ex: APLICAÃ├O -> APLICAÇÃO)
+  s = s.replace(/Ã├/g, 'Ç')
+
+  // CP437 box drawing characters mapeados diretamente:
+  // '├' -> 'Ã'
+  // '┴' -> 'Á'
+  // '╔' -> 'É'
+  // '╩' -> 'Ê'
+  // '╙' -> 'Ó'
+  // '║' -> 'º'
+  s = s
+    .replace(/├/g, 'Ã')
+    .replace(/┴/g, 'Á')
+    .replace(/╔/g, 'É')
+    .replace(/╩/g, 'Ê')
+    .replace(/╙/g, 'Ó')
+    .replace(/║/g, 'º')
+
+  // Casos de palavras com caracteres '?' ou corrompidos específicos
   const replacements: Array<[RegExp, string]> = [
     [/S[Ë?]CIO/gi, 'SÓCIO'],
     [/S[Ë?]cios/gi, 'Sócios'],
@@ -73,7 +103,7 @@ export function normalizeLegacyEncoding(text: string): string {
     s = s.replace(pattern, rep)
   }
 
-  // Substituições genéricas de caracteres UTF-8 desconfigurados
+  // 3. Substituições genéricas de pares UTF-8 interpretados como Windows-1252 (Ã + byte)
   s = s
     .replace(/Ã¡/g, 'á')
     .replace(/Ã /g, 'à')
@@ -87,18 +117,65 @@ export function normalizeLegacyEncoding(text: string): string {
     .replace(/Ã´/g, 'ô')
     .replace(/Ãº/g, 'ú')
     .replace(/Ã§/g, 'ç')
-    .replace(/Ã/g, 'Á')
+    .replace(/Ã/g, 'Á')
     .replace(/Ã€/g, 'À')
     .replace(/Ãƒ/g, 'Ã')
     .replace(/Ã‚/g, 'Â')
     .replace(/Ã‰/g, 'É')
     .replace(/ÃŠ/g, 'Ê')
-    .replace(/Ã/g, 'Í')
-    .replace(/Ã"/g, 'Ó')
+    .replace(/Ã/g, 'Í')
+    .replace(/Ã“/g, 'Ó')
     .replace(/Ã•/g, 'Õ')
     .replace(/Ã”/g, 'Ô')
     .replace(/Ãš/g, 'Ú')
     .replace(/Ã‡/g, 'Ç')
+
+  // 4. 'Ã' isolado antes de maiúscula -> 'Ç' (ex.: GONÇALVES -> GONÃALVES -> GONÇALVES, SERVIÇOS -> SERVIÃOS -> SERVIÇOS)
+  // Regra: quando 'Ã' estiver entre duas letras maiúsculas ou antes de uma maiúscula que não seja 'O' no final de palavra (ex.: Ã O)
+  // Mas cuidado: 'Ã' seguido de 'O' forma 'ÃO' (ex: REUNIÃO, APLICAÇÃO).
+  // Portanto: se 'Ã' for seguido de 'O', 'E', 'A' vogal acentuada (ex: ÃƒO), trata como Ã. Se for seguido de consoante maiúscula ou no meio de GONÃALVES (Ã seguido de A-Z exceto O no final), mapeia para Ç:
+  // Ex: GONÃALVES (Ã antes de A? Não, GONÇALVES tem Ç antes de A! GONÃALVES -> GONÇALVES)
+  // No mojibake CP437/1252, 'Ç' (cédula maiúscula) vira 'Ã' ou 'Ã‡' ou '├'.
+  // Se 'Ã' precede [A-Z] e NÃO é parte de término 'ÃO' nem 'ÃES', muitas vezes é um Ç corrompido:
+  // ex.: GONÃALVES -> 'Ã' seguido de 'A'. SERVIÃOS -> 'Ã' seguido de 'O'?? Espere: SERVIÇOS -> SERVIÃO? Não, SERVIÇOS vira SERVIÃOS se Ç virou Ã.
+  // Vamos analisar especificamente:
+  s = s.replace(/GONÃALVES/g, 'GONÇALVES')
+  s = s.replace(/SERVIÃOS/g, 'SERVIÇOS')
+  s = s.replace(/SERVIÃO/g, 'SERVIÇO')
+  s = s.replace(/FRANÃA/g, 'FRANÇA')
+  s = s.replace(/POUPANÃA/g, 'POUPANÇA')
+  s = s.replace(/GRAÃA/g, 'GRAÇA')
+
+  // Regra geral para 'Ã' isolado antes de vogal/consoante maiúscula que seja Ç (ex: antes de A, E, I, O, U onde faz sentido Ç)
+  // ex: [B-DF-HJ-NP-TV-Z]Ã[A-Z] onde não é Ã seguido de O/E
+  // Se for palavra toda em maiúsculas com Ã no meio que não seja terminação ÃO:
+  s = s.replace(/([A-Z])Ã([A-Z])/g, (match, p1, p2) => {
+    if (p2 === 'O' || p2 === 'E') {
+      // Se for término como REUNIÃ-O -> REUNIÃO
+      return `${p1}Ã${p2}`
+    }
+    return `${p1}Ç${p2}`
+  })
+
+  // 5. Vogais acentuadas minúsculas dentro de texto todo-em-maiúsculas -> versão maiúscula
+  // Ex.: "APLICAÇÃO RF LP CORP", "SALÁRIO", "REUNIÃO", se vier "APLICAçãO" ou "SALáRIO" ou "REUNIãO"
+  // Detecta se a string em volta é predominantemente maiúscula (ex.: sem letras minúsculas sem acento)
+  const hasLowerPlainLetters = /[a-z]/.test(s.replace(/[áàãâéêíóõôúç]/g, ''))
+  if (!hasLowerPlainLetters) {
+    s = s
+      .replace(/á/g, 'Á')
+      .replace(/à/g, 'À')
+      .replace(/ã/g, 'Ã')
+      .replace(/â/g, 'Â')
+      .replace(/é/g, 'É')
+      .replace(/ê/g, 'Ê')
+      .replace(/í/g, 'Í')
+      .replace(/ó/g, 'Ó')
+      .replace(/õ/g, 'Õ')
+      .replace(/ô/g, 'Ô')
+      .replace(/ú/g, 'Ú')
+      .replace(/ç/g, 'Ç')
+  }
 
   // Limpa espaços duplicados
   return s.replace(/\s+/g, ' ').trim()
@@ -334,17 +411,25 @@ export function parseBalanceteCsv(csvText: string): ParsedBalanceteResult {
 
     const isSpecialRow = isSaldoAbertura || isSaldoFechamento
 
-    // Se a linha não tem conta e não tem data nem valor, pular
-    if (!conta && !mesProd && !dataPagto && pagamentoRaw === 0 && depositoRaw === 0) {
+    // Se a linha não tem conta nem mês nem data nem valores (nem mesmo saldo) e não for especial, pular
+    if (
+      !isSpecialRow &&
+      !conta &&
+      !mesProd &&
+      !dataPagto &&
+      pagamentoRaw === 0 &&
+      depositoRaw === 0 &&
+      saldoRaw === 0
+    ) {
       continue
     }
 
     parsedRows.push({
       index: i,
-      mesProd: mesProd || 'GERAL',
+      mesProd: mesProd || '',
       vencimento: vencimento ? parseExtratoDate(vencimento) : '',
       dataPagto: dataPagto ? parseExtratoDate(dataPagto) : '',
-      conta: conta || 'SEM CONTA',
+      conta: conta || '',
       categoria: categoria,
       subcateg: subcateg,
       favorecido: favorecido,
@@ -355,6 +440,44 @@ export function parseBalanceteCsv(csvText: string): ParsedBalanceteResult {
       isSaldoFechamento,
       isSpecialRow,
     })
+  }
+
+  // Atribuir conta e mês às linhas especiais que vieram sem conta/mês:
+  // - "SALDO DE ABERTURA": herda conta e mês do PRÓXIMO bloco de movimento abaixo (j > k com conta definida)
+  // - "SALDO" (fechamento): herda conta e mês do ÚLTIMO bloco de movimento acima (j < k com conta definida)
+  for (let k = 0; k < parsedRows.length; k++) {
+    const row = parsedRows[k]
+    if (row.isSpecialRow) {
+      if (!row.conta || !row.mesProd) {
+        if (row.isSaldoAbertura) {
+          // Busca o próximo bloco de movimento abaixo
+          for (let next = k + 1; next < parsedRows.length; next++) {
+            const nextRow = parsedRows[next]
+            if (nextRow.conta && (!nextRow.isSpecialRow || nextRow.mesProd)) {
+              if (!row.conta) row.conta = nextRow.conta
+              if (!row.mesProd && nextRow.mesProd) row.mesProd = nextRow.mesProd
+              break
+            }
+          }
+        } else if (row.isSaldoFechamento) {
+          // Busca o último bloco de movimento acima
+          for (let prev = k - 1; prev >= 0; prev--) {
+            const prevRow = parsedRows[prev]
+            if (prevRow.conta && (!prevRow.isSpecialRow || prevRow.mesProd)) {
+              if (!row.conta) row.conta = prevRow.conta
+              if (!row.mesProd && prevRow.mesProd) row.mesProd = prevRow.mesProd
+              break
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Garantir fallback caso ainda tenha restado alguma linha sem conta/mês
+  for (const row of parsedRows) {
+    if (!row.conta) row.conta = 'SEM CONTA'
+    if (!row.mesProd) row.mesProd = 'GERAL'
   }
 
   // Agrupar por conta e por mês

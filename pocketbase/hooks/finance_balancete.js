@@ -6,43 +6,37 @@ routerAdd(
   'POST',
   '/backend/v1/finance/balancete/executar',
   (e) => {
-    // Normalização robusta de texto legado para encoding corrompido (CP1252 / ISO-8859-1 lido como UTF-8)
+    // Normalização robusta de texto legado para encoding corrompido (CP1252 / ISO-8859-1 / CP437 lido como UTF-8)
     const normalizeLegacyEncoding = (str) => {
       if (!str) return ''
       let s = String(str)
 
-      // Casos específicos conhecidos do balancete CAMPEC
-      s = s.replace(/APLICA[AÁ]├O/gi, 'APLICAÇÃO')
-      s = s.replace(/APLICA[AÁ]\?O/gi, 'APLICAÇÃO')
-      s = s.replace(/DI-PLUSáAGIL/gi, 'DI-PLUS AGIL')
-      s = s.replace(/AUTORIZA[AÁ]\?O/gi, 'AUTORIZAÇÃO')
-      s = s.replace(/AUTORIZA[AÁ]├O/gi, 'AUTORIZAÇÃO')
-      s = s.replace(/RESCIS[AÁ]\?O/gi, 'RESCISÃO')
-      s = s.replace(/RESCIS[AÁ]├O/gi, 'RESCISÃO')
-      s = s.replace(/GRATIFICA[AÁ]\?O/gi, 'GRATIFICAÇÃO')
-      s = s.replace(/GRATIFICA[AÁ]├O/gi, 'GRATIFICAÇÃO')
-      s = s.replace(/CONTRIBUI[AÁ]\?O/gi, 'CONTRIBUIÇÃO')
-      s = s.replace(/CONTRIBUI[AÁ]├O/gi, 'CONTRIBUIÇÃO')
-      s = s.replace(/DEVOLU[AÁ]\?O/gi, 'DEVOLUÇÃO')
-      s = s.replace(/DEVOLU[AÁ]├O/gi, 'DEVOLUÇÃO')
-      s = s.replace(/RESTITUI[AÁ]\?O/gi, 'RESTITUIÇÃO')
-      s = s.replace(/RESTITUI[AÁ]├O/gi, 'RESTITUIÇÃO')
-      s = s.replace(/INDENIZA[AÁ]\?O/gi, 'INDENIZAÇÃO')
-      s = s.replace(/INDENIZA[AÁ]├O/gi, 'INDENIZAÇÃO')
-      s = s.replace(/MANUTEN[AÁ]\?O/gi, 'MANUTENÇÃO')
-      s = s.replace(/MANUTEN[AÁ]├O/gi, 'MANUTENÇÃO')
-      s = s.replace(/PRESTA[AÁ]\?O/gi, 'PRESTAÇÃO')
-      s = s.replace(/PRESTA[AÁ]├O/gi, 'PRESTAÇÃO')
-      s = s.replace(/LOCA[AÁ]\?O/gi, 'LOCAÇÃO')
-      s = s.replace(/LOCA[AÁ]├O/gi, 'LOCAÇÃO')
-
-      // Mapeamento geral de caracteres mojibake comuns
+      // 1. Entidades HTML
       s = s
-        .replace(/Á\?/g, 'ÃO')
-        .replace(/Á\?O/g, 'ÃO')
-        .replace(/Á├O/g, 'AÇÃO')
-        .replace(/á/g, ' ')
-        .replace(/├/g, 'Ç')
+        .replace(/&amp;/gi, '&')
+        .replace(/&lt;/gi, '<')
+        .replace(/&gt;/gi, '>')
+        .replace(/&quot;/gi, '"')
+        .replace(/&#39;/gi, "'")
+
+      // Casos específicos conhecidos
+      s = s.replace(/DI-PLUSáAGIL/gi, 'DI-PLUS AGIL')
+
+      // 2. Sequências compostas de mojibake DOS/CP437
+      s = s.replace(/Ã├/g, 'Ç')
+
+      // Mapeamento de CP437 box drawing characters:
+      // '├' -> 'Ã', '┴' -> 'Á', '╔' -> 'É', '╩' -> 'Ê', '╙' -> 'Ó', '║' -> 'º'
+      s = s
+        .replace(/├/g, 'Ã')
+        .replace(/┴/g, 'Á')
+        .replace(/╔/g, 'É')
+        .replace(/╩/g, 'Ê')
+        .replace(/╙/g, 'Ó')
+        .replace(/║/g, 'º')
+
+      // Mapeamento geral de caracteres mojibake comuns UTF-8 / Windows-1252
+      s = s
         .replace(/Ã¡/g, 'á')
         .replace(/Ã©/g, 'é')
         .replace(/Ã­/g, 'í')
@@ -65,6 +59,40 @@ routerAdd(
         .replace(/ÃŠ/g, 'Ê')
         .replace(/Ã”/g, 'Ô')
         .replace(/Ã‡/g, 'Ç')
+
+      // Palavras conhecidas com 'Ã' isolado que é 'Ç'
+      s = s.replace(/GONÃALVES/g, 'GONÇALVES')
+      s = s.replace(/SERVIÃOS/g, 'SERVIÇOS')
+      s = s.replace(/SERVIÃO/g, 'SERVIÇO')
+      s = s.replace(/FRANÃA/g, 'FRANÇA')
+      s = s.replace(/POUPANÃA/g, 'POUPANÇA')
+      s = s.replace(/GRAÃA/g, 'GRAÇA')
+
+      // 'Ã' entre maiúsculas que não seja terminação ÃO/ÃE
+      s = s.replace(/([A-Z])Ã([A-Z])/g, (match, p1, p2) => {
+        if (p2 === 'O' || p2 === 'E') {
+          return `${p1}Ã${p2}`
+        }
+        return `${p1}Ç${p2}`
+      })
+
+      // Vogais acentuadas minúsculas dentro de texto todo-em-maiúsculas
+      const hasLowerPlainLetters = /[a-z]/.test(s.replace(/[áàãâéêíóõôúç]/g, ''))
+      if (!hasLowerPlainLetters) {
+        s = s
+          .replace(/á/g, 'Á')
+          .replace(/à/g, 'À')
+          .replace(/ã/g, 'Ã')
+          .replace(/â/g, 'Â')
+          .replace(/é/g, 'É')
+          .replace(/ê/g, 'Ê')
+          .replace(/í/g, 'Í')
+          .replace(/ó/g, 'Ó')
+          .replace(/õ/g, 'Õ')
+          .replace(/ô/g, 'Ô')
+          .replace(/ú/g, 'Ú')
+          .replace(/ç/g, 'Ç')
+      }
 
       return s.replace(/\s+/g, ' ').trim()
     }
