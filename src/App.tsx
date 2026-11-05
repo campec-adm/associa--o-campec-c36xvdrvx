@@ -21,6 +21,8 @@ import PaymentsPage from '@/pages/PaymentsPage'
 import { FinanceiroPage } from '@/pages/finance/FinanceiroPage'
 import { BanksPage } from '@/pages/finance/BanksPage'
 import { AccountsPage } from '@/pages/finance/AccountsPage'
+import { DespesasPage } from '@/pages/finance/DespesasPage'
+import { CategoriasPage } from '@/pages/finance/CategoriasPage'
 import BenefitsPage from '@/pages/BenefitsPage'
 import ServicesPage from '@/pages/ServicesPage'
 import AgendaPage from '@/pages/AgendaPage'
@@ -194,6 +196,30 @@ const App = () => (
                   deniedMessage="Acesso restrito: o cadastro de contas financeiras é exclusivo de administradores e analistas."
                 >
                   <AccountsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/financeiro/despesas"
+              element={
+                <ProtectedRoute
+                  allowedPerfis={['admin', 'analista']}
+                  redirectTo="/servicos"
+                  deniedMessage="Acesso restrito: a gestão de despesas é exclusiva de administradores e analistas."
+                >
+                  <DespesasPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/financeiro/categorias"
+              element={
+                <ProtectedRoute
+                  allowedPerfis={['admin', 'analista']}
+                  redirectTo="/servicos"
+                  deniedMessage="Acesso restrito: o plano de contas e categorias é exclusivo de administradores e analistas."
+                >
+                  <CategoriasPage />
                 </ProtectedRoute>
               }
             />

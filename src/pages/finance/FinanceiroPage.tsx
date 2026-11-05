@@ -13,6 +13,10 @@ import {
   Cpu,
   ArrowUpRight,
   ArrowDownLeft,
+  FileSpreadsheet,
+  HelpCircle,
+  Receipt,
+  Tags,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -24,13 +28,26 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Card, CardContent } from '@/components/ui/card'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Badge } from '@/components/ui/badge'
 import {
   calcularSaldosFinanceiros,
   getFinanceTransactions,
+  getExtratoRevisoes,
+  getFinanceCategories,
+  getFinanceSubcategories,
   SaldosConsolidados,
 } from '@/services/financeService'
-import { FinanceTransaction, AccountTipo } from '@/types/association'
+import {
+  FinanceTransaction,
+  AccountTipo,
+  ExtratoRevisaoItem,
+  FinanceCategory,
+  FinanceSubcategory,
+} from '@/types/association'
 import { TransferenciaModal } from '@/components/finance/TransferenciaModal'
+import { ExtratoImportModal } from '@/components/finance/ExtratoImportModal'
+import { ExtratoRevisaoTab } from '@/components/finance/ExtratoRevisaoTab'
 import { useToast } from '@/hooks/use-toast'
 import { Link } from 'react-router-dom'
 
@@ -39,7 +56,13 @@ export function FinanceiroPage() {
 
   const [saldosData, setSaldosData] = useState<SaldosConsolidados | null>(null)
   const [transactions, setTransactions] = useState<FinanceTransaction[]>([])
+  const [revisoes, setRevisoes] = useState<ExtratoRevisaoItem[]>([])
+  const [categories, setCategories] = useState<FinanceCategory[]>([])
+  const [subcategories, setSubcategories] = useState<FinanceSubcategory[]>([])
   const [loading, setLoading] = useState<boolean>(true)
+
+  // Aba ativa: 'extrato' | 'revisao'
+  const [activeTab, setActiveTab] = useState<string>('extrato')
 
   // Filtros de extrato
   const [contaFiltro, setContaFiltro] = useState<string>('todas')
@@ -48,13 +71,14 @@ export function FinanceiroPage() {
   const [tipoFiltro, setTipoFiltro] = useState<string>('todos')
   const [origemFiltro, setOrigemFiltro] = useState<string>('todas')
 
-  // Modal de transferência
+  // Modais
   const [transferenciaOpen, setTransferenciaOpen] = useState<boolean>(false)
+  const [importModalOpen, setImportModalOpen] = useState<boolean>(false)
 
   const loadData = async () => {
     try {
       setLoading(true)
-      const [saldos, txs] = await Promise.all([
+      const [saldos, txs, revs, cats, subs] = await Promise.all([
         calcularSaldosFinanceiros(),
         getFinanceTransactions({
           contaId: contaFiltro !== 'todas' ? contaFiltro : undefined,
@@ -63,16 +87,22 @@ export function FinanceiroPage() {
           tipo: tipoFiltro !== 'todos' ? (tipoFiltro as 'entrada' | 'saida') : undefined,
           origem:
             origemFiltro !== 'todas'
-              ? (origemFiltro as 'mensalidade' | 'transferencia' | 'manual')
+              ? (origemFiltro as 'mensalidade' | 'transferencia' | 'manual' | 'extrato' | 'despesa')
               : undefined,
         }),
+        getExtratoRevisoes('pendente'),
+        getFinanceCategories(),
+        getFinanceSubcategories(),
       ])
       setSaldosData(saldos)
       setTransactions(txs)
-    } catch (err) {
+      setRevisoes(revs)
+      setCategories(cats)
+      setSubcategories(subs)
+    } catch (_) {
       toast({
         title: 'Erro ao carregar dados financeiros',
-        description: 'Falha ao buscar os saldos ou transações.',
+        description: 'Falha ao buscar os saldos, transações ou pendências.',
         variant: 'destructive',
       })
     } finally {
@@ -102,6 +132,8 @@ export function FinanceiroPage() {
     }
   }
 
+  const activeAccounts = saldosData?.contas.map((c) => c.account) || []
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -112,11 +144,11 @@ export function FinanceiroPage() {
             Visão Geral Financeira & Saldos
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Posição de saldos por conta, consolidado da associação e extrato de movimentações.
+            Posição de saldos por conta, extrato de movimentações e importação de extrato bancário.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -129,6 +161,14 @@ export function FinanceiroPage() {
           </Button>
 
           <Button
+            onClick={() => setImportModalOpen(true)}
+            className="bg-[#2E9E6B] text-white hover:bg-[#258257] text-xs font-semibold gap-1.5 h-9"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            Importar Extrato (OFX/CSV)
+          </Button>
+
+          <Button
             onClick={() => setTransferenciaOpen(true)}
             className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D] text-xs font-semibold gap-1.5 h-9"
           >
@@ -136,6 +176,50 @@ export function FinanceiroPage() {
             Transferência entre Contas
           </Button>
         </div>
+      </div>
+
+      {/* Atalhos Rápidos para Despesas e Plano de Contas */}
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <Link to="/financeiro/despesas">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 text-xs gap-1.5 border-slate-300 text-slate-700 hover:bg-slate-50"
+          >
+            <Receipt className="h-3.5 w-3.5 text-rose-600" />
+            Gestão de Despesas
+          </Button>
+        </Link>
+        <Link to="/financeiro/categorias">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 text-xs gap-1.5 border-slate-300 text-slate-700 hover:bg-slate-50"
+          >
+            <Tags className="h-3.5 w-3.5 text-blue-600" />
+            Plano de Contas (Categorias)
+          </Button>
+        </Link>
+        <Link to="/financeiro/contas">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 text-xs gap-1.5 border-slate-300 text-slate-700 hover:bg-slate-50"
+          >
+            <Wallet className="h-3.5 w-3.5 text-emerald-600" />
+            Contas Bancárias
+          </Button>
+        </Link>
+        <Link to="/financeiro/bancos">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 text-xs gap-1.5 border-slate-300 text-slate-700 hover:bg-slate-50"
+          >
+            <Building2 className="h-3.5 w-3.5 text-indigo-600" />
+            Cadastro de Bancos
+          </Button>
+        </Link>
       </div>
 
       {/* Cards de Resumo Consolidado */}
@@ -183,7 +267,7 @@ export function FinanceiroPage() {
               </div>
             </div>
             <p className="text-[10px] text-slate-400 mt-2">
-              Baixas de mensalidade, conciliações e transferências recebidas.
+              Baixas de mensalidade, conciliações, extratos e transferências recebidas.
             </p>
           </CardContent>
         </Card>
@@ -194,7 +278,7 @@ export function FinanceiroPage() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Total Saídas (Transferências / Despesas)
+                  Total Saídas (Despesas / Movimentos)
                 </p>
                 <p className="text-2xl font-bold font-mono text-rose-600 mt-1">
                   {formatCurrency(saldosData?.totalSaidasGeral || 0)}
@@ -205,7 +289,7 @@ export function FinanceiroPage() {
               </div>
             </div>
             <p className="text-[10px] text-slate-400 mt-2">
-              Transferências enviadas e futuras saídas registradas.
+              Despesas confirmadas e transferências enviadas.
             </p>
           </CardContent>
         </Card>
@@ -272,187 +356,257 @@ export function FinanceiroPage() {
         </div>
       </div>
 
-      {/* Extrato de Transações */}
-      <div className="space-y-4 pt-2">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <h2 className="text-sm font-bold text-[#0F3A4D] uppercase tracking-wider flex items-center gap-1.5">
-            <Filter className="h-4 w-4 text-[#2E9E6B]" />
-            Extrato de Movimentações
-          </h2>
-          <span className="text-xs text-slate-500">
-            {transactions.length} movimentação(ões) encontrada(s)
-          </span>
+      {/* Tabs: Extrato Geral vs Pendentes de Revisão */}
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4 pt-2">
+        <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+          <TabsList className="bg-slate-100 p-1">
+            <TabsTrigger value="extrato" className="text-xs px-3 py-1.5">
+              Extrato Geral de Movimentações
+            </TabsTrigger>
+            <TabsTrigger value="revisao" className="text-xs px-3 py-1.5 gap-1.5">
+              <HelpCircle className="h-3.5 w-3.5 text-amber-600" />
+              Extrato Pendente de Revisão
+              {revisoes.length > 0 && (
+                <Badge
+                  variant="secondary"
+                  className="ml-1 px-1.5 py-0 text-[10px] bg-amber-100 text-amber-800"
+                >
+                  {revisoes.length}
+                </Badge>
+              )}
+            </TabsTrigger>
+          </TabsList>
         </div>
 
-        {/* Filtros do Extrato */}
-        <div className="p-3 bg-white rounded-xl border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
-          {/* Conta */}
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-600">Conta</label>
-            <Select value={contaFiltro} onValueChange={setContaFiltro}>
-              <SelectTrigger className="h-8 bg-white text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="todas">Todas as contas</SelectItem>
-                {saldosData?.contas.map((c) => (
-                  <SelectItem key={c.account.id} value={c.account.id}>
-                    {c.account.apelido} ({c.account.tipo})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+        <TabsContent value="extrato" className="space-y-4 m-0">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <h2 className="text-sm font-bold text-[#0F3A4D] uppercase tracking-wider flex items-center gap-1.5">
+              <Filter className="h-4 w-4 text-[#2E9E6B]" />
+              Extrato de Movimentações
+            </h2>
+            <span className="text-xs text-slate-500">
+              {transactions.length} movimentação(ões) encontrada(s)
+            </span>
           </div>
 
-          {/* Tipo Entrada / Saída */}
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-600">Tipo</label>
-            <Select value={tipoFiltro} onValueChange={setTipoFiltro}>
-              <SelectTrigger className="h-8 bg-white text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="todos">Todos</SelectItem>
-                <SelectItem value="entrada">Entradas (+)</SelectItem>
-                <SelectItem value="saida">Saídas (-)</SelectItem>
-              </SelectContent>
-            </Select>
+          {/* Filtros do Extrato */}
+          <div className="p-3 bg-white rounded-xl border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+            {/* Conta */}
+            <div className="space-y-1">
+              <label className="text-[11px] font-semibold text-slate-600">Conta</label>
+              <Select value={contaFiltro} onValueChange={setContaFiltro}>
+                <SelectTrigger className="h-8 bg-white text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todas">Todas as contas</SelectItem>
+                  {saldosData?.contas.map((c) => (
+                    <SelectItem key={c.account.id} value={c.account.id}>
+                      {c.account.apelido} ({c.account.tipo})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Tipo Entrada / Saída */}
+            <div className="space-y-1">
+              <label className="text-[11px] font-semibold text-slate-600">Tipo</label>
+              <Select value={tipoFiltro} onValueChange={setTipoFiltro}>
+                <SelectTrigger className="h-8 bg-white text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todos">Todos</SelectItem>
+                  <SelectItem value="entrada">Entradas (+)</SelectItem>
+                  <SelectItem value="saida">Saídas (-)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Origem */}
+            <div className="space-y-1">
+              <label className="text-[11px] font-semibold text-slate-600">Origem</label>
+              <Select value={origemFiltro} onValueChange={setOrigemFiltro}>
+                <SelectTrigger className="h-8 bg-white text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todas">Todas as origens</SelectItem>
+                  <SelectItem value="mensalidade">Mensalidade</SelectItem>
+                  <SelectItem value="extrato">Extrato Bancário</SelectItem>
+                  <SelectItem value="despesa">Despesa</SelectItem>
+                  <SelectItem value="transferencia">Transferência Interna</SelectItem>
+                  <SelectItem value="manual">Manual</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Período De */}
+            <div className="space-y-1">
+              <label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1">
+                <Calendar className="h-3 w-3" /> Data Inicial
+              </label>
+              <Input
+                type="date"
+                value={dataInicio}
+                onChange={(e) => setDataInicio(e.target.value)}
+                className="h-8 text-xs bg-white"
+              />
+            </div>
+
+            {/* Período Até */}
+            <div className="space-y-1">
+              <label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1">
+                <Calendar className="h-3 w-3" /> Data Final
+              </label>
+              <Input
+                type="date"
+                value={dataFim}
+                onChange={(e) => setDataFim(e.target.value)}
+                className="h-8 text-xs bg-white"
+              />
+            </div>
           </div>
 
-          {/* Origem */}
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-600">Origem</label>
-            <Select value={origemFiltro} onValueChange={setOrigemFiltro}>
-              <SelectTrigger className="h-8 bg-white text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="todas">Todas as origens</SelectItem>
-                <SelectItem value="mensalidade">Mensalidade</SelectItem>
-                <SelectItem value="transferencia">Transferência Interna</SelectItem>
-                <SelectItem value="manual">Manual</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Período De */}
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1">
-              <Calendar className="h-3 w-3" /> Data Inicial
-            </label>
-            <Input
-              type="date"
-              value={dataInicio}
-              onChange={(e) => setDataInicio(e.target.value)}
-              className="h-8 text-xs bg-white"
-            />
-          </div>
-
-          {/* Período Até */}
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1">
-              <Calendar className="h-3 w-3" /> Data Final
-            </label>
-            <Input
-              type="date"
-              value={dataFim}
-              onChange={(e) => setDataFim(e.target.value)}
-              className="h-8 text-xs bg-white"
-            />
-          </div>
-        </div>
-
-        {/* Tabela do Extrato */}
-        <div className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase text-[11px] tracking-wider">
-                <tr>
-                  <th className="px-4 py-3 w-28">Data</th>
-                  <th className="px-4 py-3">Conta</th>
-                  <th className="px-4 py-3">Descrição / Histórico</th>
-                  <th className="px-4 py-3 w-32 text-center">Origem</th>
-                  <th className="px-4 py-3 w-32 text-right">Valor</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {loading ? (
+          {/* Tabela do Extrato */}
+          <div className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase text-[11px] tracking-wider">
                   <tr>
-                    <td colSpan={5} className="px-4 py-8 text-center text-slate-400 italic">
-                      Carregando extrato financeiro...
-                    </td>
+                    <th className="px-4 py-3 w-28">Data</th>
+                    <th className="px-4 py-3">Conta</th>
+                    <th className="px-4 py-3">Descrição / Histórico</th>
+                    <th className="px-4 py-3">Categoria</th>
+                    <th className="px-4 py-3 w-32 text-center">Origem</th>
+                    <th className="px-4 py-3 w-32 text-right">Valor</th>
                   </tr>
-                ) : transactions.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-8 text-center text-slate-400 italic">
-                      Nenhuma movimentação registrada no período selecionado.
-                    </td>
-                  </tr>
-                ) : (
-                  transactions.map((tx) => (
-                    <tr key={tx.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="px-4 py-3 font-mono text-slate-600 text-[11px]">
-                        {tx.data ? new Date(tx.data).toLocaleDateString('pt-BR') : '-'}
-                      </td>
-                      <td className="px-4 py-3 font-semibold text-slate-800">
-                        {tx.expand?.conta?.apelido || 'Conta'}
-                      </td>
-                      <td className="px-4 py-3 text-slate-700">
-                        <div className="flex items-center gap-1.5">
-                          {tx.tipo === 'entrada' ? (
-                            <ArrowDownLeft className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                          ) : (
-                            <ArrowUpRight className="h-3.5 w-3.5 text-rose-600 shrink-0" />
-                          )}
-                          <span>{tx.descricao}</span>
-                          {tx.transferencia_vinculada_id && (
-                            <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-mono bg-slate-100 text-slate-600 border border-slate-200">
-                              vinculado
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                            tx.origem === 'mensalidade'
-                              ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                              : tx.origem === 'transferencia'
-                                ? 'bg-purple-50 text-purple-700 border border-purple-200'
-                                : 'bg-slate-100 text-slate-700 border border-slate-200'
-                          }`}
-                        >
-                          {tx.origem === 'mensalidade'
-                            ? 'Mensalidade'
-                            : tx.origem === 'transferencia'
-                              ? 'Transferência'
-                              : 'Manual'}
-                        </span>
-                      </td>
-                      <td
-                        className={`px-4 py-3 text-right font-mono font-bold ${
-                          tx.tipo === 'entrada' ? 'text-emerald-700' : 'text-rose-600'
-                        }`}
-                      >
-                        {tx.tipo === 'entrada' ? '+' : '-'}
-                        {formatCurrency(Number(tx.valor || 0))}
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {loading ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-slate-400 italic">
+                        Carregando extrato financeiro...
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  ) : transactions.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-slate-400 italic">
+                        Nenhuma movimentação registrada no período selecionado.
+                      </td>
+                    </tr>
+                  ) : (
+                    transactions.map((tx) => (
+                      <tr key={tx.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="px-4 py-3 font-mono text-slate-600 text-[11px]">
+                          {tx.data ? new Date(tx.data).toLocaleDateString('pt-BR') : '-'}
+                        </td>
+                        <td className="px-4 py-3 font-semibold text-slate-800">
+                          {tx.expand?.conta?.apelido || 'Conta'}
+                        </td>
+                        <td className="px-4 py-3 text-slate-700">
+                          <div className="flex items-center gap-1.5">
+                            {tx.tipo === 'entrada' ? (
+                              <ArrowDownLeft className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                            ) : (
+                              <ArrowUpRight className="h-3.5 w-3.5 text-rose-600 shrink-0" />
+                            )}
+                            <span>{tx.descricao}</span>
+                            {tx.fornecedor && (
+                              <span className="text-[11px] text-slate-400 italic">
+                                ({tx.fornecedor})
+                              </span>
+                            )}
+                            {tx.transferencia_vinculada_id && (
+                              <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-mono bg-slate-100 text-slate-600 border border-slate-200">
+                                vinculado
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-slate-600 text-[11px]">
+                          {tx.expand?.categoria_rel?.nome ? (
+                            <span>
+                              {tx.expand.categoria_rel.nome}
+                              {tx.expand?.subcategoria_rel?.nome &&
+                                ` / ${tx.expand.subcategoria_rel.nome}`}
+                            </span>
+                          ) : tx.categoria ? (
+                            <span>{tx.categoria}</span>
+                          ) : (
+                            <span className="text-slate-400 italic">-</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              tx.origem === 'mensalidade'
+                                ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                : tx.origem === 'transferencia'
+                                  ? 'bg-purple-50 text-purple-700 border border-purple-200'
+                                  : tx.origem === 'extrato'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : tx.origem === 'despesa'
+                                      ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                      : 'bg-slate-100 text-slate-700 border border-slate-200'
+                            }`}
+                          >
+                            {tx.origem === 'mensalidade'
+                              ? 'Mensalidade'
+                              : tx.origem === 'transferencia'
+                                ? 'Transferência'
+                                : tx.origem === 'extrato'
+                                  ? 'Extrato Bancário'
+                                  : tx.origem === 'despesa'
+                                    ? 'Despesa'
+                                    : 'Manual'}
+                          </span>
+                        </td>
+                        <td
+                          className={`px-4 py-3 text-right font-mono font-bold ${
+                            tx.tipo === 'entrada' ? 'text-emerald-700' : 'text-rose-600'
+                          }`}
+                        >
+                          {tx.tipo === 'entrada' ? '+' : '-'}
+                          {formatCurrency(Number(tx.valor || 0))}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
-      </div>
+        </TabsContent>
+
+        <TabsContent value="revisao" className="m-0">
+          <ExtratoRevisaoTab
+            revisoes={revisoes}
+            accounts={activeAccounts}
+            categories={categories}
+            subcategories={subcategories}
+            onResolved={loadData}
+          />
+        </TabsContent>
+      </Tabs>
 
       {/* Modal de Transferência */}
       <TransferenciaModal
         open={transferenciaOpen}
         onOpenChange={setTransferenciaOpen}
-        accounts={saldosData?.contas.map((c) => c.account) || []}
+        accounts={activeAccounts}
+        onSuccess={loadData}
+      />
+
+      {/* Modal de Importação de Extrato */}
+      <ExtratoImportModal
+        open={importModalOpen}
+        onOpenChange={setImportModalOpen}
+        accounts={activeAccounts}
         onSuccess={loadData}
       />
     </div>
   )
 }
+export default FinanceiroPage

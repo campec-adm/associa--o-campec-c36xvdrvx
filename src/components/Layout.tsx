@@ -32,6 +32,8 @@ import {
   Building2,
   Wallet,
   ArrowLeftRight,
+  Receipt,
+  Tags,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { isUserDiretoriaOrAdmin } from '@/services/notifications'
@@ -240,6 +242,18 @@ export default function Layout() {
           to: '/financeiro/contas',
           label: 'Contas',
           icon: Wallet,
+          roles: ['admin', 'analista'],
+        },
+        {
+          to: '/financeiro/despesas',
+          label: 'Despesas',
+          icon: Receipt,
+          roles: ['admin', 'analista'],
+        },
+        {
+          to: '/financeiro/categorias',
+          label: 'Plano de Contas',
+          icon: Tags,
           roles: ['admin', 'analista'],
         },
       ],
@@ -751,7 +765,7 @@ export default function Layout() {
         {/* Footer */}
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.231</span>
+            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.232</span>
             <div className="flex items-center gap-4">
               <span className="text-[#2E9E6B] font-medium">● Base conectada</span>
               <a href="#" className="hover:text-slate-700 hover:underline">

@@ -1,0 +1,879 @@
+// Hook para Importação de Extrato Bancário (OFX/CSV), Deduplicação e Resolução de Linhas
+// Rotas registradas:
+// POST /backend/v1/finance/extrato/preview
+// POST /backend/v1/finance/extrato/confirmar
+// POST /backend/v1/finance/extrato/revisao/resolver
+
+// 1. PREVIEW DE EXTRATO (Cruze de entradas com mensalidades em aberto e verificação de duplicidades)
+routerAdd(
+  'POST',
+  '/backend/v1/finance/extrato/preview',
+  (e) => {
+    const normalizeTextComp = (str) => {
+      if (!str) return ''
+      return String(str)
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase()
+        .replace(/[^A-Z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+    }
+
+    const extractDigits = (str) => {
+      if (!str) return ''
+      return String(str).replace(/\D/g, '')
+    }
+
+    const generateFingerprint = (contaId, dataIso, valor, descricao) => {
+      const d = (dataIso || '').substring(0, 10)
+      const v = Math.round(Math.abs(parseFloat(valor) || 0) * 100)
+      const desc = normalizeTextComp(descricao).substring(0, 40)
+      return `${contaId}_${d}_${v}_${desc}`
+    }
+
+    const body = e.requestInfo().body || {}
+    const contaId = String(body.conta_id || '').trim()
+    const linhas = Array.isArray(body.linhas) ? body.linhas : []
+
+    if (!contaId) {
+      return e.json(400, { success: false, error: 'A conta bancária é obrigatória.' })
+    }
+
+    let contaRec = null
+    try {
+      contaRec = $app.findRecordById('accounts', contaId)
+    } catch (_) {
+      return e.json(404, { success: false, error: 'Conta bancária não encontrada.' })
+    }
+
+    // Carregar todas as fingerprints já registradas em finance_transactions ou finance_extrato_revisao
+    const existingFingerprints = {}
+    try {
+      const txs = $app.findRecordsByFilter(
+        'finance_transactions',
+        `conta = "${contaId}" && extrato_fingerprint != ""`,
+        '',
+        5000,
+        0,
+      )
+      for (let i = 0; i < txs.length; i++) {
+        const fp = txs[i].getString('extrato_fingerprint')
+        if (fp) existingFingerprints[fp] = 'transacao'
+      }
+    } catch (_) {}
+
+    try {
+      const revs = $app.findRecordsByFilter(
+        'finance_extrato_revisao',
+        `conta = "${contaId}" && status = "pendente"`,
+        '',
+        5000,
+        0,
+      )
+      for (let i = 0; i < revs.length; i++) {
+        const fp = revs[i].getString('extrato_fingerprint')
+        if (fp) existingFingerprints[fp] = 'revisao_pendente'
+      }
+    } catch (_) {}
+
+    // Carregar associados ativos para matching
+    let members = []
+    try {
+      members = $app.findRecordsByFilter('members', '', 'nome', 5000, 0)
+    } catch (_) {}
+
+    // Pré-indexar membros por CPF e por palavras do nome
+    const membersByCpf = {}
+    const memberNameIndex = []
+
+    for (let i = 0; i < members.length; i++) {
+      const m = members[i]
+      const cpfNorm = extractDigits(m.getString('cpf'))
+      if (cpfNorm.length >= 11) {
+        membersByCpf[cpfNorm] = m
+      }
+      const nomeNorm = normalizeTextComp(m.getString('nome'))
+      const parts = nomeNorm.split(' ').filter((p) => p.length >= 3)
+      memberNameIndex.push({
+        record: m,
+        nomeNorm: nomeNorm,
+        parts: parts,
+        valormensal: m.getFloat('valormensal') || 105.0,
+      })
+    }
+
+    const previewLinhas = []
+    let totalDuplicadas = 0
+    let totalEntradas = 0
+    let totalSaidas = 0
+
+    for (let idx = 0; idx < linhas.length; idx++) {
+      const item = linhas[idx]
+      const rawValor = parseFloat(item.valor) || 0
+      const tipo = rawValor >= 0 ? 'entrada' : 'saida'
+      const valorAbs = Math.abs(rawValor)
+      const dataIso = item.data
+        ? `${item.data.substring(0, 10)} 12:00:00.000Z`
+        : new Date().toISOString()
+      const descricao = String(item.descricao || item.historico || '').trim()
+      const fingerprint = generateFingerprint(contaId, dataIso, valorAbs, descricao)
+
+      const isDuplicada = Boolean(existingFingerprints[fingerprint])
+      if (isDuplicada) {
+        totalDuplicadas++
+      }
+
+      if (tipo === 'entrada') totalEntradas++
+      else totalSaidas++
+
+      let classificacao = 'nao_identificada' // casada, incerta, nao_identificada, despesa
+      let candidatos = []
+
+      if (tipo === 'saida') {
+        classificacao = 'despesa'
+      } else if (!isDuplicada) {
+        // ENTRADA: Tentar matching com associados
+        const descDigits = extractDigits(descricao)
+        const descNorm = normalizeTextComp(descricao)
+
+        // 1. Busca por CPF contido na descrição
+        let matchedByCpf = null
+        for (const cpfKey in membersByCpf) {
+          if (descDigits.includes(cpfKey)) {
+            matchedByCpf = membersByCpf[cpfKey]
+            break
+          }
+        }
+
+        if (matchedByCpf) {
+          candidatos.push({
+            id: matchedByCpf.id,
+            nome: matchedByCpf.getString('nome'),
+            cpf: matchedByCpf.getString('cpf'),
+            valormensal: matchedByCpf.getFloat('valormensal') || 105.0,
+            score: 100,
+            motivo: 'CPF encontrado no texto do extrato',
+          })
+          classificacao = 'casada'
+        } else {
+          // 2. Busca por nome e múltiplos de mensalidade
+          const scoreMap = []
+
+          for (let mIdx = 0; mIdx < memberNameIndex.length; mIdx++) {
+            const mData = memberNameIndex[mIdx]
+            const mRecord = mData.record
+            let matchScore = 0
+
+            // Verificar se o nome completo ou partes significativas aparecem
+            if (descNorm.includes(mData.nomeNorm)) {
+              matchScore += 80
+            } else {
+              let matchedWords = 0
+              for (let w = 0; w < mData.parts.length; w++) {
+                if (descNorm.includes(mData.parts[w])) {
+                  matchedWords++
+                }
+              }
+              if (mData.parts.length >= 2 && matchedWords >= 2) {
+                matchScore += Math.round((matchedWords / mData.parts.length) * 60)
+              }
+            }
+
+            // Compatibilidade de valor: verificar se valorAbs é múltiplo do valormensal (com tolerância)
+            const baseVal = mData.valormensal || 105.0
+            if (baseVal > 0) {
+              const div = valorAbs / baseVal
+              const roundDiv = Math.round(div)
+              if (roundDiv >= 1 && Math.abs(valorAbs - roundDiv * baseVal) < 1.0) {
+                matchScore += 25
+              }
+            }
+
+            if (matchScore >= 40) {
+              scoreMap.push({
+                id: mRecord.id,
+                nome: mRecord.getString('nome'),
+                cpf: mRecord.getString('cpf'),
+                valormensal: mData.valormensal,
+                score: matchScore,
+                motivo: `Semelhança no nome (${matchScore}% match)`,
+              })
+            }
+          }
+
+          scoreMap.sort((a, b) => b.score - a.score)
+
+          if (scoreMap.length === 1 && scoreMap[0].score >= 50) {
+            candidatos = scoreMap
+            classificacao = 'casada'
+          } else if (scoreMap.length > 1) {
+            candidatos = scoreMap.slice(0, 4)
+            if (scoreMap[0].score >= 80 && scoreMap[0].score - scoreMap[1].score >= 30) {
+              classificacao = 'casada'
+            } else {
+              classificacao = 'incerta'
+            }
+          } else {
+            classificacao = 'nao_identificada'
+          }
+        }
+      }
+
+      previewLinhas.push({
+        id: `linha_${idx}`,
+        data: dataIso,
+        descricao: descricao,
+        valor: valorAbs,
+        tipo: tipo,
+        fingerprint: fingerprint,
+        isDuplicada: isDuplicada,
+        classificacao: isDuplicada ? 'duplicada' : classificacao,
+        candidatos: candidatos,
+        candidatoEscolhidoId: candidatos.length === 1 ? candidatos[0].id : null,
+      })
+    }
+
+    return e.json(200, {
+      success: true,
+      conta: {
+        id: contaRec.id,
+        apelido: contaRec.getString('apelido'),
+        tipo: contaRec.getString('tipo'),
+      },
+      resumo: {
+        totalLinhas: linhas.length,
+        totalEntradas: totalEntradas,
+        totalSaidas: totalSaidas,
+        totalDuplicadas: totalDuplicadas,
+        totalNovas: linhas.length - totalDuplicadas,
+      },
+      linhas: previewLinhas,
+    })
+  },
+  $apis.requireAuth(),
+)
+
+// 2. CONFIRMAR E APLICAR IMPORTAÇÃO DO EXTRATO
+routerAdd(
+  'POST',
+  '/backend/v1/finance/extrato/confirmar',
+  (e) => {
+    const normalizeTextComp = (str) => {
+      if (!str) return ''
+      return String(str)
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase()
+        .replace(/[^A-Z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+    }
+
+    const generateFingerprint = (contaId, dataIso, valor, descricao) => {
+      const d = (dataIso || '').substring(0, 10)
+      const v = Math.round(Math.abs(parseFloat(valor) || 0) * 100)
+      const desc = normalizeTextComp(descricao).substring(0, 40)
+      return `${contaId}_${d}_${v}_${desc}`
+    }
+
+    const addMonthsYyyyMm = (yyyyMm, count) => {
+      const parts = yyyyMm.split('-')
+      let y = parseInt(parts[0], 10)
+      let m = parseInt(parts[1], 10) - 1 + count
+      const d = new Date(Date.UTC(y, m, 1))
+      const ny = d.getUTCFullYear()
+      const nm = String(d.getUTCMonth() + 1).padStart(2, '0')
+      return `${ny}-${nm}`
+    }
+
+    const body = e.requestInfo().body || {}
+    const contaId = String(body.conta_id || '').trim()
+    const linhas = Array.isArray(body.linhas) ? body.linhas : []
+    const authRecord = e.auth
+
+    if (!contaId) {
+      return e.json(400, { success: false, error: 'A conta bancária é obrigatória.' })
+    }
+
+    let contaRec = null
+    try {
+      contaRec = $app.findRecordById('accounts', contaId)
+    } catch (_) {
+      return e.json(404, { success: false, error: 'Conta bancária não encontrada.' })
+    }
+
+    const userName = authRecord
+      ? authRecord.getString('nome_completo') || authRecord.getString('name') || authRecord.email
+      : 'Operador'
+
+    // Obter categoria padrão Receitas / Mensalidades
+    let catMensalidadesId = ''
+    let subMensalidadesId = ''
+    try {
+      const catRec = $app.findFirstRecordByFilter(
+        'finance_categories',
+        'nome ~ "Receitas" && tipo = "receita"',
+      )
+      if (catRec) {
+        catMensalidadesId = catRec.id
+        const subRec = $app.findFirstRecordByFilter(
+          'finance_subcategories',
+          `categoria = "${catRec.id}" && nome ~ "Mensalidades"`,
+        )
+        if (subRec) subMensalidadesId = subRec.id
+      }
+    } catch (_) {}
+
+    const txCol = $app.findCollectionByNameOrId('finance_transactions')
+    const revCol = $app.findCollectionByNameOrId('finance_extrato_revisao')
+    const paymentsCol = $app.findCollectionByNameOrId('payments')
+
+    let aplicadasCount = 0
+    let duplicadasPuladasCount = 0
+    let mensalidadesBaixadasCount = 0
+    let despesasPendentesCount = 0
+    let revisoesCriadasCount = 0
+
+    for (let i = 0; i < linhas.length; i++) {
+      const item = linhas[i]
+      const fingerprint =
+        item.fingerprint || generateFingerprint(contaId, item.data, item.valor, item.descricao)
+
+      // Verificar deduplicação estrita no banco antes de gravar
+      let jaExiste = false
+      try {
+        const checkTx = $app.findFirstRecordByFilter(
+          'finance_transactions',
+          `extrato_fingerprint = "${fingerprint}"`,
+        )
+        if (checkTx) jaExiste = true
+      } catch (_) {}
+
+      if (!jaExiste) {
+        try {
+          const checkRev = $app.findFirstRecordByFilter(
+            'finance_extrato_revisao',
+            `extrato_fingerprint = "${fingerprint}" && status = "pendente"`,
+          )
+          if (checkRev) jaExiste = true
+        } catch (_) {}
+      }
+
+      if (jaExiste) {
+        duplicadasPuladasCount++
+        continue
+      }
+
+      const tipo = item.tipo === 'saida' ? 'saida' : 'entrada'
+      const valor = Math.abs(parseFloat(item.valor) || 0)
+      const dataIso = item.data
+        ? `${item.data.substring(0, 10)} 12:00:00.000Z`
+        : new Date().toISOString()
+      const descricao = String(item.descricao || '').trim()
+      const classificacao =
+        item.classificacao || (tipo === 'saida' ? 'despesa' : 'nao_identificada')
+      const chosenMemberId = item.candidatoEscolhidoId || null
+
+      if (tipo === 'saida') {
+        // Toda SAÍDA vai para fila de despesas pendentes de classificação em finance_extrato_revisao
+        const rev = new Record(revCol)
+        rev.set('conta', contaId)
+        rev.set('tipo', 'saida')
+        rev.set('valor', valor)
+        rev.set('data', dataIso)
+        rev.set('descricao', descricao)
+        rev.set('extrato_fingerprint', fingerprint)
+        rev.set('status', 'pendente')
+        rev.set('motivo_revisao', 'despesa_pendente')
+        $app.save(rev)
+
+        despesasPendentesCount++
+        aplicadasCount++
+      } else {
+        // ENTRADA:
+        if ((classificacao === 'casada' || item.forcarBaixa) && chosenMemberId) {
+          // BAIXA AUTOMÁTICA COM FIFO
+          let mRec = null
+          try {
+            mRec = $app.findRecordById('members', chosenMemberId)
+          } catch (_) {}
+
+          if (mRec) {
+            const memberNome = mRec.getString('nome') || 'Associado'
+            const memberCpf = mRec.getString('cpf') || ''
+            const baseMensalidade = mRec.getFloat('valormensal') || 105.0
+
+            // Buscar competências em aberto do associado
+            let existingPayments = []
+            try {
+              const filterStr = memberCpf
+                ? "member = '" + mRec.id + "' || cpf = '" + memberCpf + "'"
+                : "member = '" + mRec.id + "'"
+              existingPayments = $app.findRecordsByFilter(
+                'payments',
+                filterStr,
+                'mes_referencia',
+                500,
+                0,
+              )
+            } catch (_) {}
+
+            const paidMonths = {}
+            const openPaymentsMap = {}
+
+            for (let pIdx = 0; pIdx < existingPayments.length; pIdx++) {
+              const p = existingPayments[pIdx]
+              const mesRefStr = p.getString('mes_referencia') || ''
+              if (!mesRefStr) continue
+              const yyyyMm = mesRefStr.substring(0, 7)
+              const st = p.getString('status')
+              if (st === 'pago') paidMonths[yyyyMm] = true
+              else if (st === 'pendente' || st === 'atrasado') {
+                if (!openPaymentsMap[yyyyMm]) openPaymentsMap[yyyyMm] = p
+              }
+            }
+
+            // Calcular competência inicial FIFO
+            let oldestOpenInDb = ''
+            const openKeys = Object.keys(openPaymentsMap).sort()
+            if (openKeys.length > 0) oldestOpenInDb = openKeys[0]
+
+            let latestPaid = ''
+            const paidKeys = Object.keys(paidMonths).sort()
+            if (paidKeys.length > 0) latestPaid = paidKeys[paidKeys.length - 1]
+
+            let candidateFromPaid = ''
+            if (latestPaid) {
+              candidateFromPaid = addMonthsYyyyMm(latestPaid, 1)
+            } else {
+              const adesao = mRec.getString('adesao') || mRec.getString('data_inclusao') || ''
+              candidateFromPaid = adesao
+                ? adesao.substring(0, 7)
+                : new Date().toISOString().substring(0, 7)
+            }
+
+            let oldestUnpaid =
+              oldestOpenInDb && candidateFromPaid
+                ? oldestOpenInDb < candidateFromPaid
+                  ? oldestOpenInDb
+                  : candidateFromPaid
+                : oldestOpenInDb || candidateFromPaid
+
+            let safety = 0
+            while (paidMonths[oldestUnpaid] && safety < 120) {
+              oldestUnpaid = addMonthsYyyyMm(oldestUnpaid, 1)
+              safety++
+            }
+
+            // Calcular quantidade de meses quitados pelo valor
+            let qtdQuitadas = 1
+            if (baseMensalidade > 0 && valor >= baseMensalidade * 1.5) {
+              qtdQuitadas = Math.max(1, Math.round(valor / baseMensalidade))
+            }
+
+            let lastPaymentId = ''
+            let compAtiva = oldestUnpaid
+            const quitadasNomes = []
+
+            for (let q = 0; q < qtdQuitadas; q++) {
+              let sCount = 0
+              while (paidMonths[compAtiva] && sCount < 120) {
+                compAtiva = addMonthsYyyyMm(compAtiva, 1)
+                sCount++
+              }
+
+              const refDateIso = `${compAtiva}-01 00:00:00.000Z`
+              let payRec = openPaymentsMap[compAtiva] || null
+
+              const obsBaixa = `Baixa automática via extrato bancário (${contaRec.getString('apelido')}) por ${userName}`
+
+              if (payRec) {
+                payRec.set('status', 'pago')
+                payRec.set('data_pagamento', dataIso)
+                payRec.set('forma_cobranca', 'debito')
+                payRec.set('operador', userName)
+                payRec.set('origem', 'extrato')
+                payRec.set('observacao', obsBaixa)
+                payRec.set('valor_total_pago', baseMensalidade)
+                if (!payRec.getString('cpf') && memberCpf) payRec.set('cpf', memberCpf)
+                if (!payRec.getString('nome') && memberNome) payRec.set('nome', memberNome)
+                $app.save(payRec)
+              } else {
+                const newPay = new Record(paymentsCol)
+                newPay.set('member', mRec.id)
+                newPay.set('cpf', memberCpf)
+                newPay.set('nome', memberNome)
+                newPay.set('mes_referencia', refDateIso)
+                newPay.set('valor', baseMensalidade)
+                newPay.set('desconto', 0)
+                newPay.set('status', 'pago')
+                newPay.set('forma_cobranca', 'debito')
+                newPay.set('data_pagamento', dataIso)
+                newPay.set('operador', userName)
+                newPay.set('origem', 'extrato')
+                newPay.set('observacao', obsBaixa)
+                newPay.set('valor_total_pago', baseMensalidade)
+                $app.save(newPay)
+                payRec = newPay
+              }
+
+              lastPaymentId = payRec.id
+              paidMonths[compAtiva] = true
+              quitadasNomes.push(compAtiva)
+              mensalidadesBaixadasCount++
+              compAtiva = addMonthsYyyyMm(compAtiva, 1)
+            }
+
+            // Criar lançamento financeiro de ENTRADA
+            const ftx = new Record(txCol)
+            ftx.set('conta', contaId)
+            ftx.set('tipo', 'entrada')
+            ftx.set('valor', valor)
+            ftx.set('data', dataIso)
+            ftx.set('descricao', `Mensalidade(s) ${quitadasNomes.join(', ')} - ${memberNome}`)
+            ftx.set('origem', 'extrato')
+            ftx.set('extrato_fingerprint', fingerprint)
+            if (lastPaymentId) ftx.set('mensalidade', lastPaymentId)
+            if (catMensalidadesId) ftx.set('categoria_rel', catMensalidadesId)
+            if (subMensalidadesId) ftx.set('subcategoria_rel', subMensalidadesId)
+            ftx.set('categoria', 'Receitas / Mensalidades')
+            $app.save(ftx)
+
+            aplicadasCount++
+          } else {
+            // Membro não encontrado -> enviar para revisão
+            const rev = new Record(revCol)
+            rev.set('conta', contaId)
+            rev.set('tipo', 'entrada')
+            rev.set('valor', valor)
+            rev.set('data', dataIso)
+            rev.set('descricao', descricao)
+            rev.set('extrato_fingerprint', fingerprint)
+            rev.set('status', 'pendente')
+            rev.set('motivo_revisao', 'nao_identificada')
+            $app.save(rev)
+            revisoesCriadasCount++
+            aplicadasCount++
+          }
+        } else {
+          // Linha incerta ou não identificada -> Vai para finance_extrato_revisao
+          const rev = new Record(revCol)
+          rev.set('conta', contaId)
+          rev.set('tipo', 'entrada')
+          rev.set('valor', valor)
+          rev.set('data', dataIso)
+          rev.set('descricao', descricao)
+          rev.set('extrato_fingerprint', fingerprint)
+          rev.set('status', 'pendente')
+          rev.set('motivo_revisao', classificacao === 'incerta' ? 'incerta' : 'nao_identificada')
+          if (Array.isArray(item.candidatos) && item.candidatos.length > 0) {
+            rev.set('candidatos_json', item.candidatos)
+          }
+          $app.save(rev)
+
+          revisoesCriadasCount++
+          aplicadasCount++
+        }
+      }
+    }
+
+    return e.json(200, {
+      success: true,
+      message: `Importação processada com sucesso: ${aplicadasCount} movimentações processadas (${mensalidadesBaixadasCount} competências quitadas, ${despesasPendentesCount} despesas para classificação, ${revisoesCriadasCount} entradas na fila de revisão, ${duplicadasPuladasCount} duplicadas ignoradas).`,
+      aplicadasCount: aplicadasCount,
+      mensalidadesBaixadasCount: mensalidadesBaixadasCount,
+      despesasPendentesCount: despesasPendentesCount,
+      revisoesCriadasCount: revisoesCriadasCount,
+      duplicadasPuladasCount: duplicadasPuladasCount,
+    })
+  },
+  $apis.requireAuth(),
+)
+
+// 3. RESOLVER ITEM DA FILA DE REVISÃO DO EXTRATO
+routerAdd(
+  'POST',
+  '/backend/v1/finance/extrato/revisao/resolver',
+  (e) => {
+    const addMonthsYyyyMm = (yyyyMm, count) => {
+      const parts = yyyyMm.split('-')
+      let y = parseInt(parts[0], 10)
+      let m = parseInt(parts[1], 10) - 1 + count
+      const d = new Date(Date.UTC(y, m, 1))
+      const ny = d.getUTCFullYear()
+      const nm = String(d.getUTCMonth() + 1).padStart(2, '0')
+      return `${ny}-${nm}`
+    }
+
+    const body = e.requestInfo().body || {}
+    const revisaoId = String(body.revisao_id || '').trim()
+    const acao = String(body.acao || '').trim() // 'baixar_mensalidade', 'classificar_despesa', 'classificar_receita', 'descartar'
+    const authRecord = e.auth
+
+    if (!revisaoId || !acao) {
+      return e.json(400, { success: false, error: 'O ID do item e a ação são obrigatórios.' })
+    }
+
+    let revRec = null
+    try {
+      revRec = $app.findRecordById('finance_extrato_revisao', revisaoId)
+    } catch (_) {
+      return e.json(404, { success: false, error: 'Item de revisão não encontrado.' })
+    }
+
+    if (revRec.getString('status') !== 'pendente') {
+      return e.json(400, {
+        success: false,
+        error: 'Este item de extrato já foi resolvido ou descartado.',
+      })
+    }
+
+    const userName = authRecord
+      ? authRecord.getString('nome_completo') || authRecord.getString('name') || authRecord.email
+      : 'Operador'
+
+    const txCol = $app.findCollectionByNameOrId('finance_transactions')
+    const paymentsCol = $app.findCollectionByNameOrId('payments')
+    const contaId = revRec.getString('conta')
+    const valor = revRec.getFloat('valor')
+    const dataIso = revRec.getString('data') || new Date().toISOString()
+    const descricao = revRec.getString('descricao')
+    const fingerprint = revRec.getString('extrato_fingerprint')
+
+    if (acao === 'descartar') {
+      revRec.set('status', 'descartado')
+      revRec.set('resolvido_em', new Date().toISOString())
+      revRec.set('resolvido_por', userName)
+      revRec.set(
+        'detalhes_resolucao',
+        `Descartado por ${userName}: ${body.motivo || 'Sem lançamento'}`,
+      )
+      $app.save(revRec)
+
+      return e.json(200, { success: true, message: 'Item descartado com sucesso.' })
+    }
+
+    if (acao === 'baixar_mensalidade') {
+      const memberId = String(body.member_id || '').trim()
+      if (!memberId) {
+        return e.json(400, {
+          success: false,
+          error: 'O associado é obrigatório para baixa de mensalidade.',
+        })
+      }
+
+      let mRec = null
+      try {
+        mRec = $app.findRecordById('members', memberId)
+      } catch (_) {
+        return e.json(404, { success: false, error: 'Associado não encontrado.' })
+      }
+
+      const memberNome = mRec.getString('nome')
+      const memberCpf = mRec.getString('cpf')
+      const baseMensalidade = mRec.getFloat('valormensal') || 105.0
+
+      // Baixa FIFO
+      let existingPayments = []
+      try {
+        const filterStr = memberCpf
+          ? "member = '" + mRec.id + "' || cpf = '" + memberCpf + "'"
+          : "member = '" + mRec.id + "'"
+        existingPayments = $app.findRecordsByFilter('payments', filterStr, 'mes_referencia', 500, 0)
+      } catch (_) {}
+
+      const paidMonths = {}
+      const openPaymentsMap = {}
+
+      for (let pIdx = 0; pIdx < existingPayments.length; pIdx++) {
+        const p = existingPayments[pIdx]
+        const mesRefStr = p.getString('mes_referencia') || ''
+        if (!mesRefStr) continue
+        const yyyyMm = mesRefStr.substring(0, 7)
+        const st = p.getString('status')
+        if (st === 'pago') paidMonths[yyyyMm] = true
+        else if (st === 'pendente' || st === 'atrasado') {
+          if (!openPaymentsMap[yyyyMm]) openPaymentsMap[yyyyMm] = p
+        }
+      }
+
+      let oldestOpenInDb = ''
+      const openKeys = Object.keys(openPaymentsMap).sort()
+      if (openKeys.length > 0) oldestOpenInDb = openKeys[0]
+
+      let latestPaid = ''
+      const paidKeys = Object.keys(paidMonths).sort()
+      if (paidKeys.length > 0) latestPaid = paidKeys[paidKeys.length - 1]
+
+      let candidateFromPaid = ''
+      if (latestPaid) {
+        candidateFromPaid = addMonthsYyyyMm(latestPaid, 1)
+      } else {
+        const adesao = mRec.getString('adesao') || mRec.getString('data_inclusao') || ''
+        candidateFromPaid = adesao
+          ? adesao.substring(0, 7)
+          : new Date().toISOString().substring(0, 7)
+      }
+
+      let oldestUnpaid =
+        oldestOpenInDb && candidateFromPaid
+          ? oldestOpenInDb < candidateFromPaid
+            ? oldestOpenInDb
+            : candidateFromPaid
+          : oldestOpenInDb || candidateFromPaid
+
+      let safety = 0
+      while (paidMonths[oldestUnpaid] && safety < 120) {
+        oldestUnpaid = addMonthsYyyyMm(oldestUnpaid, 1)
+        safety++
+      }
+
+      let qtdQuitadas = 1
+      if (baseMensalidade > 0 && valor >= baseMensalidade * 1.5) {
+        qtdQuitadas = Math.max(1, Math.round(valor / baseMensalidade))
+      }
+
+      let lastPaymentId = ''
+      let compAtiva = oldestUnpaid
+      const quitadasNomes = []
+
+      for (let q = 0; q < qtdQuitadas; q++) {
+        let sCount = 0
+        while (paidMonths[compAtiva] && sCount < 120) {
+          compAtiva = addMonthsYyyyMm(compAtiva, 1)
+          sCount++
+        }
+
+        const refDateIso = `${compAtiva}-01 00:00:00.000Z`
+        let payRec = openPaymentsMap[compAtiva] || null
+        const obsBaixa = `Baixa manual via extrato (revisão) por ${userName}`
+
+        if (payRec) {
+          payRec.set('status', 'pago')
+          payRec.set('data_pagamento', dataIso)
+          payRec.set('forma_cobranca', 'debito')
+          payRec.set('operador', userName)
+          payRec.set('origem', 'extrato')
+          payRec.set('observacao', obsBaixa)
+          payRec.set('valor_total_pago', baseMensalidade)
+          if (!payRec.getString('cpf') && memberCpf) payRec.set('cpf', memberCpf)
+          if (!payRec.getString('nome') && memberNome) payRec.set('nome', memberNome)
+          $app.save(payRec)
+        } else {
+          const newPay = new Record(paymentsCol)
+          newPay.set('member', mRec.id)
+          newPay.set('cpf', memberCpf)
+          newPay.set('nome', memberNome)
+          newPay.set('mes_referencia', refDateIso)
+          newPay.set('valor', baseMensalidade)
+          newPay.set('desconto', 0)
+          newPay.set('status', 'pago')
+          newPay.set('forma_cobranca', 'debito')
+          newPay.set('data_pagamento', dataIso)
+          newPay.set('operador', userName)
+          newPay.set('origem', 'extrato')
+          newPay.set('observacao', obsBaixa)
+          newPay.set('valor_total_pago', baseMensalidade)
+          $app.save(newPay)
+          payRec = newPay
+        }
+
+        lastPaymentId = payRec.id
+        paidMonths[compAtiva] = true
+        quitadasNomes.push(compAtiva)
+        compAtiva = addMonthsYyyyMm(compAtiva, 1)
+      }
+
+      // Criar transação financeira
+      const ftx = new Record(txCol)
+      ftx.set('conta', contaId)
+      ftx.set('tipo', 'entrada')
+      ftx.set('valor', valor)
+      ftx.set('data', dataIso)
+      ftx.set('descricao', `Mensalidade(s) ${quitadasNomes.join(', ')} - ${memberNome}`)
+      ftx.set('origem', 'extrato')
+      ftx.set('extrato_fingerprint', fingerprint)
+      if (lastPaymentId) ftx.set('mensalidade', lastPaymentId)
+
+      // Categoria Receitas / Mensalidades
+      try {
+        const catRec = $app.findFirstRecordByFilter('finance_categories', 'nome ~ "Receitas"')
+        if (catRec) {
+          ftx.set('categoria_rel', catRec.id)
+          const subRec = $app.findFirstRecordByFilter(
+            'finance_subcategories',
+            `categoria = "${catRec.id}" && nome ~ "Mensalidades"`,
+          )
+          if (subRec) ftx.set('subcategoria_rel', subRec.id)
+        }
+      } catch (_) {}
+      ftx.set('categoria', 'Receitas / Mensalidades')
+      $app.save(ftx)
+
+      revRec.set('status', 'resolvido')
+      revRec.set('resolvido_em', new Date().toISOString())
+      revRec.set('resolvido_por', userName)
+      revRec.set('detalhes_resolucao', `Baixado para ${memberNome} (${quitadasNomes.join(', ')})`)
+      $app.save(revRec)
+
+      return e.json(200, {
+        success: true,
+        message: `Mensalidade baixada com sucesso para ${memberNome}: competência(s) ${quitadasNomes.join(', ')}.`,
+      })
+    }
+
+    if (acao === 'classificar_despesa' || acao === 'classificar_receita') {
+      const tipoTx = acao === 'classificar_despesa' ? 'saida' : 'entrada'
+      const categoriaId = String(body.categoria_id || '').trim()
+      const subcategoriaId = String(body.subcategoria_id || '').trim()
+      const fornecedor = String(body.fornecedor || '').trim()
+      const historico = String(body.descricao || descricao || '').trim()
+      const obs = String(body.observacao || '').trim()
+
+      let catNome = ''
+      let subNome = ''
+      if (categoriaId) {
+        try {
+          const cRec = $app.findRecordById('finance_categories', categoriaId)
+          catNome = cRec.getString('nome')
+        } catch (_) {}
+      }
+      if (subcategoriaId) {
+        try {
+          const sRec = $app.findRecordById('finance_subcategories', subcategoriaId)
+          subNome = sRec.getString('nome')
+        } catch (_) {}
+      }
+
+      const ftx = new Record(txCol)
+      ftx.set('conta', contaId)
+      ftx.set('tipo', tipoTx)
+      ftx.set('valor', valor)
+      ftx.set('data', dataIso)
+      ftx.set('descricao', historico)
+      ftx.set('origem', 'extrato')
+      ftx.set('extrato_fingerprint', fingerprint)
+      if (categoriaId) ftx.set('categoria_rel', categoriaId)
+      if (subcategoriaId) ftx.set('subcategoria_rel', subcategoriaId)
+      ftx.set('categoria', subNome ? `${catNome} / ${subNome}` : catNome)
+      if (fornecedor) ftx.set('fornecedor', fornecedor)
+      if (obs) ftx.set('observacao', obs)
+      $app.save(ftx)
+
+      revRec.set('status', 'resolvido')
+      revRec.set('resolvido_em', new Date().toISOString())
+      revRec.set('resolvido_por', userName)
+      revRec.set('detalhes_resolucao', `Classificado em ${catNome} / ${subNome}`)
+      $app.save(revRec)
+
+      return e.json(200, {
+        success: true,
+        message: 'Lançamento financeiro classificado e registrado com sucesso na conta!',
+      })
+    }
+
+    return e.json(400, { success: false, error: 'Ação não reconhecida.' })
+  },
+  $apis.requireAuth(),
+)

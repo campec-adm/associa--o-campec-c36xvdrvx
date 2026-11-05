@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-05T01:02:48.656Z",
+  "generatedAt": "2026-11-05T01:48:40.359Z",
   "collections": [
     {
       "name": "users",
@@ -3418,7 +3418,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["mensalidade", "transferencia", "manual"]
+          "selectValues": ["mensalidade", "transferencia", "manual", "extrato"]
         },
         {
           "name": "transferencia_vinculada_id",
@@ -3446,9 +3446,263 @@
           "required": false,
           "system": false,
           "collectionRef": "payments"
+        },
+        {
+          "name": "categoria_rel",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "finance_categories"
+        },
+        {
+          "name": "subcategoria_rel",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "finance_subcategories"
+        },
+        {
+          "name": "extrato_fingerprint",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fornecedor",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacao",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
-      "indexes": []
+      "indexes": [
+        "CREATE INDEX `idx_fintx_fingerprint` ON `finance_transactions` (extrato_fingerprint)"
+      ]
+    },
+    {
+      "name": "finance_categories",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
+        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
+        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
+        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
+        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')"
+      },
+      "fields": [
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "tipo",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["receita", "despesa", "transferencia"]
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ativa",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_fincat_tipo ON finance_categories (tipo)",
+        "CREATE INDEX idx_fincat_nome ON finance_categories (nome)"
+      ]
+    },
+    {
+      "name": "finance_subcategories",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
+        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
+        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
+        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
+        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')"
+      },
+      "fields": [
+        {
+          "name": "categoria",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "finance_categories"
+        },
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ativa",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_finsubcat_categoria ON finance_subcategories (categoria)",
+        "CREATE INDEX idx_finsubcat_nome ON finance_subcategories (nome)"
+      ]
+    },
+    {
+      "name": "finance_extrato_revisao",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
+        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
+        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
+        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
+        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')"
+      },
+      "fields": [
+        {
+          "name": "conta",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "accounts"
+        },
+        {
+          "name": "tipo",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["entrada", "saida"]
+        },
+        {
+          "name": "valor",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "data",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "extrato_fingerprint",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["pendente", "resolvido", "descartado"]
+        },
+        {
+          "name": "motivo_revisao",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["despesa_pendente", "incerta", "nao_identificada"]
+        },
+        {
+          "name": "candidatos_json",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "resolvido_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "resolvido_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "detalhes_resolucao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_revisao_status ON finance_extrato_revisao (status)",
+        "CREATE INDEX idx_revisao_fingerprint ON finance_extrato_revisao (extrato_fingerprint)",
+        "CREATE INDEX idx_revisao_conta ON finance_extrato_revisao (conta)"
+      ]
     }
   ]
 }

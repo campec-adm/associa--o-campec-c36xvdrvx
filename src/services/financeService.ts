@@ -1,5 +1,13 @@
-import { pb } from '@/lib/pocketbase/client'
-import { Bank, Account, FinanceTransaction, AccountTipo } from '@/types/association'
+import pb from '@/lib/pocketbase/client'
+import {
+  Bank,
+  Account,
+  FinanceTransaction,
+  AccountTipo,
+  FinanceCategory,
+  FinanceSubcategory,
+  ExtratoRevisaoItem,
+} from '@/types/association'
 
 // ==========================================
 // BANCOS
@@ -146,7 +154,7 @@ export interface GetTransactionsFilter {
   dataInicio?: string
   dataFim?: string
   tipo?: 'entrada' | 'saida'
-  origem?: 'mensalidade' | 'transferencia' | 'manual'
+  origem?: 'mensalidade' | 'transferencia' | 'manual' | 'extrato' | 'despesa'
 }
 
 export async function getFinanceTransactions(
@@ -323,4 +331,240 @@ export async function calcularSaldosFinanceiros(): Promise<SaldosConsolidados> {
     totalEntradasGeral,
     totalSaidasGeral,
   }
+}
+
+// ==========================================
+// CATEGORIAS E SUBCATEGORIAS
+// ==========================================
+
+export async function getFinanceCategories(): Promise<FinanceCategory[]> {
+  return await pb.collection('finance_categories').getFullList<FinanceCategory>({
+    sort: 'tipo,nome',
+  })
+}
+
+export async function createFinanceCategory(
+  data: Partial<FinanceCategory>,
+): Promise<FinanceCategory> {
+  return await pb.collection('finance_categories').create<FinanceCategory>(data)
+}
+
+export async function updateFinanceCategory(
+  id: string,
+  data: Partial<FinanceCategory>,
+): Promise<FinanceCategory> {
+  return await pb.collection('finance_categories').update<FinanceCategory>(id, data)
+}
+
+export async function deleteFinanceCategory(id: string): Promise<boolean> {
+  await pb.collection('finance_categories').delete(id)
+  return true
+}
+
+export async function getFinanceSubcategories(categoriaId?: string): Promise<FinanceSubcategory[]> {
+  const filter = categoriaId ? `categoria = "${categoriaId}"` : ''
+  return await pb.collection('finance_subcategories').getFullList<FinanceSubcategory>({
+    filter,
+    sort: 'nome',
+    expand: 'categoria',
+  })
+}
+
+export async function createFinanceSubcategory(
+  data: Partial<FinanceSubcategory>,
+): Promise<FinanceSubcategory> {
+  return await pb.collection('finance_subcategories').create<FinanceSubcategory>(data)
+}
+
+export async function updateFinanceSubcategory(
+  id: string,
+  data: Partial<FinanceSubcategory>,
+): Promise<FinanceSubcategory> {
+  return await pb.collection('finance_subcategories').update<FinanceSubcategory>(id, data)
+}
+
+export async function deleteFinanceSubcategory(id: string): Promise<boolean> {
+  await pb.collection('finance_subcategories').delete(id)
+  return true
+}
+
+// ==========================================
+// DESPESAS MANUAIS E LISTAGEM
+// ==========================================
+
+export interface CreateExpenseInput {
+  conta: string
+  valor: number
+  data: string
+  descricao: string
+  fornecedor?: string
+  categoria_rel?: string
+  subcategoria_rel?: string
+  observacao?: string
+}
+
+export async function createManualExpense(input: CreateExpenseInput): Promise<FinanceTransaction> {
+  let catNome = ''
+  if (input.categoria_rel) {
+    try {
+      const c = await pb
+        .collection('finance_categories')
+        .getOne<FinanceCategory>(input.categoria_rel)
+      catNome = c.nome
+      if (input.subcategoria_rel) {
+        const s = await pb
+          .collection('finance_subcategories')
+          .getOne<FinanceSubcategory>(input.subcategoria_rel)
+        catNome = `${c.nome} / ${s.nome}`
+      }
+    } catch {
+      /* intentionally ignored */
+    }
+  }
+
+  return await pb.collection('finance_transactions').create<FinanceTransaction>({
+    conta: input.conta,
+    tipo: 'saida',
+    valor: input.valor,
+    data: input.data,
+    descricao: input.descricao,
+    fornecedor: input.fornecedor || '',
+    categoria: catNome || 'Despesas Administrativas',
+    categoria_rel: input.categoria_rel || null,
+    subcategoria_rel: input.subcategoria_rel || null,
+    observacao: input.observacao || '',
+    origem: 'manual',
+  })
+}
+
+// ==========================================
+// ENDPOINTS DE EXTRATO BANCÁRIO
+// ==========================================
+
+export interface ExtratoPreviewItem {
+  id: string
+  data: string
+  descricao: string
+  valor: number
+  tipo: 'entrada' | 'saida'
+  fingerprint: string
+  isDuplicada: boolean
+  classificacao: 'casada' | 'incerta' | 'nao_identificada' | 'despesa' | 'duplicada'
+  candidatos: Array<{
+    id: string
+    nome: string
+    cpf: string
+    valormensal: number
+    score: number
+    motivo: string
+  }>
+  candidatoEscolhidoId: string | null
+  forcarBaixa?: boolean
+}
+
+export interface ExtratoPreviewResponse {
+  success: boolean
+  conta: {
+    id: string
+    apelido: string
+    tipo: string
+  }
+  resumo: {
+    totalLinhas: number
+    totalEntradas: number
+    totalSaidas: number
+    totalDuplicadas: number
+    totalNovas: number
+  }
+  linhas: ExtratoPreviewItem[]
+  error?: string
+}
+
+export async function previewExtrato(
+  contaId: string,
+  linhas: Array<{ data: string; descricao: string; valor: number }>,
+): Promise<ExtratoPreviewResponse> {
+  return await pb.send<ExtratoPreviewResponse>('/backend/v1/finance/extrato/preview', {
+    method: 'POST',
+    body: {
+      conta_id: contaId,
+      linhas,
+    },
+  })
+}
+
+export interface ExtratoConfirmarResponse {
+  success: boolean
+  message: string
+  aplicadasCount: number
+  mensalidadesBaixadasCount: number
+  despesasPendentesCount: number
+  revisoesCriadasCount: number
+  duplicadasPuladasCount: number
+  error?: string
+}
+
+export async function confirmarExtrato(
+  contaId: string,
+  linhas: ExtratoPreviewItem[],
+): Promise<ExtratoConfirmarResponse> {
+  return await pb.send<ExtratoConfirmarResponse>('/backend/v1/finance/extrato/confirmar', {
+    method: 'POST',
+    body: {
+      conta_id: contaId,
+      linhas,
+    },
+  })
+}
+
+export async function getExtratoRevisoes(
+  status = 'pendente',
+  filtro?: {
+    contaId?: string
+    motivo?: string
+  },
+): Promise<ExtratoRevisaoItem[]> {
+  let filterStr = `status = "${status}"`
+  if (filtro?.contaId) {
+    filterStr += ` && conta = "${filtro.contaId}"`
+  }
+  if (filtro?.motivo) {
+    filterStr += ` && motivo_revisao = "${filtro.motivo}"`
+  }
+
+  return await pb.collection('finance_extrato_revisao').getFullList<ExtratoRevisaoItem>({
+    filter: filterStr,
+    sort: '-data',
+    expand: 'conta',
+  })
+}
+
+export const getExtratoRevisaoPendentes = (filtro?: { contaId?: string; motivo?: string }) =>
+  getExtratoRevisoes('pendente', filtro)
+
+export interface ResolverRevisaoInput {
+  revisao_id: string
+  acao: 'baixar_mensalidade' | 'classificar_despesa' | 'classificar_receita' | 'descartar'
+  member_id?: string
+  categoria_id?: string
+  subcategoria_id?: string
+  fornecedor?: string
+  descricao?: string
+  observacao?: string
+  motivo?: string
+}
+
+export interface ResolverRevisaoResponse {
+  success: boolean
+  message: string
+  error?: string
+}
+
+export async function resolverExtratoRevisao(
+  input: ResolverRevisaoInput,
+): Promise<ResolverRevisaoResponse> {
+  return await pb.send<ResolverRevisaoResponse>('/backend/v1/finance/extrato/revisao/resolver', {
+    method: 'POST',
+    body: input,
+  })
 }

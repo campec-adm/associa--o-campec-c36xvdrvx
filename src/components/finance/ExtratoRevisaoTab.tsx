@@ -1,0 +1,574 @@
+import { useState } from 'react'
+import {
+  HelpCircle,
+  Check,
+  Trash2,
+  Receipt,
+  UserCheck,
+  Calendar,
+  Building2,
+  DollarSign,
+  AlertCircle,
+  Loader2,
+  Search,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { toast } from '@/hooks/use-toast'
+import {
+  ExtratoRevisaoItem,
+  Account,
+  FinanceCategory,
+  FinanceSubcategory,
+  Member,
+} from '@/types/association'
+import { resolverExtratoRevisao } from '@/services/financeService'
+import { getAllMembersSimple } from '@/services/members'
+
+export interface ExtratoRevisaoTabProps {
+  revisoes: ExtratoRevisaoItem[]
+  accounts: Account[]
+  categories: FinanceCategory[]
+  subcategories: FinanceSubcategory[]
+  onResolved: () => void
+}
+
+export function ExtratoRevisaoTab({
+  revisoes,
+  accounts,
+  categories,
+  subcategories,
+  onResolved,
+}: ExtratoRevisaoTabProps) {
+  const [selectedItem, setSelectedItem] = useState<ExtratoRevisaoItem | null>(null)
+  const [modalAcao, setModalAcao] = useState<'baixar' | 'receita' | 'despesa' | 'descartar' | null>(
+    null,
+  )
+
+  // Estados de resolução
+  const [resolvendo, setResolvendo] = useState(false)
+  const [membersList, setMembersList] = useState<Array<{ id: string; nome: string; cpf: string }>>(
+    [],
+  )
+  const [loadingMembers, setLoadingMembers] = useState(false)
+  const [selectedMemberId, setSelectedMemberId] = useState<string>('')
+  const [memberSearch, setMemberSearch] = useState<string>('')
+
+  // Para receita/despesa
+  const [catId, setCatId] = useState('')
+  const [subId, setSubId] = useState('')
+  const [fornecedor, setFornecedor] = useState('')
+  const [descricao, setDescricao] = useState('')
+  const [observacao, setObservacao] = useState('')
+
+  const formatCurrency = (val: number) => {
+    return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val)
+  }
+
+  const formatDate = (iso: string) => {
+    if (!iso) return '-'
+    const p = iso.substring(0, 10).split('-')
+    if (p.length === 3) return `${p[2]}/${p[1]}/${p[0]}`
+    return iso
+  }
+
+  const handleOpenModal = async (
+    item: ExtratoRevisaoItem,
+    acao: 'baixar' | 'receita' | 'despesa' | 'descartar',
+  ) => {
+    setSelectedItem(item)
+    setModalAcao(acao)
+    setDescricao(item.descricao)
+    setObservacao('')
+    setFornecedor('')
+
+    if (acao === 'baixar') {
+      setSelectedMemberId(item.candidatos_json?.[0]?.id || '')
+      setMemberSearch('')
+      if (membersList.length === 0) {
+        try {
+          setLoadingMembers(true)
+          const allM = await getAllMembersSimple()
+          setMembersList(allM.map((m) => ({ id: m.id, nome: m.nome, cpf: m.cpf })))
+        } catch (_) {
+          // ignore
+        } finally {
+          setLoadingMembers(false)
+        }
+      }
+    } else if (acao === 'receita') {
+      const defaultCat = categories.find((c) => c.tipo === 'receita')
+      setCatId(defaultCat ? defaultCat.id : '')
+      setSubId('')
+    } else if (acao === 'despesa') {
+      const defaultCat = categories.find((c) => c.tipo === 'despesa')
+      setCatId(defaultCat ? defaultCat.id : '')
+      setSubId('')
+    }
+  }
+
+  const handleConfirmarResolucao = async () => {
+    if (!selectedItem || !modalAcao) return
+
+    try {
+      setResolvendo(true)
+
+      let res
+      if (modalAcao === 'baixar') {
+        if (!selectedMemberId) {
+          toast({
+            title: 'Associado obrigatório',
+            description: 'Selecione o associado para baixar a mensalidade.',
+            variant: 'destructive',
+          })
+          return
+        }
+        res = await resolverExtratoRevisao({
+          revisao_id: selectedItem.id,
+          acao: 'baixar_mensalidade',
+          member_id: selectedMemberId,
+        })
+      } else if (modalAcao === 'receita') {
+        res = await resolverExtratoRevisao({
+          revisao_id: selectedItem.id,
+          acao: 'classificar_receita',
+          categoria_id: catId || undefined,
+          subcategoria_id: subId || undefined,
+          descricao: descricao.trim() || undefined,
+          observacao: observacao.trim() || undefined,
+        })
+      } else if (modalAcao === 'despesa') {
+        res = await resolverExtratoRevisao({
+          revisao_id: selectedItem.id,
+          acao: 'classificar_despesa',
+          categoria_id: catId || undefined,
+          subcategoria_id: subId || undefined,
+          fornecedor: fornecedor.trim() || undefined,
+          descricao: descricao.trim() || undefined,
+          observacao: observacao.trim() || undefined,
+        })
+      } else if (modalAcao === 'descartar') {
+        res = await resolverExtratoRevisao({
+          revisao_id: selectedItem.id,
+          acao: 'descartar',
+          motivo: observacao.trim() || 'Descartado pelo operador',
+        })
+      }
+
+      if (!res?.success) {
+        throw new Error(res?.error || 'Erro ao resolver pendência')
+      }
+
+      toast({
+        title: 'Pendência resolvida!',
+        description: res.message,
+      })
+
+      setSelectedItem(null)
+      setModalAcao(null)
+      onResolved()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Erro ao resolver'
+      toast({
+        title: 'Falha na resolução',
+        description: msg,
+        variant: 'destructive',
+      })
+    } finally {
+      setResolvendo(false)
+    }
+  }
+
+  const filteredMembers = membersList
+    .filter((m) => {
+      if (!memberSearch.trim()) return true
+      const term = memberSearch.toLowerCase()
+      return m.nome.toLowerCase().includes(term) || m.cpf.includes(term)
+    })
+    .slice(0, 30)
+
+  const catSubcategories = subcategories.filter((s) => s.categoria === catId)
+
+  return (
+    <Card className="border-slate-200 shadow-sm">
+      <CardHeader className="py-4 px-6 border-b border-slate-100">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <CardTitle className="text-base font-semibold text-slate-800 flex items-center gap-2">
+              <HelpCircle className="h-4 w-4 text-amber-600" />
+              Linhas de Extrato Pendentes de Revisão
+            </CardTitle>
+            <CardDescription className="text-xs text-slate-500">
+              Lançamentos bancários não identificados ou com múltiplos candidatos possíveis
+            </CardDescription>
+          </div>
+          <Badge
+            variant="outline"
+            className="border-amber-300 bg-amber-50 text-amber-800 font-semibold self-start sm:self-auto"
+          >
+            {revisoes.length} pendente(s)
+          </Badge>
+        </div>
+      </CardHeader>
+
+      <CardContent className="p-0">
+        {revisoes.length === 0 ? (
+          <div className="p-10 text-center text-slate-500 text-sm">
+            Nenhuma linha pendente de revisão. Todos os extratos estão 100% conciliados!
+          </div>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-slate-50">
+                <TableHead className="w-[100px]">Data</TableHead>
+                <TableHead>Conta</TableHead>
+                <TableHead>Tipo</TableHead>
+                <TableHead>Descrição / Histórico</TableHead>
+                <TableHead>Motivo</TableHead>
+                <TableHead className="text-right">Valor</TableHead>
+                <TableHead className="text-right w-[240px]">Ações</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {revisoes.map((rev) => (
+                <TableRow key={rev.id} className="hover:bg-amber-50/30">
+                  <TableCell className="text-xs font-medium text-slate-700">
+                    {formatDate(rev.data)}
+                  </TableCell>
+                  <TableCell className="text-xs text-slate-800 font-medium">
+                    {rev.expand?.conta?.apelido || 'Conta'}
+                  </TableCell>
+                  <TableCell className="text-xs">
+                    <Badge
+                      variant="outline"
+                      className={
+                        rev.tipo === 'entrada'
+                          ? 'border-emerald-300 text-emerald-800 bg-emerald-50'
+                          : 'border-rose-300 text-rose-800 bg-rose-50'
+                      }
+                    >
+                      {rev.tipo === 'entrada' ? 'Crédito' : 'Débito'}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-xs text-slate-800">
+                    <p className="font-semibold">{rev.descricao}</p>
+                    {rev.candidatos_json && rev.candidatos_json.length > 0 && (
+                      <p className="text-[11px] text-amber-700 mt-0.5">
+                        Candidatos: {rev.candidatos_json.map((c) => c.nome).join(', ')}
+                      </p>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-xs text-slate-500">
+                    {rev.motivo_revisao === 'incerta'
+                      ? 'Candidatos múltiplos'
+                      : rev.motivo_revisao === 'despesa_pendente'
+                        ? 'Despesa a classificar'
+                        : 'Sem correspondência'}
+                  </TableCell>
+                  <TableCell
+                    className={`text-xs text-right font-bold ${
+                      rev.tipo === 'entrada' ? 'text-emerald-600' : 'text-rose-600'
+                    }`}
+                  >
+                    {rev.tipo === 'entrada' ? '+' : '-'} {formatCurrency(rev.valor)}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex items-center justify-end gap-1">
+                      {rev.tipo === 'entrada' ? (
+                        <>
+                          <Button
+                            size="sm"
+                            className="h-7 text-xs bg-emerald-700 hover:bg-emerald-800 text-white gap-1"
+                            onClick={() => handleOpenModal(rev, 'baixar')}
+                          >
+                            <UserCheck className="h-3 w-3" />
+                            Baixar
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs border-slate-300 text-slate-700"
+                            onClick={() => handleOpenModal(rev, 'receita')}
+                          >
+                            Outra Receita
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          size="sm"
+                          className="h-7 text-xs bg-rose-700 hover:bg-rose-800 text-white gap-1"
+                          onClick={() => handleOpenModal(rev, 'despesa')}
+                        >
+                          <Receipt className="h-3 w-3" />
+                          Classificar
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
+                        title="Descartar"
+                        onClick={() => handleOpenModal(rev, 'descartar')}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+
+      {/* Modal de Ação de Resolução */}
+      <Dialog open={!!modalAcao} onOpenChange={(o) => !o && setModalAcao(null)}>
+        <DialogContent className="sm:max-w-[480px]">
+          <DialogHeader>
+            <DialogTitle>
+              {modalAcao === 'baixar' && 'Baixar Mensalidade de Associado'}
+              {modalAcao === 'receita' && 'Classificar como Outra Receita'}
+              {modalAcao === 'despesa' && 'Classificar como Despesa'}
+              {modalAcao === 'descartar' && 'Descartar Linha de Extrato'}
+            </DialogTitle>
+            <DialogDescription>
+              {selectedItem && (
+                <span>
+                  Lançamento de{' '}
+                  <strong
+                    className={
+                      selectedItem.tipo === 'entrada' ? 'text-emerald-700' : 'text-rose-700'
+                    }
+                  >
+                    {formatCurrency(selectedItem.valor)}
+                  </strong>{' '}
+                  em {formatDate(selectedItem.data)} ({selectedItem.descricao})
+                </span>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="py-4 space-y-4">
+            {modalAcao === 'baixar' && (
+              <div className="space-y-3">
+                {selectedItem?.candidatos_json && selectedItem.candidatos_json.length > 0 && (
+                  <div>
+                    <Label className="text-xs font-semibold text-slate-700">
+                      Candidatos Sugeridos pelo Sistema:
+                    </Label>
+                    <div className="grid gap-1.5 mt-1.5">
+                      {selectedItem.candidatos_json.map((c) => (
+                        <div
+                          key={c.id}
+                          onClick={() => setSelectedMemberId(c.id)}
+                          className={`p-2.5 rounded-md border text-xs cursor-pointer transition-colors flex items-center justify-between ${
+                            selectedMemberId === c.id
+                              ? 'border-emerald-500 bg-emerald-50 font-semibold text-emerald-900'
+                              : 'border-slate-200 hover:border-slate-300'
+                          }`}
+                        >
+                          <div>
+                            <p>{c.nome}</p>
+                            <p className="text-[11px] text-slate-500">
+                              CPF: {c.cpf} • {c.motivo}
+                            </p>
+                          </div>
+                          {selectedMemberId === c.id && (
+                            <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="pt-2 border-t border-slate-100">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Ou selecione outro associado da base:
+                  </Label>
+                  <div className="mt-1.5 relative">
+                    <Input
+                      placeholder="Buscar por nome ou CPF..."
+                      value={memberSearch}
+                      onChange={(e) => setMemberSearch(e.target.value)}
+                      className="text-xs h-8"
+                    />
+                  </div>
+
+                  <div className="mt-2 max-h-[160px] overflow-y-auto border border-slate-200 rounded-md p-1 space-y-1">
+                    {loadingMembers ? (
+                      <p className="text-xs text-slate-400 p-2 text-center">
+                        Carregando associados...
+                      </p>
+                    ) : filteredMembers.length === 0 ? (
+                      <p className="text-xs text-slate-400 p-2 text-center">
+                        Nenhum associado encontrado.
+                      </p>
+                    ) : (
+                      filteredMembers.map((m) => (
+                        <div
+                          key={m.id}
+                          onClick={() => setSelectedMemberId(m.id)}
+                          className={`p-1.5 px-2 rounded text-xs cursor-pointer flex justify-between items-center ${
+                            selectedMemberId === m.id
+                              ? 'bg-emerald-100 text-emerald-900 font-semibold'
+                              : 'hover:bg-slate-100'
+                          }`}
+                        >
+                          <span>{m.nome}</span>
+                          <span className="text-slate-400 text-[11px]">{m.cpf}</span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {(modalAcao === 'receita' || modalAcao === 'despesa') && (
+              <div className="space-y-3">
+                <div className="grid gap-1.5">
+                  <Label className="text-xs">Descrição do Lançamento *</Label>
+                  <Input
+                    value={descricao}
+                    onChange={(e) => setDescricao(e.target.value)}
+                    className="text-xs h-9"
+                  />
+                </div>
+
+                {modalAcao === 'despesa' && (
+                  <div className="grid gap-1.5">
+                    <Label className="text-xs">Fornecedor / Beneficiário</Label>
+                    <Input
+                      value={fornecedor}
+                      onChange={(e) => setFornecedor(e.target.value)}
+                      placeholder="Ex: Celesc, Mercado, Posto..."
+                      className="text-xs h-9"
+                    />
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="grid gap-1.5">
+                    <Label className="text-xs">Categoria *</Label>
+                    <Select value={catId} onValueChange={setCatId}>
+                      <SelectTrigger className="h-9 text-xs">
+                        <SelectValue placeholder="Selecione" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {categories
+                          .filter(
+                            (c) => c.tipo === (modalAcao === 'receita' ? 'receita' : 'despesa'),
+                          )
+                          .map((c) => (
+                            <SelectItem key={c.id} value={c.id}>
+                              {c.nome}
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="grid gap-1.5">
+                    <Label className="text-xs">Subcategoria</Label>
+                    <Select
+                      value={subId}
+                      onValueChange={setSubId}
+                      disabled={!catId || catSubcategories.length === 0}
+                    >
+                      <SelectTrigger className="h-9 text-xs">
+                        <SelectValue placeholder="Opcional" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {catSubcategories.map((s) => (
+                          <SelectItem key={s.id} value={s.id}>
+                            {s.nome}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {modalAcao === 'descartar' && (
+              <div className="space-y-2">
+                <p className="text-xs text-slate-600">
+                  Ao descartar, a linha será marcada como descartada e não gerará lançamentos
+                  financeiros nem baixas de mensalidade.
+                </p>
+                <div className="grid gap-1.5">
+                  <Label className="text-xs">Motivo do Descarte</Label>
+                  <Input
+                    placeholder="Ex: Lançamento estornado / Duplicidade externa..."
+                    value={observacao}
+                    onChange={(e) => setObservacao(e.target.value)}
+                    className="text-xs h-9"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setModalAcao(null)}
+              disabled={resolvendo}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              className={
+                modalAcao === 'descartar'
+                  ? 'bg-rose-700 hover:bg-rose-800 text-white'
+                  : 'bg-[#0F3A4D] hover:bg-[#154d66] text-white'
+              }
+              onClick={handleConfirmarResolucao}
+              disabled={resolvendo}
+            >
+              {resolvendo ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
+                  Salvando...
+                </>
+              ) : (
+                'Confirmar Resolução'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  )
+}
+export default ExtratoRevisaoTab

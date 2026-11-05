@@ -851,7 +851,68 @@ export interface Account {
 }
 
 export type FinanceTransactionTipo = 'entrada' | 'saida'
-export type FinanceTransactionOrigem = 'mensalidade' | 'transferencia' | 'manual'
+export type FinanceTransactionOrigem =
+  | 'mensalidade'
+  | 'transferencia'
+  | 'manual'
+  | 'extrato'
+  | 'despesa'
+
+export type FinanceCategoryTipo = 'receita' | 'despesa' | 'transferencia'
+
+export interface FinanceCategory {
+  id: string
+  nome: string
+  tipo: FinanceCategoryTipo
+  descricao?: string
+  ativa: boolean
+  created: string
+  updated: string
+}
+
+export interface FinanceSubcategory {
+  id: string
+  categoria: string
+  nome: string
+  descricao?: string
+  ativa: boolean
+  created: string
+  updated: string
+  expand?: {
+    categoria?: FinanceCategory
+  }
+}
+
+export type ExtratoRevisaoStatus = 'pendente' | 'resolvido' | 'descartado'
+export type ExtratoRevisaoMotivo = 'despesa_pendente' | 'incerta' | 'nao_identificada'
+
+export interface ExtratoRevisaoItem {
+  id: string
+  conta: string
+  tipo: 'entrada' | 'saida'
+  valor: number
+  data: string
+  descricao: string
+  extrato_fingerprint: string
+  status: ExtratoRevisaoStatus
+  motivo_revisao: ExtratoRevisaoMotivo
+  candidatos_json?: Array<{
+    id: string
+    nome: string
+    cpf: string
+    valormensal: number
+    score: number
+    motivo: string
+  }>
+  resolvido_em?: string
+  resolvido_por?: string
+  detalhes_resolucao?: string
+  created: string
+  updated: string
+  expand?: {
+    conta?: Account
+  }
+}
 
 export interface FinanceTransaction {
   id: string
@@ -861,6 +922,11 @@ export interface FinanceTransaction {
   data: string
   descricao: string
   categoria?: string
+  categoria_rel?: string
+  subcategoria_rel?: string
+  fornecedor?: string
+  observacao?: string
+  extrato_fingerprint?: string
   origem: FinanceTransactionOrigem
   transferencia_vinculada_id?: string
   mensalidade?: string
@@ -869,5 +935,7 @@ export interface FinanceTransaction {
   expand?: {
     conta?: Account
     mensalidade?: Payment
+    categoria_rel?: FinanceCategory
+    subcategoria_rel?: FinanceSubcategory
   }
 }
