@@ -540,7 +540,7 @@ export default function PortalAssociadoPage() {
               Orientações do Auxílio Funeral
             </Link>
           </div>
-          <span>Portal do Associado • Versão 0.0.233</span>
+          <span>Portal do Associado • Versão 0.0.234</span>
         </div>
       </footer>
 

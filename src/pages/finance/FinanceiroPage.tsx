@@ -631,6 +631,9 @@ export function FinanceiroPage() {
           loadData()
           setBalanceteModalOpen(false)
         }}
+        onAccountCreated={() => {
+          loadData()
+        }}
       />
     </div>
   )

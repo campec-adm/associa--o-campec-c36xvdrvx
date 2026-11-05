@@ -60,11 +60,17 @@ const STORAGE_KEY_CAT_MAPPING = 'saccampec_balancete_category_mapping_v1'
 export function BalanceteImportModal({
   open,
   onOpenChange,
-  accounts,
+  accounts: externalAccounts,
   onSuccess,
   onAccountCreated,
 }: BalanceteImportModalProps) {
   const [step, setStep] = useState<Step>('upload')
+  const [internalAccounts, setInternalAccounts] = useState<Account[]>(externalAccounts)
+
+  // Sincronizar quando a lista externa mudar
+  useEffect(() => {
+    setInternalAccounts(externalAccounts)
+  }, [externalAccounts])
   const [file, setFile] = useState<File | null>(null)
   const [dataCorte, setDataCorte] = useState<string>('')
   const [parsing, setParsing] = useState(false)
@@ -140,7 +146,7 @@ export function BalanceteImportModal({
 
       const normArquivo = normalizeAccountNameKey(cNome)
       // Procurar conta cadastrada com apelido que bata
-      const match = accounts.find((acc) => {
+      const match = internalAccounts.find((acc) => {
         const normAcc = normalizeAccountNameKey(acc.apelido)
         return (
           normArquivo === normAcc ||
@@ -555,7 +561,7 @@ export function BalanceteImportModal({
               <AccountMappingStep
                 contasNoArquivo={parsedData.contasUnicas}
                 mapping={accountMapping}
-                accounts={accounts}
+                accounts={internalAccounts}
                 onUpdateMapping={handleUpdateAccountMapping}
                 onRequestCreateAccount={(nomeOriginal) => {
                   setAccountToCreateName(nomeOriginal)
@@ -753,6 +759,11 @@ export function BalanceteImportModal({
         onOpenChange={setCreateAccountModalOpen}
         initialName={accountToCreateName}
         onAccountCreated={(newAcc) => {
+          setInternalAccounts((prev) => {
+            const exists = prev.some((a) => a.id === newAcc.id)
+            if (exists) return prev.map((a) => (a.id === newAcc.id ? newAcc : a))
+            return [...prev, newAcc]
+          })
           if (onAccountCreated) onAccountCreated(newAcc)
           if (accountToCreateName) {
             handleUpdateAccountMapping(accountToCreateName, newAcc.id)
