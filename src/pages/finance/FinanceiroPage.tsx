@@ -49,6 +49,8 @@ import { TransferenciaModal } from '@/components/finance/TransferenciaModal'
 import { ExtratoImportModal } from '@/components/finance/ExtratoImportModal'
 import { ExtratoRevisaoTab } from '@/components/finance/ExtratoRevisaoTab'
 import { BalanceteImportModal } from '@/components/finance/BalanceteImportModal'
+import { ReceitaManualModal } from '@/components/finance/ReceitaManualModal'
+import { PlusCircle } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { Link } from 'react-router-dom'
 
@@ -73,6 +75,7 @@ export function FinanceiroPage() {
   const [origemFiltro, setOrigemFiltro] = useState<string>('todas')
 
   // Modais
+  const [receitaModalOpen, setReceitaModalOpen] = useState<boolean>(false)
   const [transferenciaOpen, setTransferenciaOpen] = useState<boolean>(false)
   const [importModalOpen, setImportModalOpen] = useState<boolean>(false)
   const [balanceteModalOpen, setBalanceteModalOpen] = useState<boolean>(false)
@@ -181,6 +184,14 @@ export function FinanceiroPage() {
           >
             <FileSpreadsheet className="h-4 w-4" />
             Importar Extrato (OFX/CSV)
+          </Button>
+
+          <Button
+            onClick={() => setReceitaModalOpen(true)}
+            className="bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-semibold gap-1.5 h-9 shadow-xs"
+          >
+            <PlusCircle className="h-4 w-4" />
+            Nova Receita Manual
           </Button>
 
           <Button
@@ -605,6 +616,16 @@ export function FinanceiroPage() {
           />
         </TabsContent>
       </Tabs>
+
+      {/* Modal de Receita Manual */}
+      <ReceitaManualModal
+        open={receitaModalOpen}
+        onOpenChange={setReceitaModalOpen}
+        accounts={activeAccounts}
+        categories={categories}
+        subcategories={subcategories}
+        onSuccess={loadData}
+      />
 
       {/* Modal de Transferência */}
       <TransferenciaModal

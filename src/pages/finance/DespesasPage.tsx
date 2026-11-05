@@ -13,7 +13,9 @@ import {
   Loader2,
   Filter,
   Check,
+  PlusCircle,
 } from 'lucide-react'
+import { ReceitaManualModal } from '@/components/finance/ReceitaManualModal'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -75,6 +77,9 @@ export function DespesasPage() {
 
   // Filtros
   const [selectedConta, setSelectedConta] = useState<string>('todas')
+
+  // Modal Nova Receita Manual
+  const [receitaModalOpen, setReceitaModalOpen] = useState(false)
 
   // Modal Nova Despesa Manual
   const [manualModalOpen, setManualModalOpen] = useState(false)
@@ -290,6 +295,13 @@ export function DespesasPage() {
             </Button>
           </Link>
           <Button
+            onClick={() => setReceitaModalOpen(true)}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 shadow-xs"
+          >
+            <PlusCircle className="h-4 w-4" />
+            Nova Receita Manual
+          </Button>
+          <Button
             onClick={handleOpenManual}
             className="bg-rose-700 hover:bg-rose-800 text-white gap-1.5"
           >
@@ -493,6 +505,16 @@ export function DespesasPage() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      {/* Modal Receita Manual */}
+      <ReceitaManualModal
+        open={receitaModalOpen}
+        onOpenChange={setReceitaModalOpen}
+        accounts={accounts}
+        categories={categories}
+        subcategories={subcategories}
+        onSuccess={loadData}
+      />
 
       {/* Modal Despesa Manual */}
       <Dialog open={manualModalOpen} onOpenChange={setManualModalOpen}>

@@ -438,6 +438,55 @@ export async function createManualExpense(input: CreateExpenseInput): Promise<Fi
 }
 
 // ==========================================
+// RECEITAS MANUAIS
+// ==========================================
+
+export interface CreateRevenueInput {
+  conta: string
+  valor: number
+  data: string
+  descricao: string
+  recebedor?: string
+  categoria_rel?: string
+  subcategoria_rel?: string
+  observacao?: string
+}
+
+export async function createManualRevenue(input: CreateRevenueInput): Promise<FinanceTransaction> {
+  let catNome = ''
+  if (input.categoria_rel) {
+    try {
+      const c = await pb
+        .collection('finance_categories')
+        .getOne<FinanceCategory>(input.categoria_rel)
+      catNome = c.nome
+      if (input.subcategoria_rel) {
+        const s = await pb
+          .collection('finance_subcategories')
+          .getOne<FinanceSubcategory>(input.subcategoria_rel)
+        catNome = `${c.nome} / ${s.nome}`
+      }
+    } catch {
+      /* intentionally ignored */
+    }
+  }
+
+  return await pb.collection('finance_transactions').create<FinanceTransaction>({
+    conta: input.conta,
+    tipo: 'entrada',
+    valor: input.valor,
+    data: input.data,
+    descricao: input.descricao,
+    fornecedor: input.recebedor || '',
+    categoria: catNome || 'Receitas',
+    categoria_rel: input.categoria_rel || null,
+    subcategoria_rel: input.subcategoria_rel || null,
+    observacao: input.observacao || '',
+    origem: 'manual',
+  })
+}
+
+// ==========================================
 // ENDPOINTS DE EXTRATO BANCÁRIO
 // ==========================================
 
