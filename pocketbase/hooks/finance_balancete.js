@@ -6,6 +6,69 @@ routerAdd(
   'POST',
   '/backend/v1/finance/balancete/executar',
   (e) => {
+    // Normalização robusta de texto legado para encoding corrompido (CP1252 / ISO-8859-1 lido como UTF-8)
+    const normalizeLegacyEncoding = (str) => {
+      if (!str) return ''
+      let s = String(str)
+
+      // Casos específicos conhecidos do balancete CAMPEC
+      s = s.replace(/APLICA[AÁ]├O/gi, 'APLICAÇÃO')
+      s = s.replace(/APLICA[AÁ]\?O/gi, 'APLICAÇÃO')
+      s = s.replace(/DI-PLUSáAGIL/gi, 'DI-PLUS AGIL')
+      s = s.replace(/AUTORIZA[AÁ]\?O/gi, 'AUTORIZAÇÃO')
+      s = s.replace(/AUTORIZA[AÁ]├O/gi, 'AUTORIZAÇÃO')
+      s = s.replace(/RESCIS[AÁ]\?O/gi, 'RESCISÃO')
+      s = s.replace(/RESCIS[AÁ]├O/gi, 'RESCISÃO')
+      s = s.replace(/GRATIFICA[AÁ]\?O/gi, 'GRATIFICAÇÃO')
+      s = s.replace(/GRATIFICA[AÁ]├O/gi, 'GRATIFICAÇÃO')
+      s = s.replace(/CONTRIBUI[AÁ]\?O/gi, 'CONTRIBUIÇÃO')
+      s = s.replace(/CONTRIBUI[AÁ]├O/gi, 'CONTRIBUIÇÃO')
+      s = s.replace(/DEVOLU[AÁ]\?O/gi, 'DEVOLUÇÃO')
+      s = s.replace(/DEVOLU[AÁ]├O/gi, 'DEVOLUÇÃO')
+      s = s.replace(/RESTITUI[AÁ]\?O/gi, 'RESTITUIÇÃO')
+      s = s.replace(/RESTITUI[AÁ]├O/gi, 'RESTITUIÇÃO')
+      s = s.replace(/INDENIZA[AÁ]\?O/gi, 'INDENIZAÇÃO')
+      s = s.replace(/INDENIZA[AÁ]├O/gi, 'INDENIZAÇÃO')
+      s = s.replace(/MANUTEN[AÁ]\?O/gi, 'MANUTENÇÃO')
+      s = s.replace(/MANUTEN[AÁ]├O/gi, 'MANUTENÇÃO')
+      s = s.replace(/PRESTA[AÁ]\?O/gi, 'PRESTAÇÃO')
+      s = s.replace(/PRESTA[AÁ]├O/gi, 'PRESTAÇÃO')
+      s = s.replace(/LOCA[AÁ]\?O/gi, 'LOCAÇÃO')
+      s = s.replace(/LOCA[AÁ]├O/gi, 'LOCAÇÃO')
+
+      // Mapeamento geral de caracteres mojibake comuns
+      s = s
+        .replace(/Á\?/g, 'ÃO')
+        .replace(/Á\?O/g, 'ÃO')
+        .replace(/Á├O/g, 'AÇÃO')
+        .replace(/á/g, ' ')
+        .replace(/├/g, 'Ç')
+        .replace(/Ã¡/g, 'á')
+        .replace(/Ã©/g, 'é')
+        .replace(/Ã­/g, 'í')
+        .replace(/Ã³/g, 'ó')
+        .replace(/Ãº/g, 'ú')
+        .replace(/Ã£/g, 'ã')
+        .replace(/Ãµ/g, 'õ')
+        .replace(/Ã¢/g, 'â')
+        .replace(/Ãª/g, 'ê')
+        .replace(/Ã´/g, 'ô')
+        .replace(/Ã§/g, 'ç')
+        .replace(/Ã/g, 'Á')
+        .replace(/Ã‰/g, 'É')
+        .replace(/Ã/g, 'Í')
+        .replace(/Ã“/g, 'Ó')
+        .replace(/Ãš/g, 'Ú')
+        .replace(/Ãƒ/g, 'Ã')
+        .replace(/Ã•/g, 'Õ')
+        .replace(/Ã‚/g, 'Â')
+        .replace(/ÃŠ/g, 'Ê')
+        .replace(/Ã”/g, 'Ô')
+        .replace(/Ã‡/g, 'Ç')
+
+      return s.replace(/\s+/g, ' ').trim()
+    }
+
     const normalizeTextComp = (str) => {
       if (!str) return ''
       return String(str)
@@ -17,26 +80,11 @@ routerAdd(
         .trim()
     }
 
-    const extractDigits = (str) => {
-      if (!str) return ''
-      return String(str).replace(/\D/g, '')
-    }
-
     const generateFingerprint = (contaId, dataIso, valor, descricao) => {
       const d = (dataIso || '').substring(0, 10)
       const v = Math.round(Math.abs(parseFloat(valor) || 0) * 100)
       const desc = normalizeTextComp(descricao).substring(0, 40)
       return `${contaId}_${d}_${v}_${desc}`
-    }
-
-    const addMonthsYyyyMm = (yyyyMm, count) => {
-      const parts = yyyyMm.split('-')
-      let y = parseInt(parts[0], 10)
-      let m = parseInt(parts[1], 10) - 1 + count
-      const d = new Date(Date.UTC(y, m, 1))
-      const ny = d.getUTCFullYear()
-      const nm = String(d.getUTCMonth() + 1).padStart(2, '0')
-      return `${ny}-${nm}`
     }
 
     const body = e.requestInfo().body || {}
@@ -53,8 +101,7 @@ routerAdd(
       ? authRecord.getString('nome_completo') || authRecord.getString('name') || authRecord.email
       : 'Operador'
 
-    // Carregar mapa de contas existentes
-    const accountsCol = $app.findCollectionByNameOrId('accounts')
+    // Carregar mapa de contas existentes (NUNCA alterar accounts.saldo_inicial)
     const accountsList = $app.findRecordsByFilter('accounts', '', '', 1000, 0)
     const accountsMap = {}
     for (let i = 0; i < accountsList.length; i++) {
@@ -68,16 +115,20 @@ routerAdd(
     } catch (_) {}
 
     const memberNameIndex = []
+    const memberById = {}
     for (let i = 0; i < members.length; i++) {
       const m = members[i]
       const nomeNorm = normalizeTextComp(m.getString('nome'))
       const parts = nomeNorm.split(' ').filter((p) => p.length >= 3)
-      memberNameIndex.push({
+      const item = {
         record: m,
+        id: m.id,
         nomeNorm: nomeNorm,
         parts: parts,
         valormensal: m.getFloat('valormensal') || 105.0,
-      })
+      }
+      memberNameIndex.push(item)
+      memberById[m.id] = item
     }
 
     const txCol = $app.findCollectionByNameOrId('finance_transactions')
@@ -90,7 +141,7 @@ routerAdd(
         'finance_transactions',
         'extrato_fingerprint != ""',
         '',
-        10000,
+        20000,
         0,
       )
       for (let i = 0; i < allTx.length; i++) {
@@ -119,6 +170,7 @@ routerAdd(
     let totalDuplicadas = 0
     let totalTransferencias = 0
     let totalMensalidadesBaixadas = 0
+    let totalMensalidadesSemCompetencia = 0
     let totalDespesasClassificadas = 0
     let totalOutrasReceitas = 0
     const avisosDataCorte = []
@@ -139,7 +191,13 @@ routerAdd(
         ? item.data.substring(0, 10)
         : new Date().toISOString().substring(0, 10)
       const dataIso = `${rawData} 12:00:00.000Z`
-      const descricao = String(item.descricao || item.favorecido || '').trim()
+      const mesPagamento = rawData.substring(0, 7) // AAAA-MM
+
+      // Normalizar texto de descrição e favorecido para evitar caracteres corrompidos
+      const rawDescricao = String(item.descricao || item.favorecido || '').trim()
+      const descricao = normalizeLegacyEncoding(rawDescricao)
+      const rawFornecedor = String(item.fornecedor || item.favorecido || '').trim()
+      const fornecedor = normalizeLegacyEncoding(rawFornecedor)
 
       const fingerprint =
         item.fingerprint || generateFingerprint(contaId, dataIso, valor, descricao)
@@ -194,7 +252,7 @@ routerAdd(
         ftx.set('descricao', descricao)
         ftx.set('origem', 'extrato')
         ftx.set('extrato_fingerprint', fingerprint)
-        ftx.set('fornecedor', item.fornecedor || item.favorecido || '')
+        ftx.set('fornecedor', fornecedor)
         if (item.categoria_rel_id) ftx.set('categoria_rel', item.categoria_rel_id)
         if (item.subcategoria_rel_id) ftx.set('subcategoria_rel', item.subcategoria_rel_id)
         ftx.set(
@@ -210,7 +268,7 @@ routerAdd(
       }
 
       // 3. Se for DEPOSITO (entrada):
-      // Se a categoria for Mensalidades / Sócios, tentar casar com mensalidade em aberto
+      // Se a categoria for Mensalidades / Sócios, tentar casar com associado
       const upperCat = (item.categoria_original || '').toUpperCase()
       const upperSub = (item.subcategoria_original || '').toUpperCase()
       const isMensalidade =
@@ -243,19 +301,17 @@ routerAdd(
       }
 
       if (memberCasado) {
-        // Efetuar baixa respeitando baixas já existentes para não baixar duas vezes
         const mId = memberCasado.id
         const mNome = memberCasado.getString('nome')
         const mCpf = memberCasado.getString('cpf')
-        const baseMensal = memberCasado.getFloat('valormensal') || valor
 
-        // Carregar mensalidades já existentes deste associado
+        // Carregar mensalidades PENDENTES do associado ordenadas por mes_referencia ASC
+        // REGRA FIFO REAL: só considerar competências com mes_referencia <= mês da data do pagamento
         let openPayments = []
-        let paidMonths = {}
         try {
           const allPays = $app.findRecordsByFilter(
             'payments',
-            `member = "${mId}"`,
+            `member = "${mId}" && status = "pendente"`,
             'mes_referencia',
             500,
             0,
@@ -263,83 +319,90 @@ routerAdd(
           for (let p = 0; p < allPays.length; p++) {
             const pRec = allPays[p]
             const mesRef = (pRec.getString('mes_referencia') || '').substring(0, 7)
-            if (pRec.getString('status') === 'pago') {
-              paidMonths[mesRef] = true
-            } else if (pRec.getString('status') === 'pendente') {
+            if (mesRef && mesRef <= mesPagamento) {
               openPayments.push({ rec: pRec, mesRef: mesRef })
             }
           }
         } catch (_) {}
 
-        // Encontrar competência mais antiga em aberto ou não criada
-        let compAlvo = item.mes_prod ? item.mes_prod.replace('/', '-') : ''
-        if (compAlvo.length === 7 && compAlvo.indexOf('-') === 2) {
-          // MM-AAAA -> AAAA-MM
-          const p = compAlvo.split('-')
-          compAlvo = `${p[1]}-${p[0]}`
+        // Se não houver pendente em aberto com competência <= mês do pagamento:
+        // NUNCA criar payment novo com competência inventada!
+        // Nesse caso, grava como entrada "outra receita" e conta em totalMensalidadesSemCompetencia.
+        if (openPayments.length === 0) {
+          const ftx = new Record(txCol)
+          ftx.set('conta', contaId)
+          ftx.set('tipo', 'entrada')
+          ftx.set('valor', valor)
+          ftx.set('data', dataIso)
+          ftx.set('descricao', descricao || `Mensalidade ${mNome} (sem competência em aberto)`)
+          ftx.set('fornecedor', fornecedor || mNome)
+          ftx.set('origem', 'extrato')
+          ftx.set('extrato_fingerprint', fingerprint)
+          if (item.categoria_rel_id) ftx.set('categoria_rel', item.categoria_rel_id)
+          if (item.subcategoria_rel_id) ftx.set('subcategoria_rel', item.subcategoria_rel_id)
+          ftx.set('categoria', item.categoria_nome || item.categoria_original || 'Outras Receitas')
+          $app.save(ftx)
+
+          existingFingerprints[fingerprint] = true
+          totalImportadas++
+          totalOutrasReceitas++
+          totalMensalidadesSemCompetencia++
+          continue
         }
-        if (!compAlvo || compAlvo.length !== 7) {
-          compAlvo = rawData.substring(0, 7)
-        }
 
-        // Se o mês alvo já estiver pago, avançar para o próximo mês não pago
-        let safety = 0
-        while (paidMonths[compAlvo] && safety < 60) {
-          compAlvo = addMonthsYyyyMm(compAlvo, 1)
-          safety++
-        }
+        // FIFO REAL: distribuir o valor pago nas competências pendentes
+        // Enquanto o restante cobre a mensalidade da competência, baixe-a inteira;
+        // se sobrar menos que a próxima mensalidade, baixe-a com valor_total_pago = restante.
+        let restante = valor
+        let ultimoPaymentId = ''
+        const quitadasComps = []
 
-        const refDateIso = `${compAlvo}-01 00:00:00.000Z`
-        const openPayMatch = openPayments.find((op) => op.mesRef === compAlvo)
+        for (let p = 0; p < openPayments.length; p++) {
+          if (restante <= 0.001) break
 
-        let paymentId = ''
-        const obsBaixa = `Baixa via balancete antigo (${item.conta_nome || 'Conta'}) por ${userName}`
+          const op = openPayments[p]
+          const pRec = op.rec
+          const valorCobrado =
+            pRec.getFloat('valor') || memberCasado.getFloat('valormensal') || 105.0
 
-        if (openPayMatch) {
-          const pRec = openPayMatch.rec
+          let valorBaixadoNesta = 0
+          if (restante >= valorCobrado - 0.009) {
+            valorBaixadoNesta = valorCobrado
+            restante = Math.max(0, restante - valorCobrado)
+          } else {
+            valorBaixadoNesta = restante
+            restante = 0
+          }
+
+          const obsBaixa = `Baixa via balancete antigo (${item.conta_nome || 'Conta'}) por ${userName}`
           pRec.set('status', 'pago')
           pRec.set('data_pagamento', dataIso)
           pRec.set('forma_cobranca', 'debito')
           pRec.set('operador', userName)
           pRec.set('origem', 'extrato')
           pRec.set('observacao', obsBaixa)
-          pRec.set('valor_total_pago', valor)
+          pRec.set('valor_total_pago', valorBaixadoNesta)
           if (!pRec.getString('cpf') && mCpf) pRec.set('cpf', mCpf)
           if (!pRec.getString('nome') && mNome) pRec.set('nome', mNome)
           $app.save(pRec)
-          paymentId = pRec.id
-        } else {
-          const newPay = new Record(paymentsCol)
-          newPay.set('member', mId)
-          newPay.set('cpf', mCpf)
-          newPay.set('nome', mNome)
-          newPay.set('mes_referencia', refDateIso)
-          newPay.set('valor', valor)
-          newPay.set('desconto', 0)
-          newPay.set('status', 'pago')
-          newPay.set('forma_cobranca', 'debito')
-          newPay.set('data_pagamento', dataIso)
-          newPay.set('operador', userName)
-          newPay.set('origem', 'extrato')
-          newPay.set('observacao', obsBaixa)
-          newPay.set('valor_total_pago', valor)
-          $app.save(newPay)
-          paymentId = newPay.id
+
+          ultimoPaymentId = pRec.id
+          quitadasComps.push(op.mesRef)
+          totalMensalidadesBaixadas++
         }
 
-        paidMonths[compAlvo] = true
-        totalMensalidadesBaixadas++
-
-        // Lançamento financeiro
+        // Lançamento financeiro da entrada
         const ftx = new Record(txCol)
         ftx.set('conta', contaId)
         ftx.set('tipo', 'entrada')
         ftx.set('valor', valor)
         ftx.set('data', dataIso)
-        ftx.set('descricao', `Mensalidade ${compAlvo} - ${mNome}`)
+        const compsStr = quitadasComps.length > 0 ? quitadasComps.join(', ') : mesPagamento
+        ftx.set('descricao', `Mensalidade ${compsStr} - ${mNome}`)
+        ftx.set('fornecedor', fornecedor || mNome)
         ftx.set('origem', 'extrato')
         ftx.set('extrato_fingerprint', fingerprint)
-        if (paymentId) ftx.set('mensalidade', paymentId)
+        if (ultimoPaymentId) ftx.set('mensalidade', ultimoPaymentId)
         if (item.categoria_rel_id) ftx.set('categoria_rel', item.categoria_rel_id)
         if (item.subcategoria_rel_id) ftx.set('subcategoria_rel', item.subcategoria_rel_id)
         ftx.set('categoria', item.categoria_nome || 'Receitas / Mensalidades')
@@ -355,6 +418,7 @@ routerAdd(
         ftx.set('valor', valor)
         ftx.set('data', dataIso)
         ftx.set('descricao', descricao || 'Receita')
+        ftx.set('fornecedor', fornecedor)
         ftx.set('origem', 'extrato')
         ftx.set('extrato_fingerprint', fingerprint)
         if (item.categoria_rel_id) ftx.set('categoria_rel', item.categoria_rel_id)
@@ -376,6 +440,7 @@ routerAdd(
         totalDuplicadas,
         totalTransferencias,
         totalMensalidadesBaixadas,
+        totalMensalidadesSemCompetencia,
         totalDespesasClassificadas,
         totalOutrasReceitas,
       },

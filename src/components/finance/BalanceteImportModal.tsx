@@ -641,6 +641,16 @@ export function BalanceteImportModal({
                       {resultData.stats.totalOutrasReceitas}
                     </span>
                   </div>
+                  {typeof resultData.stats.totalMensalidadesSemCompetencia === 'number' && (
+                    <div className="p-3 border rounded-lg bg-card">
+                      <span className="text-[11px] text-muted-foreground block">
+                        Receitas s/ Aberto
+                      </span>
+                      <span className="text-lg font-bold text-purple-600">
+                        {resultData.stats.totalMensalidadesSemCompetencia}
+                      </span>
+                    </div>
+                  )}
                   <div className="p-3 border rounded-lg bg-card">
                     <span className="text-[11px] text-muted-foreground block">
                       Duplicidades Ignoradas

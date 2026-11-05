@@ -663,6 +663,7 @@ export interface ExecutarBalanceteResponse {
     totalDuplicadas: number
     totalTransferencias: number
     totalMensalidadesBaixadas: number
+    totalMensalidadesSemCompetencia?: number
     totalDespesasClassificadas: number
     totalOutrasReceitas: number
   }
