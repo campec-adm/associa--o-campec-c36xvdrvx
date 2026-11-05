@@ -833,7 +833,7 @@ export interface Bank {
   updated: string
 }
 
-export type AccountTipo = 'corrente' | 'virtual' | 'caixa'
+export type AccountTipo = 'corrente' | 'virtual' | 'caixa' | 'investimento'
 
 export interface Account {
   id: string

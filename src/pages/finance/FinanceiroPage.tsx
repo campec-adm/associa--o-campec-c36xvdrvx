@@ -48,6 +48,7 @@ import {
 import { TransferenciaModal } from '@/components/finance/TransferenciaModal'
 import { ExtratoImportModal } from '@/components/finance/ExtratoImportModal'
 import { ExtratoRevisaoTab } from '@/components/finance/ExtratoRevisaoTab'
+import { BalanceteImportModal } from '@/components/finance/BalanceteImportModal'
 import { useToast } from '@/hooks/use-toast'
 import { Link } from 'react-router-dom'
 
@@ -74,6 +75,7 @@ export function FinanceiroPage() {
   // Modais
   const [transferenciaOpen, setTransferenciaOpen] = useState<boolean>(false)
   const [importModalOpen, setImportModalOpen] = useState<boolean>(false)
+  const [balanceteModalOpen, setBalanceteModalOpen] = useState<boolean>(false)
 
   const loadData = async () => {
     try {
@@ -129,6 +131,10 @@ export function FinanceiroPage() {
         return <Cpu className="h-4 w-4 text-purple-600" />
       case 'caixa':
         return <Coins className="h-4 w-4 text-emerald-600" />
+      case 'investimento':
+        return <Coins className="h-4 w-4 text-amber-600" />
+      default:
+        return <Wallet className="h-4 w-4 text-slate-500" />
     }
   }
 
@@ -158,6 +164,15 @@ export function FinanceiroPage() {
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             Atualizar
+          </Button>
+
+          <Button
+            variant="outline"
+            onClick={() => setBalanceteModalOpen(true)}
+            className="border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-xs font-semibold gap-1.5 h-9 shadow-xs"
+          >
+            <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+            Balancete do sistema antigo
           </Button>
 
           <Button
@@ -605,6 +620,17 @@ export function FinanceiroPage() {
         onOpenChange={setImportModalOpen}
         accounts={activeAccounts}
         onSuccess={loadData}
+      />
+
+      {/* Modal de Importação do Balancete do Sistema Antigo */}
+      <BalanceteImportModal
+        open={balanceteModalOpen}
+        onOpenChange={setBalanceteModalOpen}
+        accounts={activeAccounts}
+        onSuccess={() => {
+          loadData()
+          setBalanceteModalOpen(false)
+        }}
       />
     </div>
   )

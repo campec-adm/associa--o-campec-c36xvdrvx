@@ -568,3 +568,64 @@ export async function resolverExtratoRevisao(
     body: input,
   })
 }
+
+// ==========================================
+// IMPORTAÇÃO DE BALANCETE DO SISTEMA ANTIGO
+// ==========================================
+
+export interface ExecutarBalanceteInput {
+  transacoes: Array<{
+    index: number
+    conta_id: string
+    conta_nome?: string
+    tipo: 'entrada' | 'saida'
+    valor: number
+    data: string
+    descricao: string
+    favorecido?: string
+    categoria_original?: string
+    subcategoria_original?: string
+    categoria_nome?: string
+    categoria_rel_id?: string
+    subcategoria_rel_id?: string
+    mes_prod?: string
+    fingerprint?: string
+    is_mensalidade?: boolean
+  }>
+  transfer_pairs: Array<{
+    id: string
+    data: string
+    valor: number
+    contaOrigem: string
+    contaDestino: string
+    favorecidoOrigem: string
+    favorecidoDestino: string
+    linhaSaidaIndex: number
+    linhaEntradaIndex: number
+  }>
+  data_corte?: string
+}
+
+export interface ExecutarBalanceteResponse {
+  success: boolean
+  message: string
+  stats: {
+    totalImportadas: number
+    totalDuplicadas: number
+    totalTransferencias: number
+    totalMensalidadesBaixadas: number
+    totalDespesasClassificadas: number
+    totalOutrasReceitas: number
+  }
+  avisosDataCorte?: string[]
+  error?: string
+}
+
+export async function executarImportacaoBalancete(
+  input: ExecutarBalanceteInput,
+): Promise<ExecutarBalanceteResponse> {
+  return await pb.send<ExecutarBalanceteResponse>('/backend/v1/finance/balancete/executar', {
+    method: 'POST',
+    body: input,
+  })
+}

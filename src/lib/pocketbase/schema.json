@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-05T01:48:40.359Z",
+  "generatedAt": "2026-11-05T13:33:26.188Z",
   "collections": [
     {
       "name": "users",
@@ -3324,7 +3324,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["corrente", "virtual", "caixa"]
+          "selectValues": ["corrente", "virtual", "caixa", "investimento"]
         },
         {
           "name": "saldo_inicial",

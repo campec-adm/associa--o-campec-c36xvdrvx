@@ -220,6 +220,12 @@ export function AccountsPage() {
             <Coins className="h-3 w-3 text-emerald-600" /> Caixa Físico
           </span>
         )
+      case 'investimento':
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+            <Coins className="h-3 w-3 text-amber-600" /> Investimento / Aplicação
+          </span>
+        )
     }
   }
 
@@ -277,6 +283,7 @@ export function AccountsPage() {
             <SelectContent>
               <SelectItem value="todos">Todos os tipos</SelectItem>
               <SelectItem value="corrente">Conta-Corrente</SelectItem>
+              <SelectItem value="investimento">Investimento / Aplicação</SelectItem>
               <SelectItem value="virtual">Virtual / Gateway</SelectItem>
               <SelectItem value="caixa">Caixa Físico</SelectItem>
             </SelectContent>
@@ -412,8 +419,11 @@ export function AccountsPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="corrente">Conta-Corrente</SelectItem>
-                    <SelectItem value="virtual">Virtual / Gateway</SelectItem>
-                    <SelectItem value="caixa">Caixa Físico</SelectItem>
+                    <SelectItem value="investimento">
+                      Investimento / Aplicação (ex: Rende Fácil, CDB)
+                    </SelectItem>
+                    <SelectItem value="virtual">Virtual / Gateway (ex: Asaas)</SelectItem>
+                    <SelectItem value="caixa">Caixa Físico</SelectItem>{' '}
                   </SelectContent>
                 </Select>
               </div>
