@@ -212,6 +212,8 @@ onRecordAfterUpdateSuccess((e) => {
     const nome = current.getString('nome') || 'Associado(a)'
     const cpf = current.getString('cpf') || ''
     const reqId = current.id
+    const formaDesconto = current.getInt('formadesconto')
+    const isHolerite = formaDesconto === 1
     const motivoRejeicao =
       current.getString('motivo_rejeicao') || 'Documentação não aprovada ou dados inconsistentes'
 
@@ -222,7 +224,7 @@ onRecordAfterUpdateSuccess((e) => {
       return c.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')
     }
 
-    function sendMail(destEmail, destNome, subject, htmlBody, chaveIdemp, estagioNome) {
+    function sendMail(destEmail, destNome, subject, htmlBody, chaveIdemp, estagioNome, copyEmail) {
       if (!destEmail || typeof destEmail !== 'string' || destEmail.indexOf('@') <= 0) {
         console.log('[Email Adhesion Update] Sem e-mail para ' + reqId + '. Ignorado.')
         return
@@ -263,9 +265,15 @@ onRecordAfterUpdateSuccess((e) => {
           subject: subject,
           html: htmlBody,
         })
+        if (copyEmail && typeof copyEmail === 'string' && copyEmail.indexOf('@') > 0) {
+          mail.cc = [{ address: copyEmail.trim().toLowerCase() }]
+        }
         $app.newMailClient().send(mail)
         sendSuccess = true
-        logMsg = 'E-mail enviado com sucesso para ' + destEmail
+        logMsg =
+          'E-mail enviado com sucesso para ' +
+          destEmail +
+          (copyEmail ? ' (CC: ' + copyEmail + ')' : '')
         console.log('[Email Adhesion Update Sent]', logMsg, 'Chave:', chaveIdemp)
       } catch (err) {
         sendSuccess = false
@@ -289,6 +297,7 @@ onRecordAfterUpdateSuccess((e) => {
             ' <' +
             destEmail +
             '>' +
+            (copyEmail ? ' (CC: ' + copyEmail + ')' : '') +
             (cpf ? ' | CPF: ' + formatCpf(cpf) : '') +
             ' | Estágio: ' +
             estagioNome,
@@ -304,6 +313,8 @@ onRecordAfterUpdateSuccess((e) => {
           target_email: destEmail,
           target_nome: destNome,
           target_cpf: cpf,
+          copy_email: copyEmail || null,
+          forma_desconto: formaDesconto,
           assunto: subject,
           enviado: sendSuccess,
           log_servidor: logMsg,
@@ -438,6 +449,34 @@ onRecordAfterUpdateSuccess((e) => {
       const assunto = isAdesao
         ? 'Adesão confirmada — bem-vindo à associação'
         : 'Atualizações Registradas — Cadastro Atualizado'
+
+      // Se for adesão com pagamento via HOLERITE (formadesconto = 1),
+      // incluir bloco de aviso com 5 passos e enviar cópia para gileno@campec.com.br
+      const copyRecipient = isHolerite ? 'gileno@campec.com.br' : null
+
+      let holeriteBannerHtml = ''
+      if (isHolerite) {
+        holeriteBannerHtml =
+          '    <div style="background-color: #fefce8; border: 2px solid #ca8a04; border-radius: 8px; padding: 18px 20px; margin: 0 0 22px 0; color: #713f12;">' +
+          '      <div style="display: flex; align-items: center; margin-bottom: 8px;">' +
+          '        <span style="font-size: 16px; font-weight: bold; color: #854d0e; text-transform: uppercase; letter-spacing: 0.5px;">Aviso Importante — Desconto em Folha</span>' +
+          '      </div>' +
+          '      <p style="font-size: 14px; font-weight: bold; color: #854d0e; margin: 0 0 10px 0;">' +
+          '        Autorizar o Desconto em folha em 24 hs.' +
+          '      </p>' +
+          '      <p style="font-size: 13px; font-weight: bold; color: #713f12; margin: 0 0 8px 0;">' +
+          '        Passos para Aprovação:' +
+          '      </p>' +
+          '      <ol style="margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.6; color: #713f12;">' +
+          '        <li style="margin-bottom: 4px;">Acesse o aplicativo SOU.SP.GOV.BR com seus dados de acesso padrão.</li>' +
+          '        <li style="margin-bottom: 4px;">Vá até o menu Serviços e selecione a opção Consignação.</li>' +
+          '        <li style="margin-bottom: 4px;">Clique em Aprovar Consignação e escolha o vínculo da SPPREV.</li>' +
+          '        <li style="margin-bottom: 4px;">Verifique as informações do desconto enviado pela associação ou entidade e clique em Autorizo.</li>' +
+          '        <li style="margin-bottom: 0;">Realize o redirecionamento para o sistema GOV.BR para concluir a biometria facial e finalizar a segurança do processo.</li>' +
+          '      </ol>' +
+          '    </div>'
+      }
+
       const html =
         '<div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1e293b; max-width: 620px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 10px; overflow: hidden; background: #ffffff;">' +
         '  <div style="background-color: #0F3A4D; color: #ffffff; padding: 24px 20px; text-align: center;">' +
@@ -454,6 +493,7 @@ onRecordAfterUpdateSuccess((e) => {
         '</p>' +
         '  </div>' +
         '  <div style="padding: 26px 24px;">' +
+        holeriteBannerHtml +
         '    <div style="display: inline-block; padding: 4px 10px; border-radius: 9999px; font-size: 11.5px; font-weight: bold; background-color: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; margin-bottom: 16px;">' +
         (isAdesao ? 'Adesão Homologada &bull; Bem-vindo!' : 'Cadastro Atualizado com Sucesso') +
         '</div>' +
@@ -489,7 +529,7 @@ onRecordAfterUpdateSuccess((e) => {
         '  </div>' +
         '</div>'
 
-      sendMail(email, nome, assunto, html, chave, 'aprovada')
+      sendMail(email, nome, assunto, html, chave, 'aprovada', copyRecipient)
     }
 
     // CASO D: Indeferimento em qualquer etapa (status 'rejeitada')
