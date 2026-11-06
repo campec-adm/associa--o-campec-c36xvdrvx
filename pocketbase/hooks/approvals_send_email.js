@@ -450,12 +450,15 @@ onRecordAfterUpdateSuccess((e) => {
         ? 'Adesão confirmada — bem-vindo à associação'
         : 'Atualizações Registradas — Cadastro Atualizado'
 
-      // Se for adesão com pagamento via HOLERITE (formadesconto = 1),
-      // incluir bloco de aviso com 5 passos e enviar cópia para gileno@campec.com.br
-      const copyRecipient = isHolerite ? 'gileno@campec.com.br' : null
+      // Se for ADESÃO NOVA com pagamento via HOLERITE (formadesconto = 1),
+      // incluir bloco de aviso com 5 passos e enviar cópia para gileno@campec.com.br.
+      // Em ATUALIZAÇÃO de cadastro (modo 'recadastramento'), o e-mail segue como Boleto:
+      // sem banner e sem cópia — mesmo que a forma de pagamento seja Holerite.
+      const isHoleriteAviso = isAdesao && isHolerite
+      const copyRecipient = isHoleriteAviso ? 'gileno@campec.com.br' : null
 
       let holeriteBannerHtml = ''
-      if (isHolerite) {
+      if (isHoleriteAviso) {
         holeriteBannerHtml =
           '    <div style="background-color: #fefce8; border: 2px solid #ca8a04; border-radius: 8px; padding: 18px 20px; margin: 0 0 22px 0; color: #713f12;">' +
           '      <div style="display: flex; align-items: center; margin-bottom: 8px;">' +
