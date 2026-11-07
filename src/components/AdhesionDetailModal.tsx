@@ -340,11 +340,11 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
                     }
                   >
                     {request.status === 'pendente'
-                      ? '1. Aguardando Revisão'
+                      ? 'Aguardando Revisão'
                       : request.status === 'revisada'
-                        ? '2. Aguardando 1ª Aprovação'
+                        ? 'Aguardando 1ª Aprovação'
                         : request.status === 'aprovada_1'
-                          ? '3. Aguardando Homologação'
+                          ? 'Aguardando 2ª Aprovação'
                           : request.status === 'aprovada'
                             ? 'Homologada / Aprovada'
                             : 'Rejeitada'}
@@ -382,7 +382,7 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between mb-1">
-                  <span className="font-bold">1. Revisão Documental</span>
+                  <span className="font-bold">Revisão Documental</span>
                   {request.revisado_por ||
                   (request.status !== 'pendente' && request.status !== 'rejeitada') ? (
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
@@ -426,7 +426,7 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between mb-1">
-                  <span className="font-bold">2. 1ª Aprovação</span>
+                  <span className="font-bold">1ª Aprovação</span>
                   {request.aprovacao1_status === 'aprovada' || request.status === 'aprovada' ? (
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                   ) : (
@@ -467,7 +467,7 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between mb-1">
-                  <span className="font-bold">3. Homologação Final</span>
+                  <span className="font-bold">2ª Aprovação (Homologação)</span>
                   {request.status === 'aprovada' ? (
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                   ) : (

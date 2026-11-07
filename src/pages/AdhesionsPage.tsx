@@ -349,13 +349,13 @@ export default function AdhesionsPage() {
                     Fila de Pendências (Estágios 1, 2 e 3)
                   </SelectItem>
                   <SelectItem value="pendente" className="text-xs">
-                    1. Aguardando Revisão (Atendente)
+                    Aguardando Revisão (Atendente)
                   </SelectItem>
                   <SelectItem value="revisada" className="text-xs">
-                    2. Aguardando 1ª Aprovação (Analista/Admin)
+                    Aguardando 1ª Aprovação (Analista/Admin)
                   </SelectItem>
                   <SelectItem value="aprovada_1" className="text-xs">
-                    3. Aguardando Homologação (Admin)
+                    Aguardando 2ª Aprovação (Admin)
                   </SelectItem>
                   <SelectItem value="aprovada" className="text-xs">
                     Homologadas / Aprovadas
@@ -548,17 +548,17 @@ export default function AdhesionsPage() {
                       <TableCell>
                         {req.status === 'pendente' && (
                           <Badge className="bg-blue-100 text-blue-800 border-blue-300 text-[10px] gap-1 whitespace-nowrap">
-                            <Clock className="h-3 w-3" /> 1. Aguardando Revisão
+                            <Clock className="h-3 w-3" /> Aguardando Revisão
                           </Badge>
                         )}
                         {req.status === 'revisada' && (
                           <Badge className="bg-purple-100 text-purple-800 border-purple-300 text-[10px] gap-1 whitespace-nowrap">
-                            <Clock className="h-3 w-3" /> 2. Aguarda 1ª Aprov.
+                            <Clock className="h-3 w-3" /> Aguarda 1ª Aprov.
                           </Badge>
                         )}
                         {req.status === 'aprovada_1' && (
                           <Badge className="bg-amber-100 text-amber-800 border-amber-300 text-[10px] gap-1 whitespace-nowrap">
-                            <Clock className="h-3 w-3" /> 3. Aguarda Homolog.
+                            <Clock className="h-3 w-3" /> Aguarda 2ª Aprov.
                           </Badge>
                         )}
                         {req.status === 'aprovada' && (

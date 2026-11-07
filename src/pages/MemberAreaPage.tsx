@@ -1244,7 +1244,7 @@ export default function MemberAreaPage() {
                             <Clock className="h-4 w-4 text-amber-500 shrink-0" />
                           )}
                           <div>
-                            <p className="font-semibold text-slate-700">1. Triagem</p>
+                            <p className="font-semibold text-slate-700">Triagem</p>
                             <p className="text-[10px] text-slate-500">
                               {req.triagem_status === 'aprovada'
                                 ? `Conferida em ${req.triagem_data ? new Date(req.triagem_data).toLocaleDateString('pt-BR') : '—'}`
@@ -1265,7 +1265,7 @@ export default function MemberAreaPage() {
                             <Clock className="h-4 w-4 text-slate-400 shrink-0" />
                           )}
                           <div>
-                            <p className="font-semibold text-slate-700">2. 1ª Aprovação</p>
+                            <p className="font-semibold text-slate-700">1ª Aprovação</p>
                             <p className="text-[10px] text-slate-500">
                               {req.aprovacao1_status === 'aprovada'
                                 ? `Aprovada (${req.aprovacao1_diretor_nome || 'Diretor'})`
@@ -1286,7 +1286,7 @@ export default function MemberAreaPage() {
                             <Clock className="h-4 w-4 text-slate-400 shrink-0" />
                           )}
                           <div>
-                            <p className="font-semibold text-slate-700">3. 2ª Aprovação</p>
+                            <p className="font-semibold text-slate-700">2ª Aprovação</p>
                             <p className="text-[10px] text-slate-500">
                               {req.aprovacao2_status === 'aprovada'
                                 ? `Aprovada (${req.aprovacao2_diretor_nome || 'Diretor'})`

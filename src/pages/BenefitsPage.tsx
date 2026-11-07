@@ -924,7 +924,7 @@ export default function BenefitsPage() {
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold block">1. Triagem</span>
+                  <span className="text-[11px] font-bold block">Triagem</span>
                   <span
                     className={`text-xs font-bold px-1.5 py-0.2 rounded-full ${
                       filaRequerimento === 'triagem'
@@ -954,7 +954,7 @@ export default function BenefitsPage() {
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold block">2. 1ª Aprovação</span>
+                  <span className="text-[11px] font-bold block">1ª Aprovação</span>
                   <span
                     className={`text-xs font-bold px-1.5 py-0.2 rounded-full ${
                       filaRequerimento === 'aprovacao1'
@@ -984,7 +984,7 @@ export default function BenefitsPage() {
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold block">3. 2ª Aprovação</span>
+                  <span className="text-[11px] font-bold block">2ª Aprovação</span>
                   <span
                     className={`text-xs font-bold px-1.5 py-0.2 rounded-full ${
                       filaRequerimento === 'aprovacao2'
@@ -1129,9 +1129,9 @@ export default function BenefitsPage() {
                       <th className="py-3 px-4">Benefício / Protocolo</th>
                       <th className="py-3 px-4">Associado Solicitante</th>
                       <th className="py-3 px-4">Valor do Benefício</th>
-                      <th className="py-3 px-4">1. Triagem (Atendente)</th>
-                      <th className="py-3 px-4">2. 1ª Aprovação (Diretoria)</th>
-                      <th className="py-3 px-4">3. 2ª Aprovação (Diretoria)</th>
+                      <th className="py-3 px-4">Triagem (Atendente)</th>
+                      <th className="py-3 px-4">1ª Aprovação (Diretoria)</th>
+                      <th className="py-3 px-4">2ª Aprovação (Diretoria)</th>
                       <th className="py-3 px-4">Status Geral</th>
                       <th className="py-3 px-4 text-right">Ações</th>
                     </tr>
@@ -1967,7 +1967,7 @@ export default function BenefitsPage() {
                 <div className="space-y-1.5 border-l-2 border-teal-600 pl-3">
                   <div>
                     <span className="text-slate-500 block text-[10px]">
-                      1. Homologação do Benefício:
+                      Homologação do Benefício:
                     </span>
                     <strong className="text-slate-800">
                       {viewPayment.aprovado_por || 'Diretoria'}
@@ -1982,7 +1982,7 @@ export default function BenefitsPage() {
 
                   <div className="pt-1.5">
                     <span className="text-slate-500 block text-[10px]">
-                      2. Efetivação do Pagamento:
+                      Efetivação do Pagamento:
                     </span>
                     <strong className="text-emerald-800">
                       {viewPayment.pago_por || 'Tesouraria'}
@@ -2257,7 +2257,7 @@ export default function BenefitsPage() {
                   <div className="flex items-center gap-2">
                     <ClipboardList className="h-4 w-4 text-teal-700" />
                     <span className="font-bold text-xs uppercase tracking-wider">
-                      1. Etapa de Triagem Operacional (Atendente)
+                      Etapa de Triagem Operacional (Atendente)
                     </span>
                   </div>
                   <Badge
@@ -2340,7 +2340,7 @@ export default function BenefitsPage() {
                   <div className="flex items-center gap-2">
                     <UserCheck className="h-4 w-4 text-indigo-700" />
                     <span className="font-bold text-xs uppercase tracking-wider">
-                      2. 1ª Aprovação da Diretoria (Definição de Valor)
+                      1ª Aprovação da Diretoria (Definição de Valor)
                     </span>
                   </div>
                   <Badge
@@ -2432,7 +2432,7 @@ export default function BenefitsPage() {
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 text-teal-700" />
                     <span className="font-bold text-xs uppercase tracking-wider">
-                      3. 2ª Aprovação da Diretoria (Homologação Final)
+                      2ª Aprovação da Diretoria (Homologação Final)
                     </span>
                   </div>
                   <Badge
