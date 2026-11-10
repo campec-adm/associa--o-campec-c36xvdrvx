@@ -24,6 +24,7 @@ import { AccountsPage } from '@/pages/finance/AccountsPage'
 import { DespesasPage } from '@/pages/finance/DespesasPage'
 import { DespesasRecorrentesPage } from '@/pages/finance/DespesasRecorrentesPage'
 import { CategoriasPage } from '@/pages/finance/CategoriasPage'
+import { BalanceteAnaliticoPage } from '@/pages/finance/BalanceteAnaliticoPage'
 import BenefitsPage from '@/pages/BenefitsPage'
 import ServicesPage from '@/pages/ServicesPage'
 import AgendaPage from '@/pages/AgendaPage'
@@ -233,6 +234,18 @@ const App = () => (
                   deniedMessage="Acesso restrito: o plano de contas e categorias é exclusivo de administradores e analistas."
                 >
                   <CategoriasPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/financeiro/balancete-analitico"
+              element={
+                <ProtectedRoute
+                  allowedPerfis={['admin', 'analista']}
+                  redirectTo="/servicos"
+                  deniedMessage="Acesso restrito: o balancete analítico é exclusivo de administradores e analistas."
+                >
+                  <BalanceteAnaliticoPage />
                 </ProtectedRoute>
               }
             />
