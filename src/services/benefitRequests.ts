@@ -311,7 +311,8 @@ export async function submitBenefitRequest(
       )
     }
 
-    if (!input.assinatura_solicitante) {
+    // No balcão o formulário de PAPEL já vem assinado — a assinatura desenhada é exigida só no portal.
+    if (!input.assinatura_solicitante && input.origem !== 'balcao') {
       throw new Error('A assinatura do solicitante é obrigatória para envio do requerimento.')
     }
 

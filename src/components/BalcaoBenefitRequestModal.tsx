@@ -231,7 +231,6 @@ export const BalcaoBenefitRequestModal: React.FC<BalcaoBenefitRequestModalProps>
         member_cpf: selectedMember.cpf || '',
         member_nome: selectedMember.nome || '',
         member_adesao: selectedMember.adesao || undefined,
-        member_rg: selectedMember.rg || undefined,
         member_telefone: selectedMember.telefone || undefined,
         member_email: selectedMember.email || undefined,
         member_endereco: selectedMember.endereco || undefined,
