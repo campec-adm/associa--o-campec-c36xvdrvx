@@ -736,6 +736,11 @@ export interface BenefitRequest {
   // Valor aprovado definido na 1ª Aprovação pelo diretor (o valor_solicitado é a referência inicial)
   valor_aprovado?: number
 
+  // Origem do requerimento: portal (online do associado) ou balcao (entrada manual no balcão)
+  origem?: 'portal' | 'balcao'
+  // Usuário logado que registrou o pedido manualmente no balcão
+  registrado_por?: string
+
   // 1ª Aprovação (qualquer diretor identificado pelo CPF em 'diretoria')
   aprovacao1_status?: 'pendente' | 'aprovada' | 'reprovada'
   aprovacao1_diretor_cpf?: string

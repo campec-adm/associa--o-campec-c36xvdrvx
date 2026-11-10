@@ -73,7 +73,8 @@ import {
 } from '@/types/association'
 import { BenefitTriagemModal } from '@/components/BenefitTriagemModal'
 import { BenefitApprovalModal } from '@/components/BenefitApprovalModal'
-import { UserCheck } from 'lucide-react'
+import { BalcaoBenefitRequestModal } from '@/components/BalcaoBenefitRequestModal'
+import { UserCheck, Store } from 'lucide-react'
 
 export default function BenefitsPage() {
   const { toast } = useToast()
@@ -156,6 +157,11 @@ export default function BenefitsPage() {
   const [rejecting, setRejecting] = useState(false)
   const [motivoRejeicao, setMotivoRejeicao] = useState('')
   const [actionLoading, setActionLoading] = useState(false)
+
+  // Modal de entrada manual de requerimento no balcão (formulário de papel)
+  const [balcaoModalOpen, setBalcaoModalOpen] = useState(false)
+  // admin, analista e atendente podem registrar pedidos no balcão
+  const canRegisterBalcao = perfil === 'admin' || perfil === 'analista' || perfil === 'atendente'
 
   const fetchRequestsList = useCallback(async () => {
     try {
@@ -856,6 +862,18 @@ export default function BenefitsPage() {
             )}
             <span>Atualizar</span>
           </Button>
+
+          {canRegisterBalcao && (
+            <Button
+              size="sm"
+              onClick={() => setBalcaoModalOpen(true)}
+              title="Registrar manualmente um formulário de papel trazido pelo associado no balcão"
+              className="text-xs h-9 gap-1.5 bg-[#0F3A4D] hover:bg-[#0C2E3D] text-white font-semibold shadow-2xs self-start sm:self-auto"
+            >
+              <Store className="h-3.5 w-3.5" />
+              <span>Novo Requerimento (Balcão)</span>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -1190,6 +1208,26 @@ export default function BenefitsPage() {
                               <span className="text-[11px] text-slate-500 font-mono">
                                 CPF: {formatCpf(req.member_cpf)}
                               </span>
+                              <Badge
+                                title={
+                                  req.origem === 'balcao'
+                                    ? `Registrado no balcão por ${req.registrado_por || 'atendimento'}`
+                                    : 'Enviado pelo Portal do Associado'
+                                }
+                                className={
+                                  req.origem === 'balcao'
+                                    ? 'mt-0.5 bg-[#0F3A4D]/10 text-[#0F3A4D] border-[#0F3A4D]/30 text-[10px] font-semibold px-1.5 py-0 gap-0.5'
+                                    : 'mt-0.5 bg-slate-100 text-slate-600 border-slate-300 text-[10px] font-semibold px-1.5 py-0 gap-0.5'
+                                }
+                              >
+                                {req.origem === 'balcao' ? (
+                                  <>
+                                    <Store className="h-2.5 w-2.5" /> Balcão
+                                  </>
+                                ) : (
+                                  'Portal'
+                                )}
+                              </Badge>
                             </div>
                           </td>
 
@@ -2070,6 +2108,26 @@ export default function BenefitsPage() {
                       </Badge>
                     </div>
                     <DialogDescription className="text-xs text-slate-500">
+                      <span
+                        title={
+                          selectedRequest.origem === 'balcao'
+                            ? `Registrado no balcão por ${selectedRequest.registrado_por || 'atendimento'}`
+                            : 'Enviado pelo Portal do Associado'
+                        }
+                        className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 mr-1 text-[10px] font-semibold align-middle ${
+                          selectedRequest.origem === 'balcao'
+                            ? 'bg-[#0F3A4D]/10 text-[#0F3A4D] border-[#0F3A4D]/30'
+                            : 'bg-slate-100 text-slate-600 border-slate-300'
+                        }`}
+                      >
+                        {selectedRequest.origem === 'balcao' ? (
+                          <>
+                            <Store className="h-2.5 w-2.5" /> Balcão
+                          </>
+                        ) : (
+                          'Portal'
+                        )}
+                      </span>
                       Protocolo: <span className="font-mono">{selectedRequest.id}</span> &bull;{' '}
                       Enviado por {selectedRequest.solicitado_por || 'Área do Associado'} em{' '}
                       {new Date(selectedRequest.created).toLocaleString('pt-BR')}
@@ -2795,6 +2853,14 @@ export default function BenefitsPage() {
           </DialogContent>
         </Dialog>
       )}
+
+      {/* Modal de entrada manual (Balcão) */}
+      <BalcaoBenefitRequestModal
+        open={balcaoModalOpen}
+        onOpenChange={setBalcaoModalOpen}
+        registradorNome={user?.nome_completo || user?.name || user?.email || 'Balcão'}
+        onCreated={() => fetchRequestsList()}
+      />
 
       {/* Modal de Triagem da Atendente */}
       <BenefitTriagemModal

@@ -278,6 +278,11 @@ export interface SubmitBenefitRequestInput {
   assinatura_solicitante?: File
 
   solicitado_por?: string
+
+  // Origem do pedido: 'portal' (padrão) ou 'balcao' (entrada manual pelo atendente)
+  origem?: 'portal' | 'balcao'
+  // Nome do usuário logado que registrou o pedido no balcão
+  registrado_por?: string
 }
 
 /**
@@ -387,6 +392,8 @@ export async function submitBenefitRequest(
   formData.append('prescricao_valida', String(deadlineCheck.prescricaoOk))
 
   if (input.solicitado_por) formData.append('solicitado_por', input.solicitado_por)
+  formData.append('origem', input.origem === 'balcao' ? 'balcao' : 'portal')
+  if (input.registrado_por) formData.append('registrado_por', input.registrado_por)
 
   // Documentos anexados
   if (input.doc_solicitante) formData.append('doc_solicitante', input.doc_solicitante)
