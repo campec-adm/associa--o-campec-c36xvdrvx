@@ -221,6 +221,8 @@ export const EXPORT_COLLECTIONS: ExportCollectionConfig[] = [
     title: 'Base de Excluídos',
     description: 'Registros de associados desligados, transferidos ou excluídos com histórico.',
     defaultSort: '-data_exclusao',
+    // Competência filtra por data_exclusao; registros sem data só aparecem com o filtro vazio.
+    competenciaField: 'data_exclusao',
     filters: [
       {
         id: 'motivo',
@@ -302,6 +304,8 @@ export const EXPORT_COLLECTIONS: ExportCollectionConfig[] = [
     title: 'Mensalidades',
     description: 'Lançamentos de cobrança, mensalidades e pagamentos de associados.',
     defaultSort: '-mes_referencia',
+    // Competência filtra a competência da mensalidade (mes_referencia), não a data de criação.
+    competenciaField: 'mes_referencia',
     filters: [
       {
         id: 'status',
@@ -430,6 +434,8 @@ export const EXPORT_COLLECTIONS: ExportCollectionConfig[] = [
     title: 'Agenda de Serviços',
     description: 'Atendimentos de saúde, jurídico, pilates e outros agendamentos.',
     defaultSort: '-data_hora',
+    // Competência filtra pela data/hora do atendimento, não pela data de criação.
+    competenciaField: 'data_hora',
     filters: [
       {
         id: 'status',
@@ -489,6 +495,8 @@ export const EXPORT_COLLECTIONS: ExportCollectionConfig[] = [
     title: 'Fila Não Conciliados Asaas',
     description: 'Pagamentos recebidos via Asaas pendentes de vinculação com associados.',
     defaultSort: '-created',
+    // Competência filtra pela data do pagamento no Asaas, não pela data de criação.
+    competenciaField: 'payment_date',
     filters: [
       {
         id: 'status',
@@ -652,6 +660,8 @@ export const EXPORT_COLLECTIONS: ExportCollectionConfig[] = [
     collectionName: 'import_logs',
     title: 'Histórico de Importações',
     description: 'Auditoria de cargas e importações de associados, excluídos e mensalidades.',
+    // Competência filtra pela data da importação, não pela data de criação.
+    competenciaField: 'data_importacao',
     filters: [
       {
         id: 'tipo',
