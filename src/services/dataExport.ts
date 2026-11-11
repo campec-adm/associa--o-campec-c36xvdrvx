@@ -9,7 +9,7 @@ export interface ExportColumnDef {
 export interface ExportFilterConfig {
   id: string
   label: string
-  type: 'select' | 'text'
+  type: 'select' | 'text' | 'competencia'
   options?: { value: string; label: string }[]
   placeholder?: string
 }
@@ -23,6 +23,59 @@ export interface ExportCollectionConfig {
   columns: ExportColumnDef[]
   filters?: ExportFilterConfig[]
   defaultSort?: string
+  // Campo de data usado pelo filtro de competência (mês/ano). Default: 'created'.
+  competenciaField?: string
+}
+
+// Definição padrão do filtro de competência (Mês + Ano) presente em todos os cards
+export const COMPETENCIA_FILTER_DEF: ExportFilterConfig = {
+  id: '__competencia',
+  label: 'Mês / Ano',
+  type: 'competencia',
+}
+
+const MESES_PT_BR = [
+  'Janeiro',
+  'Fevereiro',
+  'Março',
+  'Abril',
+  'Maio',
+  'Junho',
+  'Julho',
+  'Agosto',
+  'Setembro',
+  'Outubro',
+  'Novembro',
+  'Dezembro',
+]
+
+// Opções de mês (01..12) para o seletor de competência
+export const COMPETENCIA_MESES_OPTIONS = MESES_PT_BR.map((nome, idx) => ({
+  value: String(idx + 1).padStart(2, '0'),
+  label: nome,
+}))
+
+// Lista de anos disponíveis (2024 até o ano corrente)
+export function getCompetenciaAnosOptions(): { value: string; label: string }[] {
+  const anoAtual = new Date().getFullYear()
+  const anos: { value: string; label: string }[] = []
+  for (let ano = anoAtual; ano >= 2024; ano--) {
+    anos.push({ value: String(ano), label: String(ano) })
+  }
+  return anos
+}
+
+// Calcula a faixa "AAAA-MM-01 00:00:00" .. último dia real do mês "23:59:59"
+export function getCompetenciaRange(ano: string, mes: string): { start: string; end: string } {
+  const year = parseInt(ano, 10)
+  const month = parseInt(mes, 10)
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  const mm = String(month).padStart(2, '0')
+  const dd = String(lastDay).padStart(2, '0')
+  return {
+    start: `${ano}-${mm}-01 00:00:00`,
+    end: `${ano}-${mm}-${dd} 23:59:59`,
+  }
 }
 
 // Helpers de formatação
@@ -633,10 +686,9 @@ export function buildFilterString(
   config: ExportCollectionConfig,
   filterValues: Record<string, string>,
 ): string {
-  if (!config.filters || config.filters.length === 0) return ''
   const parts: string[] = []
 
-  for (const filterDef of config.filters) {
+  for (const filterDef of config.filters || []) {
     const val = filterValues[filterDef.id]?.trim()
     if (!val) continue
 
@@ -651,10 +703,27 @@ export function buildFilterString(
     } else if (filterDef.type === 'text') {
       // Contém: motivo ~ "pedido"
       parts.push(`${filterDef.id} ~ "${val}"`)
+    } else if (filterDef.type === 'competencia') {
+      // Faixa sobre o campo de data da coleção (default: created)
+      const field = config.competenciaField || 'created'
+      const range = getCompetenciaRange(val.slice(0, 4), val.slice(5, 7))
+      if (field === 'mes_referencia') {
+        parts.push(
+          `${field} >= "${range.start.slice(0, 10)}" && ${field} <= "${range.end.slice(0, 10)}"`,
+        )
+      } else {
+        parts.push(`${field} >= "${range.start}" && ${field} <= "${range.end}"`)
+      }
     }
   }
 
   return parts.join(' && ')
+}
+
+// Extrai a competência ativa (AAAA-MM) a partir dos filtros, se houver
+export function getActiveCompetencia(filterValues: Record<string, string> = {}): string | null {
+  const val = filterValues['__competencia']?.trim()
+  return val && /^\d{4}-\d{2}$/.test(val) ? val : null
 }
 
 // Obtém contador de registros da coleção respeitando os filtros
@@ -729,7 +798,10 @@ export async function exportCollectionToCsv(
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   const dateStr = new Date().toISOString().slice(0, 10)
-  const fileName = `backup_${config.collectionName}_${dateStr}.csv`
+  const competencia = getActiveCompetencia(filterValues)
+  const fileName = competencia
+    ? `backup_${config.collectionName}_${competencia}.csv`
+    : `backup_${config.collectionName}_${dateStr}.csv`
   a.href = url
   a.download = fileName
   document.body.appendChild(a)

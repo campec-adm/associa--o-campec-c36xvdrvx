@@ -18,6 +18,8 @@ import {
   ExportCollectionConfig,
   getCollectionCount,
   exportCollectionToCsv,
+  COMPETENCIA_MESES_OPTIONS,
+  getCompetenciaAnosOptions,
 } from '@/services/dataExport'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -32,6 +34,13 @@ import {
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
 import { Progress } from '@/components/ui/progress'
+
+// Valor-sentinel do item "Todos" nos selects de competência
+// (Radix Select não aceita SelectItem com value vazio)
+const COMPETENCIA_ALL = '__all__'
+
+// Anos disponíveis (do ano corrente até 2024)
+const COMPETENCIA_ANOS_OPTIONS = getCompetenciaAnosOptions()
 
 interface CollectionState {
   count: number | null
@@ -152,6 +161,45 @@ export function DataExportPage() {
       }
       if (!value) delete currentFilters[filterId]
       loadCount(col, currentFilters)
+    })
+  }
+
+  // Atualiza a competência (Mês e Ano) de uma coleção e reavalia a contagem
+  const handleCompetenciaChange = (colId: string, part: 'mes' | 'ano', rawValue: string) => {
+    const col = EXPORT_COLLECTIONS.find((c) => c.id === colId)
+    if (!col) return
+
+    const current = collectionsState[colId]?.filters || {}
+    const mes = part === 'mes' ? rawValue : current['__competencia_mes'] || ''
+    let ano = part === 'ano' ? rawValue : current['__competencia_ano'] || ''
+    // Ao escolher o mês sem ano definido, assume o ano corrente
+    if (mes && !ano) ano = String(new Date().getFullYear())
+
+    const nextFilters: Record<string, string> = { ...current }
+    if (mes) nextFilters['__competencia_mes'] = mes
+    else delete nextFilters['__competencia_mes']
+    if (ano) nextFilters['__competencia_ano'] = ano
+    else delete nextFilters['__competencia_ano']
+    if (mes && ano) nextFilters['__competencia'] = `${ano}-${mes}`
+    else delete nextFilters['__competencia']
+
+    setCollectionsState((prev) => ({
+      ...prev,
+      [colId]: {
+        ...(prev[colId] || {
+          count: null,
+          loadingCount: false,
+          exporting: false,
+          progressLoaded: 0,
+          progressTotal: 0,
+          filters: {},
+        }),
+        filters: nextFilters,
+      },
+    }))
+
+    startTransition(() => {
+      loadCount(col, nextFilters)
     })
   }
 
@@ -495,69 +543,107 @@ export function DataExportPage() {
               </CardHeader>
 
               <CardContent className="space-y-4 pt-0">
-                {/* Filtros opcionais da coleção */}
-                {hasCustomFilters && (
-                  <div className="rounded-lg bg-slate-50 p-3 border border-slate-150 space-y-2">
-                    <div className="flex items-center justify-between text-[11px] font-medium text-slate-600">
-                      <span className="flex items-center gap-1 font-semibold">
-                        <Filter className="h-3 w-3 text-slate-500" /> Filtros para Download
-                      </span>
-                      {hasActiveFilters && (
-                        <button
-                          type="button"
-                          onClick={() => handleResetFilters(col)}
-                          className="text-[11px] text-teal-700 hover:underline font-medium"
-                        >
-                          Limpar
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-2">
-                      {col.filters?.map((f) => {
-                        if (f.type === 'select') {
-                          return (
-                            <div key={f.id} className="space-y-1">
-                              <Select
-                                value={state.filters[f.id] || ''}
-                                onValueChange={(val) => handleFilterChange(col.id, f.id, val)}
-                              >
-                                <SelectTrigger className="h-8 text-xs bg-white">
-                                  <SelectValue placeholder={f.label} />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {f.options?.map((opt) => (
-                                    <SelectItem
-                                      key={opt.value}
-                                      value={opt.value}
-                                      className="text-xs"
-                                    >
-                                      {opt.label}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </div>
-                          )
-                        }
-
-                        if (f.type === 'text') {
-                          return (
-                            <div key={f.id} className="space-y-1">
-                              <Input
-                                placeholder={f.placeholder || f.label}
-                                value={state.filters[f.id] || ''}
-                                onChange={(e) => handleFilterChange(col.id, f.id, e.target.value)}
-                                className="h-8 text-xs bg-white"
-                              />
-                            </div>
-                          )
-                        }
-                        return null
-                      })}
-                    </div>
+                {/* Filtros da coleção (competência Mês/Ano disponível em todos os cards) */}
+                <div className="rounded-lg bg-slate-50 p-3 border border-slate-150 space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-medium text-slate-600">
+                    <span className="flex items-center gap-1 font-semibold">
+                      <Filter className="h-3 w-3 text-slate-500" /> Filtros para Download
+                    </span>
+                    {hasActiveFilters && (
+                      <button
+                        type="button"
+                        onClick={() => handleResetFilters(col)}
+                        className="text-[11px] text-teal-700 hover:underline font-medium"
+                      >
+                        Limpar
+                      </button>
+                    )}
                   </div>
-                )}
+
+                  <div className="grid grid-cols-1 gap-2">
+                    {col.filters?.map((f) => {
+                      if (f.type === 'select') {
+                        return (
+                          <div key={f.id} className="space-y-1">
+                            <Select
+                              value={state.filters[f.id] || ''}
+                              onValueChange={(val) => handleFilterChange(col.id, f.id, val)}
+                            >
+                              <SelectTrigger className="h-8 text-xs bg-white">
+                                <SelectValue placeholder={f.label} />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {f.options?.map((opt) => (
+                                  <SelectItem key={opt.value} value={opt.value} className="text-xs">
+                                    {opt.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        )
+                      }
+
+                      if (f.type === 'text') {
+                        return (
+                          <div key={f.id} className="space-y-1">
+                            <Input
+                              placeholder={f.placeholder || f.label}
+                              value={state.filters[f.id] || ''}
+                              onChange={(e) => handleFilterChange(col.id, f.id, e.target.value)}
+                              className="h-8 text-xs bg-white"
+                            />
+                          </div>
+                        )
+                      }
+                      return null
+                    })}
+                  </div>
+
+                  {/* Competência: Mês e Ano — aplicada ao campo de data da coleção */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <Select
+                      value={state.filters['__competencia_mes'] || ''}
+                      onValueChange={(val) =>
+                        handleCompetenciaChange(col.id, 'mes', val === COMPETENCIA_ALL ? '' : val)
+                      }
+                    >
+                      <SelectTrigger className="h-8 text-xs bg-white">
+                        <SelectValue placeholder="Mês" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={COMPETENCIA_ALL} className="text-xs">
+                          Todos os meses
+                        </SelectItem>
+                        {COMPETENCIA_MESES_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value} className="text-xs">
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Select
+                      value={state.filters['__competencia_ano'] || ''}
+                      onValueChange={(val) =>
+                        handleCompetenciaChange(col.id, 'ano', val === COMPETENCIA_ALL ? '' : val)
+                      }
+                    >
+                      <SelectTrigger className="h-8 text-xs bg-white">
+                        <SelectValue placeholder="Ano" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={COMPETENCIA_ALL} className="text-xs">
+                          Todos os anos
+                        </SelectItem>
+                        {COMPETENCIA_ANOS_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value} className="text-xs">
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
 
                 {/* Feedback de Progresso quando estiver exportando */}
                 {state.exporting && (
