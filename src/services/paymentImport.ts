@@ -814,6 +814,7 @@ export async function previewPaymentFile(params: {
     cpf_duplicado_arquivo: 0,
     data_fora_referencia: 0,
     formato_invalido: 0,
+    registro_duplicado: 0,
   }
 
   excecoes.forEach((e) => {

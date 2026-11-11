@@ -126,7 +126,7 @@ export function UnmatchedAsaasDetailModal({
     setLoadingPayments(true)
     pb.collection('payments')
       .getFullList<Payment>({
-        filter: `member = '${selectedMemberId}'`,
+        filter: `member = '${selectedMemberId}' && duplicado != true`,
         sort: '-mes_referencia',
       })
       .then((records) => {
