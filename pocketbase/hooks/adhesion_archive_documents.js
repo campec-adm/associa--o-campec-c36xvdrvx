@@ -960,18 +960,35 @@ routerAdd(
             req.getString('direito_seguro') ||
             (memberRec ? memberRec.getString('direito_seguro') : 'S')
           const end =
-            req.getString('endereco') ||
-            (memberRec ? memberRec.getString('endereco') : '') +
-              ' ' +
-              (req.getString('numero') || (memberRec ? memberRec.getString('numero') : '')) +
-              ' ' +
-              (req.getString('bairro') || (memberRec ? memberRec.getString('bairro') : '')) +
-              ' ' +
-              (req.getString('cidade') || (memberRec ? memberRec.getString('cidade') : '')) +
-              '/' +
-              (req.getString('estado') || (memberRec ? memberRec.getString('estado') : '')) +
-              ' CEP: ' +
-              (req.getString('cep') || (memberRec ? memberRec.getString('cep') : ''))
+            // lógica corrigida 0.0.248: filtros de partes vazias, sem pontuação sobrando
+            (function buildEndereco() {
+              function g(rec, campo) {
+                if (!rec) return ''
+                try {
+                  const v = rec.getString(campo)
+                  return v ? String(v).trim() : ''
+                } catch (_) {
+                  return ''
+                }
+              }
+              const endereco = g(req, 'endereco') || g(memberRec, 'endereco')
+              const numero = g(req, 'numero') || g(memberRec, 'numero')
+              const compl = g(req, 'compl') || g(memberRec, 'compl')
+              const bairro = g(req, 'bairro') || g(memberRec, 'bairro')
+              const cidade = g(req, 'cidade') || g(memberRec, 'cidade')
+              const estado = g(req, 'estado') || g(memberRec, 'estado')
+              const cep = g(req, 'cep') || g(memberRec, 'cep')
+              const parts = []
+              if (endereco) {
+                parts.push(numero ? endereco + ', ' + numero : endereco)
+                if (compl) parts.push(compl)
+                if (bairro) parts.push(bairro)
+              }
+              const cidadeUf = [cidade, estado].filter(Boolean).join('/')
+              if (cidadeUf) parts.push(cidadeUf)
+              if (cep) parts.push('CEP ' + cep)
+              return parts.length > 0 ? parts.join(', ') : 'Não informado'
+            })()
 
           let dependentes = []
           try {
@@ -1399,18 +1416,35 @@ onBootstrap((e) => {
             req.getString('direito_seguro') ||
             (memberRec ? memberRec.getString('direito_seguro') : 'S')
           const end =
-            req.getString('endereco') ||
-            (memberRec ? memberRec.getString('endereco') : '') +
-              ' ' +
-              (req.getString('numero') || (memberRec ? memberRec.getString('numero') : '')) +
-              ' ' +
-              (req.getString('bairro') || (memberRec ? memberRec.getString('bairro') : '')) +
-              ' ' +
-              (req.getString('cidade') || (memberRec ? memberRec.getString('cidade') : '')) +
-              '/' +
-              (req.getString('estado') || (memberRec ? memberRec.getString('estado') : '')) +
-              ' CEP: ' +
-              (req.getString('cep') || (memberRec ? memberRec.getString('cep') : ''))
+            // lógica corrigida 0.0.248: filtros de partes vazias, sem pontuação sobrando
+            (function buildEndereco() {
+              function g(rec, campo) {
+                if (!rec) return ''
+                try {
+                  const v = rec.getString(campo)
+                  return v ? String(v).trim() : ''
+                } catch (_) {
+                  return ''
+                }
+              }
+              const endereco = g(req, 'endereco') || g(memberRec, 'endereco')
+              const numero = g(req, 'numero') || g(memberRec, 'numero')
+              const compl = g(req, 'compl') || g(memberRec, 'compl')
+              const bairro = g(req, 'bairro') || g(memberRec, 'bairro')
+              const cidade = g(req, 'cidade') || g(memberRec, 'cidade')
+              const estado = g(req, 'estado') || g(memberRec, 'estado')
+              const cep = g(req, 'cep') || g(memberRec, 'cep')
+              const parts = []
+              if (endereco) {
+                parts.push(numero ? endereco + ', ' + numero : endereco)
+                if (compl) parts.push(compl)
+                if (bairro) parts.push(bairro)
+              }
+              const cidadeUf = [cidade, estado].filter(Boolean).join('/')
+              if (cidadeUf) parts.push(cidadeUf)
+              if (cep) parts.push('CEP ' + cep)
+              return parts.length > 0 ? parts.join(', ') : 'Não informado'
+            })()
 
           let dependentes = []
           try {
