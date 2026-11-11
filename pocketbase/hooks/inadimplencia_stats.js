@@ -64,6 +64,7 @@ routerAdd(
           FROM payments p
           INNER JOIN members m ON p.member = m.id
           WHERE p.status != 'pago'
+            AND (p.duplicado IS NULL OR p.duplicado = 0 OR p.duplicado = '')
             AND p.mes_referencia IS NOT NULL
             AND p.mes_referencia != ''
             AND p.mes_referencia < ${safeMonthThreshold}

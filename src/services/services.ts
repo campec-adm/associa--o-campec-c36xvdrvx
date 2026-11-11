@@ -484,7 +484,7 @@ export async function checkMemberAdimplencia(
 }> {
   try {
     const payments = await pb.collection('payments').getFullList<Payment>({
-      filter: `member = '${memberId}' && (status = 'atrasado' || status = 'pendente')`,
+      filter: `member = '${memberId}' && duplicado != true && (status = 'atrasado' || status = 'pendente')`,
     })
 
     let atrasadosCount = 0

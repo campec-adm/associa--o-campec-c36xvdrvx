@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-11T21:47:45.726Z",
+  "generatedAt": "2026-11-11T22:36:00.564Z",
   "collections": [
     {
       "name": "users",
@@ -682,6 +682,12 @@
         {
           "name": "asaas_canceled_payment_id",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "duplicado",
+          "type": "bool",
           "required": false,
           "system": false
         }

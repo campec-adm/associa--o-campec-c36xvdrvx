@@ -92,7 +92,7 @@ cronAdd('automacao_mensal_mensalidades', '0 9 1 * *', () => {
           ano +
           '-' +
           mes +
-          "'"
+          "' && duplicado != true"
       }
       let existing = []
       try {
@@ -241,7 +241,14 @@ routerAdd(
         // Checar se já existe competência daquele mês (pago, pendente ou atrasado) para o associado
         // Pular associado que já tem a competência registrada (por ID do membro ou CPF)
         const mCpfClean = (m.getString('cpf') || '').replace(/\D/g, '').trim()
-        let checkFilter = "member = '" + mid + "' && mes_referencia ~ '" + ano + '-' + mes + "'"
+        let checkFilter =
+          "member = '" +
+          mid +
+          "' && mes_referencia ~ '" +
+          ano +
+          '-' +
+          mes +
+          "' && duplicado != true"
         if (mCpfClean) {
           checkFilter =
             "(member = '" +
@@ -252,7 +259,7 @@ routerAdd(
             ano +
             '-' +
             mes +
-            "'"
+            "' && duplicado != true"
         }
         let existing = []
         try {

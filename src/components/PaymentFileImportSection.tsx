@@ -289,6 +289,7 @@ export function PaymentFileImportSection() {
   const filteredExceptions = useMemo(() => {
     if (!previewResult) return []
     if (previewFilter === 'baixas') return []
+    if (previewFilter === 'registro_duplicado') return [] // exceção executável — não aparece na prévia
 
     let list = previewResult.excecoes
     if (previewFilter !== 'todos') {
@@ -976,6 +977,24 @@ export function PaymentFileImportSection() {
               </div>
               <div className="text-base font-bold text-slate-900 mt-1">
                 {previewResult.excecoesPorTipo.data_fora_referencia}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPreviewFilter('registro_duplicado')}
+              className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                previewFilter === 'registro_duplicado'
+                  ? 'border-slate-500 bg-slate-100 ring-2 ring-slate-400/20'
+                  : 'border-slate-200 bg-white hover:bg-slate-50'
+              }`}
+            >
+              <div className="text-slate-500 text-[10px] uppercase font-bold flex items-center gap-1">
+                <Copy className="h-3 w-3 text-slate-500" />
+                Duplicado (flag)
+              </div>
+              <div className="text-base font-bold text-slate-900 mt-1">
+                {previewResult.excecoesPorTipo.registro_duplicado ?? 0}
               </div>
             </button>
 

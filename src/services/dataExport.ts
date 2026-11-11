@@ -698,6 +698,11 @@ export function buildFilterString(
 ): string {
   const parts: string[] = []
 
+  // Registros marcados como duplicados nunca entram na exportação
+  if (config.collectionName === 'payments') {
+    parts.push('duplicado != true')
+  }
+
   for (const filterDef of config.filters || []) {
     const val = filterValues[filterDef.id]?.trim()
     if (!val) continue

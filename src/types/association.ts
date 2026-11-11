@@ -198,6 +198,7 @@ export interface Payment {
   stripe_payment_intent_id?: string
   stripe_customer_id?: string
   origem?: string
+  duplicado?: boolean
   created: string
   updated: string
   expand?: {

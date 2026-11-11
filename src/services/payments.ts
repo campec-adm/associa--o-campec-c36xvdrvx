@@ -19,7 +19,7 @@ export async function getPayments(
   search?: string,
   forceRefresh = false,
 ) {
-  const filters: string[] = []
+  const filters: string[] = ['duplicado != true']
 
   if (status && status !== 'todos') {
     filters.push(`status = '${status}'`)
@@ -123,7 +123,7 @@ export async function getPayments(
 
 export async function getMemberPayments(memberId: string) {
   return await pb.collection('payments').getFullList<Payment>({
-    filter: `member = '${memberId}'`,
+    filter: `member = '${memberId}' && duplicado != true`,
     sort: '-mes_referencia',
   })
 }

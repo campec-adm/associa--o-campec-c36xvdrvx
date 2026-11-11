@@ -200,6 +200,7 @@ export async function getCargaMensalidadesReport(): Promise<CompetenciaReportIte
 
   while (true) {
     const res = await pb.collection('payments').getList(page, pageSize, {
+      filter: 'duplicado != true',
       fields:
         'id,mes_referencia,valor,desconto,status,forma_cobranca,origem,operador,observacao,created,updated',
       sort: '-mes_referencia',
@@ -370,7 +371,7 @@ export async function getCompetenciaPaymentsDetail(
 
   const y = parsed.year
   const m = String(parsed.month).padStart(2, '0')
-  const filter = `mes_referencia >= '${y}-${m}-01' && mes_referencia <= '${y}-${m}-31 23:59:59'`
+  const filter = `mes_referencia >= '${y}-${m}-01' && mes_referencia <= '${y}-${m}-31 23:59:59' && duplicado != true`
 
   const records = await pb.collection('payments').getFullList({
     filter,

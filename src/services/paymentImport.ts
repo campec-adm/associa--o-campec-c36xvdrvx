@@ -28,6 +28,10 @@ export type PaymentExceptionType =
   | 'cpf_duplicado_arquivo'
   | 'data_fora_referencia'
   | 'formato_invalido'
+  | 'registro_duplicado'
+
+/** Texto padrão da observação de registros duplicados (mesma marca da migration 0136/0138). */
+export const DUPLICADO_OBS_MARKER = 'REGISTRO DUPLICADO - não contar'
 
 export interface PaymentExceptionDetail {
   lineIndex: number
@@ -282,6 +286,7 @@ export const EXCEPTION_TYPE_LABELS: Record<PaymentExceptionType, string> = {
   cpf_duplicado_arquivo: 'CPF repetido no arquivo para o mesmo mês',
   data_fora_referencia: 'Data de pagamento fora do mês de referência',
   formato_invalido: 'Linha com campos inválidos ou incompletos',
+  registro_duplicado: 'Pagamento já registrado (gravado como DUPLICADO - não conta)',
 }
 
 /**
@@ -362,6 +367,9 @@ export async function previewPaymentFile(params: {
   const uniqueKeys = new Set<string>()
   const duplicatesInFile = new Set<string>()
 
+  // Chave CPF+competência do arquivo (duplicidade arquivo x banco avaliada na execução)
+  const fileKeysByCpfComp = new Map<string, { lineIndex: number; valor: number }>()
+
   // 1. Parser inicial de cada linha
   rows.forEach((r, idx) => {
     const lineIndex = idx + 2 // Linha 2 em diante no CSV real
@@ -425,6 +433,11 @@ export async function previewPaymentFile(params: {
       duplicatesInFile.add(dupKey)
     } else {
       uniqueKeys.add(dupKey)
+    }
+
+    // Guarda a primeira ocorrência de CPF+competência (com valor) para a checagem de duplicidade
+    if (!fileKeysByCpfComp.has(dupKey)) {
+      fileKeysByCpfComp.set(dupKey, { lineIndex, valor: valorPago })
     }
 
     parsedRows.push({
@@ -834,6 +847,64 @@ export async function executePaymentFileBatch(
 ): Promise<PaymentBatchExecutionResult> {
   const { fileName, operadorNome, baixarComDivergenciaValor, onProgress, signal } = options
 
+  // ================= PROTEÇÃO CONTRA DUPLICATAS =================
+  // Antes de gravar qualquer baixa, verifica no banco (e dentro do próprio
+  // arquivo) se já existe payment com mesmo CPF + mesma competência + mesmo
+  // valor. Linhas repetidas são gravadas com duplicado=true e a observação
+  // "REGISTRO DUPLICADO - não contar" — NUNCA como lançamento normal e
+  // NUNCA apagadas.
+  const existingDuplicatedKeys = new Set<string>()
+
+  const markDuplicates = (cpf: string, compact: string) => {
+    existingDuplicatedKeys.add(`${normalizeCpf(cpf)}__${compact}`)
+  }
+
+  // 0.a Duplicatas JÁ gravadas no banco (mesma chave, independente da flag duplicado)
+  const cpfsNoArquivo = Array.from(new Set(preview.linhasValidasParaBaixa.map((l) => l.cpf)))
+  for (let i = 0; i < cpfsNoArquivo.length; i += 40) {
+    const chunk = cpfsNoArquivo.slice(i, i + 40)
+    const filtroCpfs = chunk.map((c) => `cpf = '${c}'`).join(' || ')
+    try {
+      const records = await pb.collection('payments').getFullList({
+        filter: filtroCpfs,
+        fields: 'id,cpf,mes_referencia,valor',
+        requestKey: null,
+      })
+      records.forEach((rec) => {
+        const cpfRec = normalizeCpf(rec.cpf || '')
+        if (!cpfRec) return
+        // mes_referencia é date (ISO) — compara só AAAA-MM
+        const compRec = String(rec.mes_referencia || '').substring(0, 7)
+        const valorRec = Math.round(Number(rec.valor) * 100) / 100
+        preview.linhasValidasParaBaixa.forEach((linha) => {
+          const linhaComp = linha.mesReferenciaIso.substring(0, 7)
+          const linhaValor = Math.round(linha.valorPago * 100) / 100
+          if (
+            cpfRec === linha.cpf &&
+            compRec === linhaComp &&
+            Math.abs(valorRec - linhaValor) < 0.005
+          ) {
+            markDuplicates(linha.cpf, linhaComp)
+          }
+        })
+      })
+    } catch (err) {
+      console.warn('[executePaymentFileBatch] Aviso: falha ao checar duplicatas no banco:', err)
+    }
+  }
+
+  // 0.b Linhas repetidas DENTRO do mesmo arquivo (mesma CPF+competência+valor)
+  const seenInFile = new Map<string, number>()
+  preview.linhasValidasParaBaixa.forEach((linha) => {
+    const comp = linha.mesReferenciaIso.substring(0, 7)
+    const key = `${linha.cpf}__${comp}__${Math.round(linha.valorPago * 100) / 100}`
+    if (seenInFile.has(key)) {
+      markDuplicates(linha.cpf, comp)
+    } else {
+      seenInFile.set(key, linha.lineIndex)
+    }
+  })
+
   const itemsToProcess: Array<{
     action: 'create_excluido' | 'update_payment'
     paymentId?: string
@@ -847,11 +918,53 @@ export async function executePaymentFileBatch(
     isDivergencia: boolean
     cpf: string
     nome: string
+    duplicado?: boolean
   }> = []
 
-  // 1. Linhas válidas diretas
+  const duplicadosNoLote: PaymentExceptionDetail[] = []
+
+  const duplicadoExceptionOf = (linha: PaymentMatchCandidate): PaymentExceptionDetail => ({
+    lineIndex: linha.lineIndex,
+    tipo: 'registro_duplicado',
+    tipoLabel: EXCEPTION_TYPE_LABELS.registro_duplicado,
+    motivo:
+      'Já existe pagamento registrado com o mesmo CPF + competência + valor ' +
+      '(no banco ou repetido no próprio arquivo). Gravado como DUPLICADO - não contar.',
+    cpf: linha.cpf,
+    nomeAssociado: linha.nomeAssociado,
+    memberId: linha.memberId,
+    mesReferencia: linha.mesReferencia,
+    valorPago: linha.valorPago,
+    valorEsperado: linha.valorEsperado,
+    dataPagamento: linha.dataPagamentoIso.substring(0, 10),
+    codigo: linha.codigo,
+    origemLabel: linha.formaCobrancaLabel,
+    rawRow: linha.rawRow,
+  })
+
+  // 1. Linhas válidas diretas (duplicadas → CREATE com duplicado=true, nunca UPDATE)
   preview.linhasValidasParaBaixa.forEach((item) => {
     const obsComOperador = `${item.observacaoGerada} - Operador: ${operadorNome}`
+    if (existingDuplicatedKeys.has(`${item.cpf}__${item.mesReferenciaIso.substring(0, 7)}`)) {
+      // Lançamento repetido: grava novo registro marcado como duplicado — NÃO
+      // baixa mensalidade e NÃO apaga o registro original.
+      itemsToProcess.push({
+        action: 'create_excluido',
+        mesReferenciaIso: item.mesReferenciaIso,
+        valor: item.valorPago,
+        dataPagamento: item.dataPagamentoIso,
+        formaCobranca: item.formaCobranca,
+        origem: item.origemUnificada,
+        observacao: `${obsComOperador} | ${DUPLICADO_OBS_MARKER}`,
+        lineIndex: item.lineIndex,
+        isDivergencia: false,
+        cpf: item.cpf,
+        nome: item.nomeAssociado,
+        duplicado: true,
+      })
+      duplicadosNoLote.push(duplicadoExceptionOf(item))
+      return
+    }
     if (item.isExcluido || !item.paymentId) {
       // Associado excluído: criar pagamento novo sem vincular member (relação vazia),
       // gravando cpf e nome em texto, status pago, origem e observação padronizada
@@ -951,6 +1064,7 @@ export async function executePaymentFileBatch(
                 cpf: item.cpf,
                 nome: item.nome,
                 operador: operadorNome,
+                duplicado: item.duplicado === true,
               },
               { requestKey: null },
             )
@@ -1011,6 +1125,8 @@ export async function executePaymentFileBatch(
   const excecoesNaoBaixadas = [
     ...preview.excecoes.filter((exc) => !divergenciasIncluidas.has(exc.lineIndex)),
     ...falhasAoGravar,
+    // Duplicatas gravadas com flag (informativo: gravadas, mas não contam)
+    ...duplicadosNoLote,
   ]
 
   const excecoesPorTipoFinal: Record<PaymentExceptionType, number> = {
@@ -1020,6 +1136,7 @@ export async function executePaymentFileBatch(
     cpf_duplicado_arquivo: 0,
     data_fora_referencia: 0,
     formato_invalido: 0,
+    registro_duplicado: 0,
   }
 
   excecoesNaoBaixadas.forEach((e) => {

@@ -203,13 +203,13 @@ async function loadDashboardStatsFallback(): Promise<DashboardStatsData> {
 
     // 3. Contagem de mensalidades pagas (page 1, perPage 1 para obter totalItems com baixíssimo overhead)
     pb.collection('payments').getList(1, 1, {
-      filter: "status = 'pago'",
+      filter: "status = 'pago' && duplicado != true",
       fields: 'id',
     }),
 
     // 4. Apenas as 5 mensalidades em atraso mais recentes com expand de member
     pb.collection('payments').getList<Payment>(1, 5, {
-      filter: "status = 'atrasado'",
+      filter: "status = 'atrasado' && duplicado != true",
       sort: '-mes_referencia,-created',
       expand: 'member',
       fields:
@@ -227,19 +227,19 @@ async function loadDashboardStatsFallback(): Promise<DashboardStatsData> {
       desconto?: number
       valor_total_pago?: number
     }>({
-      filter: `status = 'pago' && data_pagamento >= '${fallbackMesInicio}' && data_pagamento < '${fallbackMesFim}'`,
+      filter: `status = 'pago' && duplicado != true && data_pagamento >= '${fallbackMesInicio}' && data_pagamento < '${fallbackMesFim}'`,
       fields: 'id,valor,desconto,valor_total_pago',
     }),
 
     // 7. Total de mensalidades cobradas na competência corrente (mes_referencia)
     pb.collection('payments').getList(1, 1, {
-      filter: `mes_referencia ~ '${fallbackCompetenciaPrefix}'`,
+      filter: `mes_referencia ~ '${fallbackCompetenciaPrefix}' && duplicado != true`,
       fields: 'id',
     }),
 
     // 8. Pagas dentro da competência corrente
     pb.collection('payments').getList(1, 1, {
-      filter: `mes_referencia ~ '${fallbackCompetenciaPrefix}' && status = 'pago'`,
+      filter: `mes_referencia ~ '${fallbackCompetenciaPrefix}' && status = 'pago' && duplicado != true`,
       fields: 'id',
     }),
   ])

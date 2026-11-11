@@ -149,7 +149,9 @@ routerAdd(
       const emDiaRow = new DynamicModel({ total: 0 })
       $app
         .db()
-        .newQuery("SELECT COUNT(*) AS total FROM payments WHERE status = 'pago'")
+        .newQuery(
+          "SELECT COUNT(*) AS total FROM payments WHERE status = 'pago' AND (duplicado IS NULL OR duplicado = 0 OR duplicado = '')",
+        )
         .one(emDiaRow)
       const emDiaCount = Number(emDiaRow.total) || 0
 
@@ -172,6 +174,7 @@ routerAdd(
           `SELECT COUNT(*) AS total, COALESCE(SUM(COALESCE(valor_total_pago, valor, 0) - COALESCE(desconto, 0)), 0) AS valor_total
              FROM payments
             WHERE status = 'pago'
+              AND (duplicado IS NULL OR duplicado = 0 OR duplicado = '')
               AND data_pagamento IS NOT NULL AND data_pagamento != ''
               AND data_pagamento >= '${mesInicio}'
               AND data_pagamento < '${mesFim}'`,
@@ -183,14 +186,14 @@ routerAdd(
       $app
         .db()
         .newQuery(
-          `SELECT COUNT(*) AS total FROM payments WHERE mes_referencia = '${competenciaAtual}'`,
+          `SELECT COUNT(*) AS total FROM payments WHERE mes_referencia = '${competenciaAtual}' AND (duplicado IS NULL OR duplicado = 0 OR duplicado = '')`,
         )
         .one(cobradasCompRow)
       const pagasCompRow = new DynamicModel({ total: 0 })
       $app
         .db()
         .newQuery(
-          `SELECT COUNT(*) AS total FROM payments WHERE mes_referencia = '${competenciaAtual}' AND status = 'pago'`,
+          `SELECT COUNT(*) AS total FROM payments WHERE mes_referencia = '${competenciaAtual}' AND status = 'pago' AND (duplicado IS NULL OR duplicado = 0 OR duplicado = '')`,
         )
         .one(pagasCompRow)
 
@@ -220,6 +223,7 @@ routerAdd(
           FROM payments p
           LEFT JOIN members m ON p.member = m.id
           WHERE p.status = 'atrasado'
+            AND (p.duplicado IS NULL OR p.duplicado = 0 OR p.duplicado = '')
           ORDER BY p.mes_referencia DESC, p.created DESC
           LIMIT 5
         `)

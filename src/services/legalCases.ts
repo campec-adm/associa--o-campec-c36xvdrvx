@@ -199,7 +199,7 @@ export async function getMemberAdimplenciaFull(
 
     const payments = await retryOn429(() =>
       pb.collection('payments').getFullList<Payment>({
-        filter: `member = '${targetMemberId}' && (status = 'atrasado' || status = 'pendente')`,
+        filter: `member = '${targetMemberId}' && (status = 'atrasado' || status = 'pendente') && duplicado != true`,
         sort: 'mes_referencia',
       }),
     )
@@ -328,7 +328,7 @@ export async function batchGetMemberAdimplencia(
     // Processa os blocos de pagamentos com fila de concorrência limitada (~5)
     await mapConcurrent(batchChunks, 5, async (chunk) => {
       const memberOrFilter = chunk.map((id) => `member = '${id}'`).join(' || ')
-      const fullFilter = `(${memberOrFilter}) && (status = 'atrasado' || status = 'pendente')`
+      const fullFilter = `(${memberOrFilter}) && (status = 'atrasado' || status = 'pendente') && duplicado != true`
 
       try {
         const payments = await retryOn429(() =>
@@ -353,7 +353,7 @@ export async function batchGetMemberAdimplencia(
           try {
             const singlePayments = await retryOn429(() =>
               pb.collection('payments').getFullList<Payment>({
-                filter: `member = '${id}' && (status = 'atrasado' || status = 'pendente')`,
+                filter: `member = '${id}' && (status = 'atrasado' || status = 'pendente') && duplicado != true`,
                 sort: 'mes_referencia',
               }),
             )

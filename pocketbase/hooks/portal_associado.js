@@ -117,7 +117,9 @@ routerAdd('POST', '/backend/v1/portal/identificar', (e) => {
   try {
     const payments = $app.findRecordsByFilter(
       'payments',
-      "member = '" + member.id + "' && (status = 'pendente' || status = 'atrasado')",
+      "member = '" +
+        member.id +
+        "' && (status = 'pendente' || status = 'atrasado') && duplicado != true",
       'mes_referencia',
       100,
       0,

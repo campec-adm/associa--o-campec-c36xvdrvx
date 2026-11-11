@@ -52,7 +52,7 @@ export async function verificarPendenciasExclusao(params: {
   // 1. Mensalidades em aberto
   let paymentsPendentes: Payment[] = []
   try {
-    const filters: string[] = ["status != 'pago'"]
+    const filters: string[] = ["status != 'pago'", 'duplicado != true']
     if (memberId && cleanCpf) {
       filters.push(`(member = '${memberId}' || cpf = '${cleanCpf}' || cpf = '${formattedCpf}')`)
     } else if (memberId) {
