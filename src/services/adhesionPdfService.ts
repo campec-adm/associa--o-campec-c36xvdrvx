@@ -163,7 +163,10 @@ export function getAdhesionFormHtml(request: AdhesionRequest, dataUrls?: Adhesio
     dataUrls?.selfieDocumentoDataUrl ||
     (request.selfie_documento ? getAdhesionFileUrl(request, request.selfie_documento) : '')
 
-  const hasDocImages = Boolean(documentoFotoSrc || selfieDocumentoSrc)
+  // O bloco "Documentos Apresentados" é sempre exibido na ficha impressa:
+  // quando não há imagem anexada (ou o download falha), imprime "Não anexado"
+  // no lugar da imagem, em vez de omitir a seção.
+  const hasDocImages = true
 
   return `
     <div style="width: 794px; min-height: 1120px; box-sizing: border-box; padding: 24px 28px; font-family: Arial, Helvetica, sans-serif; color: #0f172a; background-color: #ffffff; line-height: 1.35;">
@@ -309,8 +312,12 @@ export function getAdhesionFormHtml(request: AdhesionRequest, dataUrls?: Adhesio
             </div>
           `
               : `
-            <div style="background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 4px; padding: 12px; font-size: 7.5pt; color: #94a3b8;">
-              Documento oficial não anexado
+            <div style="background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 4px; padding: 6px;">
+              <div style="font-size: 7.2pt; font-weight: 700; color: #0f3a4d; text-transform: uppercase; margin-bottom: 4px;">Foto do Documento Oficial</div>
+              <div style="border: 1px dashed #cbd5e1; border-radius: 3px; padding: 56px 12px; font-size: 8pt; font-weight: 600; color: #94a3b8;">
+                Não anexado
+              </div>
+              <div style="font-size: 6.5pt; color: #64748b; margin-top: 3px;">Documento de Identificação apresentado</div>
             </div>
           `
           }
@@ -324,8 +331,12 @@ export function getAdhesionFormHtml(request: AdhesionRequest, dataUrls?: Adhesio
             </div>
           `
               : `
-            <div style="background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 4px; padding: 12px; font-size: 7.5pt; color: #94a3b8;">
-              Selfie não anexada
+            <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 4px; padding: 6px;">
+              <div style="font-size: 7.2pt; font-weight: 700; color: #0f3a4d; text-transform: uppercase; margin-bottom: 4px;">Selfie Segurando Documento</div>
+              <div style="border: 1px dashed #cbd5e1; border-radius: 3px; padding: 56px 12px; font-size: 8pt; font-weight: 600; color: #94a3b8;">
+                Não anexado
+              </div>
+              <div style="font-size: 6.5pt; color: #64748b; margin-top: 3px;">Validação biométrica com marca d'água</div>
             </div>
           `
           }
