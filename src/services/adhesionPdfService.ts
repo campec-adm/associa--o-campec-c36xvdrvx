@@ -86,13 +86,18 @@ export function getAdhesionFormHtml(request: AdhesionRequest, dataUrls?: Adhesio
         minute: '2-digit',
       })
 
-  const endereco = request.endereco
-    ? `${request.endereco}, ${request.numero || 'S/N'}${
-        request.compl ? ` - ${request.compl}` : ''
-      } - ${request.bairro || ''}, ${request.cidade || ''}/${request.estado || ''} - CEP: ${
-        request.cep || ''
-      }`
-    : 'Não informado'
+  // Endereço completo: logradouro, número, complemento, bairro, cidade/UF e CEP,
+  // omitindo com elegância os campos vazios (sem vírgulas/pontuação sobrando).
+  const enderecoParts: string[] = []
+  if (request.endereco) {
+    enderecoParts.push(request.numero ? `${request.endereco}, ${request.numero}` : request.endereco)
+    if (request.compl) enderecoParts.push(request.compl)
+    if (request.bairro) enderecoParts.push(request.bairro)
+  }
+  const cidadeUf = [request.cidade, request.estado].filter(Boolean).join('/')
+  if (cidadeUf) enderecoParts.push(cidadeUf)
+  if (request.cep) enderecoParts.push(`CEP ${request.cep}`)
+  const endereco = enderecoParts.length > 0 ? enderecoParts.join(', ') : 'Não informado'
 
   const rawDependentes: AdhesionDependentItem[] = request.dependentes_json || []
 
@@ -499,11 +504,18 @@ export async function generateAdhesionFormPdfBlob(request: AdhesionRequest): Pro
   y += 5
   doc.text(`Categoria: ${getCategoriaLabel(request.categoria, true)}`, 14, y)
   y += 5
-  doc.text(
-    `Endereço: ${request.endereco || ''}, ${request.numero || 'S/N'} - ${request.bairro || ''}, ${request.cidade || ''}/${request.estado || ''} - CEP: ${request.cep || ''}`,
-    14,
-    y,
-  )
+  const enderecoPdfParts: string[] = []
+  if (request.endereco) {
+    enderecoPdfParts.push(
+      request.numero ? `${request.endereco}, ${request.numero}` : request.endereco,
+    )
+    if (request.compl) enderecoPdfParts.push(request.compl)
+    if (request.bairro) enderecoPdfParts.push(request.bairro)
+  }
+  const cidadeUfPdf = [request.cidade, request.estado].filter(Boolean).join('/')
+  if (cidadeUfPdf) enderecoPdfParts.push(cidadeUfPdf)
+  if (request.cep) enderecoPdfParts.push(`CEP ${request.cep}`)
+  doc.text(`Endereço: ${enderecoPdfParts.join(', ') || 'Não informado'}`, 14, y)
   y += 10
 
   doc.setFontSize(11)

@@ -556,11 +556,17 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
                 <span className="text-slate-500 block">Endereço Residencial:</span>
                 <span className="text-slate-800">
                   {request.endereco
-                    ? `${request.endereco}, ${request.numero || 'S/N'} ${
-                        request.compl ? `- ${request.compl}` : ''
-                      } - ${request.bairro || ''}, ${request.cidade || ''}/${request.estado || ''} - CEP: ${
-                        request.cep || ''
-                      }`
+                    ? [
+                        request.numero
+                          ? `${request.endereco}, ${request.numero}`
+                          : request.endereco,
+                        request.compl,
+                        request.bairro,
+                        [request.cidade, request.estado].filter(Boolean).join('/'),
+                        request.cep ? `CEP: ${request.cep}` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(', ')
                     : 'Não informado'}
                 </span>
               </div>
