@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-12T14:13:50.525Z",
+  "generatedAt": "2026-11-12T15:29:59.344Z",
   "collections": [
     {
       "name": "users",
@@ -688,6 +688,12 @@
         {
           "name": "duplicado",
           "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "numero_recibo",
+          "type": "text",
           "required": false,
           "system": false
         }
@@ -3870,6 +3876,46 @@
         "CREATE INDEX idx_finrec_conta ON finance_recurring_expenses (conta)",
         "CREATE INDEX idx_finrec_dia ON finance_recurring_expenses (dia_vencimento)"
       ]
+    },
+    {
+      "name": "app_counters",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "chave",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "valor",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": ["CREATE UNIQUE INDEX idx_app_counters_chave ON app_counters (chave)"]
     }
   ]
 }

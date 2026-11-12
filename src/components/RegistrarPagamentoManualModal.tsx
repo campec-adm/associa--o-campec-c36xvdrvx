@@ -22,11 +22,7 @@ import { Member, Payment } from '@/types/association'
 import { registrarPagamentoManual, RegistrarPagamentoManualResult } from '@/services/payments'
 import { formatCompetenciaExtenso, formatCompetenciaAbrev } from '@/lib/competencia'
 import { useAuth } from '@/contexts/AuthContext'
-import {
-  printReciboPagamento,
-  buildReciboNumero,
-  type ReciboPagamentoData,
-} from '@/lib/reciboPagamento'
+import { printReciboPagamento, type ReciboPagamentoData } from '@/lib/reciboPagamento'
 import { useToast } from '@/hooks/use-toast'
 import { CheckCircle2, Clock, DollarSign, Layers, AlertTriangle, Printer } from 'lucide-react'
 
@@ -173,10 +169,14 @@ export function RegistrarPagamentoManualModal({
       setResumoModalOpen(true)
       onSuccess()
 
-      // Dados para o Recibo em 2 vias (Via 1 Associado / Via 2 Balcão)
+      // Dados para o Recibo em 2 vias (Via 1 Associado / Via 2 Balcão).
+      // O número sequencial (RC-0001, RC-0002, ...) é gerado PELO BACKEND na
+      // própria baixa (coleção app_counters) e já gravado em cada pagamento
+      // quitado (numero_recibo) — reimpressão devolve o mesmo número.
       if (res.quitadas && res.quitadas.length > 0) {
         const valorTotalQuitado = res.quitadas.reduce((acc, q) => acc + (q.valor || 0), 0)
         const jurosTotal = res.quitadas.reduce((acc, q) => acc + (q.juros_multa || 0), 0)
+        const numeroRecibo = res.numero_recibo || res.quitadas[0]?.numero_recibo || ''
         setLastReciboData({
           nome: res.member?.nome || '',
           cpf: res.member?.cpf || '',
@@ -186,10 +186,7 @@ export function RegistrarPagamentoManualModal({
           jurosMulta: jurosTotal,
           formaPagamento: formaCobranca,
           dataPagamento: dataPagamento || new Date().toISOString().substring(0, 10),
-          numero: buildReciboNumero(
-            res.quitadas[0]?.id || '',
-            res.quitadas.map((q) => q.mes_referencia),
-          ),
+          numero: numeroRecibo,
           responsavel: user?.nome_completo || user?.name || '',
         })
       }

@@ -199,6 +199,8 @@ export interface Payment {
   stripe_customer_id?: string
   origem?: string
   duplicado?: boolean
+  /** Número sequencial do recibo emitido na baixa manual (ex.: RC-0001) */
+  numero_recibo?: string
   created: string
   updated: string
   expand?: {

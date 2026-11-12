@@ -286,12 +286,15 @@ export interface RegistrarPagamentoManualParams {
 export interface RegistrarPagamentoManualResult {
   success: boolean
   message: string
+  /** Número sequencial do recibo emitido nesta baixa (RC-0001, RC-0002, ...) */
+  numero_recibo?: string
   quitadas: Array<{
     id: string
     mes_referencia: string
     valor: number
     valor_total_pago: number
     juros_multa: number
+    numero_recibo?: string
   }>
   em_aberto: Array<{
     mes_referencia: string

@@ -48,11 +48,7 @@ import {
 } from '@/components/ui/select'
 import { Input } from '@/components/ui/input'
 import { getMemberPayments } from '@/services/payments'
-import {
-  printReciboPagamento,
-  buildReciboNumero,
-  type ReciboPagamentoData,
-} from '@/lib/reciboPagamento'
+import { printReciboPagamento, type ReciboPagamentoData } from '@/lib/reciboPagamento'
 import { Printer } from 'lucide-react'
 import { getMemberBenefits } from '@/services/benefits'
 import { getMemberAppointments } from '@/services/services'
@@ -336,13 +332,17 @@ export default function MemberDetailPage() {
     .map((s) => s[0].toUpperCase())
     .join('')
 
-  // Reimpressão do Recibo em 2 vias a partir do pagamento quitado (histórico da ficha)
+  // Reimpressão do Recibo em 2 vias a partir do pagamento quitado (histórico da ficha).
+  // O número vem do campo numero_recibo gravado no pagamento na emissão original —
+  // a reimpressão mantém EXATAMENTE o mesmo número e NÃO incrementa o contador.
+  // Pagamentos anteriores ao contador recebem número provisório "—" (sem número).
   const handleReimprimirRecibo = async (p: Payment) => {
     if (!member) return
     try {
       setReciboBusyId(p.id)
+      const numero = p.numero_recibo || '—'
       await printReciboPagamento({
-        numero: buildReciboNumero(p.id, [p.mes_referencia]),
+        numero,
         dataPagamento: p.data_pagamento
           ? p.data_pagamento.substring(0, 10)
           : new Date().toISOString().substring(0, 10),

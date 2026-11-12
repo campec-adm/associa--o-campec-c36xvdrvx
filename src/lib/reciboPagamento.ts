@@ -2,10 +2,9 @@ import { formatCpf } from '@/services/dependents'
 import { printDedicatedHtml } from '@/lib/printHelper'
 import { formatCompetenciaExtenso } from '@/lib/competencia'
 
-/** Associação emitente do recibo (SACCAMPEC). */
+/** Associação emitente do recibo. */
 export const RECIBO_ASSOCIACAO = {
-  nome: 'SACCAMPEC',
-  descricao: 'Associação dos Servidores Camoneenses — Sistema de Gestão de Associação',
+  nome: 'Associação CAMPEC',
 }
 
 /** Forma de pagamento: código interno -> rótulo legível para o recibo. */
@@ -144,9 +143,9 @@ export interface ReciboPagamentoData {
   formaPagamento: string
   /** Data do pagamento (AAAA-MM-DD ou ISO) */
   dataPagamento: string
-  /** Número do recibo (padrão: R-<id pagamento curto>-<comp> ) */
+  /** Número do recibo sequencial (padrão: RC-0001) */
   numero: string
-  /** Nome do operador responsável pela baixa (linha de assinatura) */
+  /** Nome do operador responsável pela baixa (texto informativo, fora da linha de assinatura) */
   responsavel?: string
   /** Via do recibo: 'associado' | 'balcao' */
   via?: 'associado' | 'balcao'
@@ -157,13 +156,6 @@ function formatDataRecibo(data: string | undefined): string {
   const d = new Date(data)
   if (isNaN(d.getTime())) return data
   return d.toLocaleDateString('pt-BR')
-}
-
-/** Número de recibo estável a partir do pagamento (id) e da(s) competência(s). */
-export function buildReciboNumero(paymentId: string, competencias?: string[]): string {
-  const idShort = (paymentId || '').replace(/-/g, '').slice(0, 8).toUpperCase()
-  const comp = competencias && competencias.length > 0 ? competencias[0].replace('-', '') : ''
-  return comp ? `R-${comp}-${idShort}` : `R-${idShort}`
 }
 
 /** Monta o bloco HTML de UMA via do recibo (usado 2x para preencher a folha A4). */
@@ -183,7 +175,6 @@ function viaReciboHtml(dados: ReciboPagamentoData, via: 'associado' | 'balcao'):
       <div class="recibo-topo">
         <div class="recibo-titulo-empresa">
           <h2>${RECIBO_ASSOCIACAO.nome}</h2>
-          <p>${RECIBO_ASSOCIACAO.descricao}</p>
         </div>
         <div class="recibo-numero">
           <span class="recibo-via-badge">VIA ${via === 'associado' ? '1 — ASSOCIADO' : '2 — BALCÃO/CONTROLE'}</span>
@@ -234,9 +225,8 @@ function viaReciboHtml(dados: ReciboPagamentoData, via: 'associado' | 'balcao'):
 
       <div class="recibo-assinatura">
         <div class="linha"></div>
-        <span>Assinatura do respons&aacute;vel do balc&atilde;o${
-          dados.responsavel ? ` &mdash; ${dados.responsavel}` : ''
-        }</span>
+        <span>Assinatura / Carimbo do respons&aacute;vel do balc&atilde;o</span>
+        ${dados.responsavel ? `<p class="recibo-responsavel">${dados.responsavel}</p>` : ''}
       </div>
     </div>
   `
@@ -374,6 +364,11 @@ export async function printReciboPagamento(dados: ReciboPagamentoData): Promise<
     .recibo-assinatura span {
       font-size: 8pt;
       color: #334155;
+    }
+    .recibo-responsavel {
+      margin: 4px 0 0 0;
+      font-size: 7.5pt;
+      color: #64748b;
     }
   `
 

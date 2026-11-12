@@ -491,6 +491,43 @@ routerAdd(
     let currentComp = startMonth
     const paymentsCol = $app.findCollectionByNameOrId('payments')
 
+    // Número sequencial do recibo (RC-0001, RC-0002, ...) — UM número por emissão
+    // de recibo, mesmo quando a baixa quita várias competências de uma vez.
+    // Persistido em app_counters (chave 'recibo_pagamento') e gravado em cada
+    // pagamento quitado (campo numero_recibo) para que a reimpressão mantenha
+    // exatamente o mesmo número.
+    let numeroRecibo = ''
+    let contadorTentativas = 0
+    while (!numeroRecibo && contadorTentativas < 5) {
+      contadorTentativas++
+      try {
+        let counterRec = null
+        try {
+          counterRec = $app.findFirstRecordByFilter('app_counters', "chave = 'recibo_pagamento'")
+        } catch (nf) {
+          counterRec = null
+        }
+        let novoValor = 1
+        if (counterRec) {
+          novoValor = (counterRec.getInt('valor') || 0) + 1
+          counterRec.set('valor', novoValor)
+          $app.save(counterRec)
+        } else {
+          const countersCol = $app.findCollectionByNameOrId('app_counters')
+          counterRec = new Record(countersCol)
+          counterRec.set('chave', 'recibo_pagamento')
+          counterRec.set('valor', 1)
+          $app.save(counterRec)
+        }
+        numeroRecibo = 'RC-' + String(novoValor).padStart(4, '0')
+      } catch (ctrErr) {
+        console.log(
+          '[RECIBO] Erro ao incrementar contador (tentativa ' + contadorTentativas + '):',
+          ctrErr,
+        )
+      }
+    }
+
     for (let c = 0; c < qtdCompetencias; c++) {
       let safetyCounter = 0
       while (paidMonths[currentComp] && safetyCounter < 120) {
@@ -524,6 +561,7 @@ routerAdd(
         recToSave.set('valor', baseMensalidade)
         recToSave.set('juros_multa', encargoParcela)
         recToSave.set('valor_total_pago', totalPagoParcela)
+        if (numeroRecibo) recToSave.set('numero_recibo', numeroRecibo)
         // Regra (0.0.257): preencher também quando o registro antigo tinha cpf/nome
         // vazios mas member preenchido (conciliações Asaas anteriores a essa gravação)
         if (!recToSave.getString('cpf') && memberCpf) recToSave.set('cpf', memberCpf)
@@ -550,6 +588,7 @@ routerAdd(
         newPay.set('observacao', obsFinal)
         newPay.set('juros_multa', encargoParcela)
         newPay.set('valor_total_pago', totalPagoParcela)
+        if (numeroRecibo) newPay.set('numero_recibo', numeroRecibo)
         $app.save(newPay)
         recToSave = newPay
       }
@@ -562,6 +601,7 @@ routerAdd(
         valor: baseMensalidade,
         valor_total_pago: totalPagoParcela,
         juros_multa: encargoParcela,
+        numero_recibo: numeroRecibo,
       })
 
       // Se a forma de cobrança for Dinheiro / Espécie, lançar automaticamente no Financeiro na conta Caixa
@@ -620,6 +660,7 @@ routerAdd(
     return e.json(200, {
       success: true,
       message: msgRetorno,
+      numero_recibo: numeroRecibo,
       quitadas: quitadasList,
       em_aberto: remanescentesAbertas.map((c) => ({
         mes_referencia: c,
