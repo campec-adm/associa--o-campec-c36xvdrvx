@@ -8,7 +8,8 @@ export interface ImportTargetField {
   key: string
   label: string
   required?: boolean
-  type?: 'text' | 'number' | 'date' | 'select' | 'bool' | 'cpf' | 'currency'
+  // 'cpf_formato': só formato (5 a 11 dígitos), sem dígitos verificadores; irregular vira aviso
+  type?: 'text' | 'number' | 'date' | 'select' | 'bool' | 'cpf' | 'cpf_formato' | 'currency'
   description?: string
 }
 
@@ -280,7 +281,7 @@ export const IMPORTABLE_COLLECTIONS: ImportCollectionDefinition[] = [
       'Carga única dos registros históricos de acesso (foto anexada depois por CPF, na tela /acesso).',
     fields: [
       { key: 'socio', label: 'Sócio (1=Sócio, 2=Visitante)', type: 'select' },
-      { key: 'cpf', label: 'CPF', type: 'cpf' },
+      { key: 'cpf', label: 'CPF', type: 'cpf_formato' },
       { key: 'nome', label: 'Nome', required: true, type: 'text' },
       { key: 'codigo', label: 'Código do Destino', type: 'text' },
       { key: 'dataEntrada', label: 'Data de Entrada (AAAAMMDD)', type: 'date' },
@@ -857,6 +858,24 @@ export async function validateImportRows(
 
       // Se não preenchido e opcional, pula regras de formato
       if (!cleanVal) continue
+
+      // 2a. CPF de registro de acesso: apenas formato (5 a 11 dígitos), sem dígitos verificadores.
+      // Irregular não bloqueia: vira aviso e a linha é gravada como está.
+      if (field.type === 'cpf_formato') {
+        const semMascara = cleanVal.replace(/[.\-/\s]/g, '')
+        if (!/^\d{5,11}$/.test(semMascara)) {
+          errors.push({
+            lineIndex,
+            fieldKey: field.key,
+            fieldLabel: field.label,
+            severity: 'warning',
+            message: `CPF inválido — gravado como está, conferir (${cleanVal})`,
+            value: cleanVal,
+            rawRow: row,
+          })
+          warningRowIndices.add(lineIndex)
+        }
+      }
 
       // 2. Validação estrita de CPF
       if (field.type === 'cpf') {
@@ -1610,6 +1629,10 @@ export function buildRecordPayload(
     switch (field.type) {
       case 'cpf':
         payload[field.key] = normalizeCpf(s)
+        break
+      case 'cpf_formato':
+        // Mantém só dígitos; se não houver dígitos, grava o valor como veio
+        payload[field.key] = normalizeCpf(s) || s
         break
       case 'number':
         if (field.key === 'controle') {
