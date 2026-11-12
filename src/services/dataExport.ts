@@ -794,8 +794,11 @@ async function aplicarFallbackMember(
       for (const m of res.items as unknown as Array<{ id: string; cpf?: string; nome?: string }>) {
         membersMap.set(m.id, { cpf: m.cpf || '', nome: m.nome || '' })
       }
-    } catch (_) {
-      // Sem fallback disponível: exporta com as colunas como estão (vazias)
+    } catch (err) {
+      // Sem fallback disponível: exporta com as colunas como estão (vazias),
+      // mas registra o erro — silenciar esconde exatamente o bug que o
+      // usuário reporta como "CSV sai sem CPF/nome".
+      console.error(`[exportação] fallback de member falhou (chunk de ${chunk.length}):`, err)
     }
   }
   if (membersMap.size === 0) return

@@ -112,8 +112,15 @@ cronAdd('automacao_mensal_mensalidades', '0 9 1 * *', () => {
 
       const valorMensal = m.getFloat('valormensal') || 105.0
 
+      // Copia cpf/nome do associado vinculado para o lançamento (0.0.258):
+      // sem isso o CSV da exportação de mensalidades sai com CPF/nome vazios.
+      const mCpf = (m.getString('cpf') || '').replace(/\D/g, '').trim()
+      const mNome = m.getString('nome') || ''
+
       const payment = new Record(paymentsCol)
       payment.set('member', mid)
+      payment.set('cpf', mCpf)
+      payment.set('nome', mNome)
       payment.set('mes_referencia', refDateStr)
       payment.set('valor', valorMensal)
       payment.set('desconto', 0)
@@ -279,8 +286,15 @@ routerAdd(
 
         const valorMensal = m.getFloat('valormensal') || 105.0
 
+        // Copia cpf/nome do associado vinculado para o lançamento (0.0.258):
+        // sem isso o CSV da exportação de mensalidades sai com CPF/nome vazios.
+        const mCpf = (m.getString('cpf') || '').replace(/\D/g, '').trim()
+        const mNome = m.getString('nome') || ''
+
         const payment = new Record(paymentsCol)
         payment.set('member', mid)
+        payment.set('cpf', mCpf)
+        payment.set('nome', mNome)
         payment.set('mes_referencia', refDateStr)
         payment.set('valor', valorMensal)
         payment.set('desconto', 0)
