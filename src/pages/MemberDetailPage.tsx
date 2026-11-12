@@ -48,6 +48,12 @@ import {
 } from '@/components/ui/select'
 import { Input } from '@/components/ui/input'
 import { getMemberPayments } from '@/services/payments'
+import {
+  printReciboPagamento,
+  buildReciboNumero,
+  type ReciboPagamentoData,
+} from '@/lib/reciboPagamento'
+import { Printer } from 'lucide-react'
 import { getMemberBenefits } from '@/services/benefits'
 import { getMemberAppointments } from '@/services/services'
 import { getDependentsByMemberCpf, deleteDependent, formatCpf } from '@/services/dependents'
@@ -146,6 +152,7 @@ export default function MemberDetailPage() {
   const [openDocBusyId, setOpenDocBusyId] = useState<string | null>(null)
 
   // Baixa manual de mensalidade na ficha (reaproveita o mesmo modal da tela /mensalidades)
+  const [reciboBusyId, setReciboBusyId] = useState<string | null>(null)
   const [manualPayOpen, setManualPayOpen] = useState(false)
   const [paymentForManual, setPaymentForManual] = useState<Payment | null>(null)
 
@@ -328,6 +335,36 @@ export default function MemberDetailPage() {
     .slice(0, 2)
     .map((s) => s[0].toUpperCase())
     .join('')
+
+  // Reimpressão do Recibo em 2 vias a partir do pagamento quitado (histórico da ficha)
+  const handleReimprimirRecibo = async (p: Payment) => {
+    if (!member) return
+    try {
+      setReciboBusyId(p.id)
+      await printReciboPagamento({
+        numero: buildReciboNumero(p.id, [p.mes_referencia]),
+        dataPagamento: p.data_pagamento
+          ? p.data_pagamento.substring(0, 10)
+          : new Date().toISOString().substring(0, 10),
+        nome: member.nome,
+        cpf: member.cpf || '',
+        controle: member.controle ? String(member.controle) : '',
+        competencias: p.mes_referencia ? [p.mes_referencia] : [],
+        valor: p.valor,
+        jurosMulta: p.juros_multa || 0,
+        formaPagamento: p.forma_cobranca,
+        responsavel: user?.nome_completo || user?.name || user?.email || '',
+      })
+    } catch (err: unknown) {
+      toast({
+        title: 'Erro ao reimprimir recibo',
+        description: err instanceof Error ? err.message : 'Falha ao gerar o recibo em 2 vias.',
+        variant: 'destructive',
+      })
+    } finally {
+      setReciboBusyId(null)
+    }
+  }
 
   const handleDeleteDependent = async () => {
     if (!deleteDepId) return
@@ -1322,6 +1359,20 @@ export default function MemberDetailPage() {
                                 Registrar Pagamento
                               </button>
                             )}
+                            {p.status === 'pago' && canRegistrarPagamento ? (
+                              <button
+                                type="button"
+                                title="Reimprimir Recibo em 2 vias (Associado / Balcão)"
+                                onClick={() => {
+                                  void handleReimprimirRecibo(p)
+                                }}
+                                disabled={reciboBusyId === p.id}
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-2 py-1 rounded border border-slate-300 transition-colors disabled:opacity-50"
+                              >
+                                <Printer className="h-3 w-3" />
+                                {reciboBusyId === p.id ? 'Imprimindo…' : 'Recibo'}
+                              </button>
+                            ) : null}
                             {p.status !== 'pago' && member.cpf ? (
                               <a
                                 href={`/pagamento?cpf=${member.cpf}`}

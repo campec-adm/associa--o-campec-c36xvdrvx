@@ -21,8 +21,14 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Member, Payment } from '@/types/association'
 import { registrarPagamentoManual, RegistrarPagamentoManualResult } from '@/services/payments'
 import { formatCompetenciaExtenso, formatCompetenciaAbrev } from '@/lib/competencia'
+import { useAuth } from '@/contexts/AuthContext'
+import {
+  printReciboPagamento,
+  buildReciboNumero,
+  type ReciboPagamentoData,
+} from '@/lib/reciboPagamento'
 import { useToast } from '@/hooks/use-toast'
-import { CheckCircle2, Clock, DollarSign, Layers, AlertTriangle } from 'lucide-react'
+import { CheckCircle2, Clock, DollarSign, Layers, AlertTriangle, Printer } from 'lucide-react'
 
 interface RegistrarPagamentoManualModalProps {
   open: boolean
@@ -42,6 +48,7 @@ export function RegistrarPagamentoManualModal({
   onSuccess,
 }: RegistrarPagamentoManualModalProps) {
   const { toast } = useToast()
+  const { user } = useAuth()
 
   const [selectedMemberId, setSelectedMemberId] = useState<string>('')
   const [valor, setValor] = useState<string>('105,00')
@@ -59,6 +66,8 @@ export function RegistrarPagamentoManualModal({
   // Modal de confirmação / resumo de competências quitadas
   const [resumoResult, setResumoResult] = useState<RegistrarPagamentoManualResult | null>(null)
   const [resumoModalOpen, setResumoModalOpen] = useState<boolean>(false)
+  const [isReciboLoading, setIsReciboLoading] = useState<boolean>(false)
+  const [lastReciboData, setLastReciboData] = useState<ReciboPagamentoData | null>(null)
 
   // Associado selecionado
   const selectedMember = membersList.find((m) => m.id === selectedMemberId)
@@ -87,6 +96,8 @@ export function RegistrarPagamentoManualModal({
       }
       setQtdCompetencias('1')
       setObservacao('')
+      setResumoResult(null)
+      setLastReciboData(null)
     }
   }, [open, preSelectedMemberId, preSelectedPayment, membersList])
 
@@ -102,6 +113,22 @@ export function RegistrarPagamentoManualModal({
     const cleaned = valStr.replace(/\./g, '').replace(',', '.')
     const parsed = parseFloat(cleaned)
     return isNaN(parsed) ? 0 : parsed
+  }
+
+  const handleImprimirRecibo = async () => {
+    if (!lastReciboData) return
+    try {
+      setIsReciboLoading(true)
+      await printReciboPagamento(lastReciboData)
+    } catch (err: unknown) {
+      toast({
+        title: 'Erro ao imprimir recibo',
+        description: err instanceof Error ? err.message : 'Falha ao gerar o recibo em 2 vias.',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsReciboLoading(false)
+    }
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -145,6 +172,27 @@ export function RegistrarPagamentoManualModal({
       onOpenChange(false)
       setResumoModalOpen(true)
       onSuccess()
+
+      // Dados para o Recibo em 2 vias (Via 1 Associado / Via 2 Balcão)
+      if (res.quitadas && res.quitadas.length > 0) {
+        const valorTotalQuitado = res.quitadas.reduce((acc, q) => acc + (q.valor || 0), 0)
+        const jurosTotal = res.quitadas.reduce((acc, q) => acc + (q.juros_multa || 0), 0)
+        setLastReciboData({
+          nome: res.member?.nome || '',
+          cpf: res.member?.cpf || '',
+          controle: selectedMember?.controle ? String(selectedMember.controle) : '',
+          competencias: res.quitadas.map((q) => q.mes_referencia),
+          valor: valorTotalQuitado,
+          jurosMulta: jurosTotal,
+          formaPagamento: formaCobranca,
+          dataPagamento: dataPagamento || new Date().toISOString().substring(0, 10),
+          numero: buildReciboNumero(
+            res.quitadas[0]?.id || '',
+            res.quitadas.map((q) => q.mes_referencia),
+          ),
+          responsavel: user?.nome_completo || user?.name || '',
+        })
+      }
 
       toast({
         title: 'Baixa de Mensalidade Realizada',
@@ -491,7 +539,16 @@ export function RegistrarPagamentoManualModal({
             </div>
           )}
 
-          <DialogFooter className="border-t border-slate-100 pt-3">
+          <DialogFooter className="border-t border-slate-100 pt-3 flex sm:justify-between gap-2">
+            <Button
+              variant="outline"
+              className="gap-1.5"
+              disabled={isReciboLoading || !lastReciboData}
+              onClick={handleImprimirRecibo}
+            >
+              <Printer className="h-4 w-4" />
+              {isReciboLoading ? 'Preparando…' : 'Imprimir Recibo (2 vias)'}
+            </Button>
             <Button
               className="bg-[#0F3A4D] text-white hover:bg-[#0C2F3D]"
               onClick={() => setResumoModalOpen(false)}
