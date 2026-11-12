@@ -741,6 +741,78 @@ export function getActiveCompetencia(filterValues: Record<string, string> = {}):
   return val && /^\d{4}-\d{2}$/.test(val) ? val : null
 }
 
+// Coleções cujas colunas cpf/nome podem estar vazias no registro, mas resolvíveis
+// pelo associado vinculado (campo `member`) — ex.: conciliações Asaas antigas.
+const COLLECTIONS_WITH_MEMBER_FALLBACK = new Set(['payments'])
+
+// Formata CPF para exibição (000.000.000-00) a partir dos dígitos
+function formatCpfDigits(cpfRaw: unknown): string {
+  const digits = String(cpfRaw || '').replace(/\D/g, '')
+  if (digits.length !== 11) return String(cpfRaw || '')
+  return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`
+}
+
+// Para cada registro com cpf ou nome vazios mas member preenchido, busca em LOTE
+// (um único fetch paginado) o nome/CPF do associado e preenche as colunas do CSV.
+async function aplicarFallbackMember(
+  config: ExportCollectionConfig,
+  rows: Record<string, unknown>[],
+): Promise<void> {
+  if (!COLLECTIONS_WITH_MEMBER_FALLBACK.has(config.collectionName)) return
+
+  const memberIds = Array.from(
+    new Set(
+      rows
+        .filter(
+          (r) =>
+            (r.member || (r.expand as { member?: { id?: string } } | undefined)?.member?.id) &&
+            (r.cpf === undefined ||
+              r.cpf === null ||
+              String(r.cpf).trim() === '' ||
+              r.nome === undefined ||
+              r.nome === null ||
+              String(r.nome).trim() === ''),
+        )
+        .map((r) => {
+          const expanded = (r.expand as { member?: { id?: string } } | undefined)?.member
+          return String(expanded?.id || r.member)
+        }),
+    ),
+  )
+  if (memberIds.length === 0) return
+
+  const membersMap = new Map<string, { cpf: string; nome: string }>()
+  const pageSize = 200
+  for (let i = 0; i < memberIds.length; i += pageSize) {
+    const chunk = memberIds.slice(i, i + pageSize)
+    const filter = `id = "${chunk.join('" || id = "')}"`
+    try {
+      const res = await pb.collection('members').getList(1, chunk.length, {
+        filter,
+        requestKey: null,
+      })
+      for (const m of res.items as unknown as Array<{ id: string; cpf?: string; nome?: string }>) {
+        membersMap.set(m.id, { cpf: m.cpf || '', nome: m.nome || '' })
+      }
+    } catch (_) {
+      // Sem fallback disponível: exporta com as colunas como estão (vazias)
+    }
+  }
+  if (membersMap.size === 0) return
+
+  for (const row of rows) {
+    const needsCpf = row.cpf === undefined || row.cpf === null || String(row.cpf).trim() === ''
+    const needsNome = row.nome === undefined || row.nome === null || String(row.nome).trim() === ''
+    if (!needsCpf && !needsNome) continue
+    const expanded = (row.expand as { member?: { id?: string } } | undefined)?.member
+    const memberId = String(expanded?.id || row.member || '')
+    const m = membersMap.get(memberId)
+    if (!m) continue
+    if (needsCpf) row.cpf = formatCpfDigits(m.cpf)
+    if (needsNome) row.nome = m.nome
+  }
+}
+
 // Obtém contador de registros da coleção respeitando os filtros
 export async function getCollectionCount(
   config: ExportCollectionConfig,
@@ -773,11 +845,15 @@ export async function exportCollectionToCsv(
   let totalItems = 0
   const allRows: Record<string, unknown>[] = []
 
+  // Coleções com fallback de associado precisam do expand de member para o lookup em lote
+  const shouldExpandMember = COLLECTIONS_WITH_MEMBER_FALLBACK.has(config.collectionName)
+
   let hasMore = true
   while (hasMore) {
     const res = await pb.collection(config.collectionName).getList(page, batchSize, {
       filter: filter || undefined,
       sort: config.defaultSort || '-created',
+      ...(shouldExpandMember ? { expand: 'member' } : {}),
       requestKey: null,
     })
 
@@ -794,6 +870,9 @@ export async function exportCollectionToCsv(
       page += 1
     }
   }
+
+  // Resolve cpf/nome vazios a partir do associado vinculado (antes de gerar o CSV)
+  await aplicarFallbackMember(config, allRows)
 
   // Gerar CSV com separador ';' e cabeçalho UTF-8 com BOM (\uFEFF)
   const headers = config.columns.map((c) => escapeCsvValue(c.label)).join(';')

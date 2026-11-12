@@ -1804,6 +1804,31 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
       if (asaasPaymentId) pRecord.set('asaas_payment_id', asaasPaymentId)
       if (asaasCustomerId) pRecord.set('asaas_customer_id', asaasCustomerId)
 
+      // Regra (0.0.257): sincronização copia cpf/nome do associado vinculado
+      // quando os campos vierem vazios no registro de mensalidade
+      if (!pRecord.getString('cpf') || !pRecord.getString('nome')) {
+        try {
+          const payMemberId =
+            pRecord.getString('member') || (candidateMember ? candidateMember.id : '')
+          if (payMemberId) {
+            let memberForCpfNome = candidateMember
+            if (!memberForCpfNome || memberForCpfNome.id !== payMemberId) {
+              try {
+                memberForCpfNome = $app.findRecordById('members', payMemberId)
+              } catch (_) {}
+            }
+            if (memberForCpfNome) {
+              if (!pRecord.getString('cpf') && memberForCpfNome.getString('cpf')) {
+                pRecord.set('cpf', memberForCpfNome.getString('cpf'))
+              }
+              if (!pRecord.getString('nome') && memberForCpfNome.getString('nome')) {
+                pRecord.set('nome', memberForCpfNome.getString('nome'))
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
       $app.save(pRecord)
       baixasAplicadas++
 

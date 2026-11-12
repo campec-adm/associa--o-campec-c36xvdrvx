@@ -216,6 +216,29 @@ routerAdd(
       })
     }
 
+    // Preencher cpf/nome do associado vinculado se vierem vazios (registros antigos
+    // conciliados antes dessa gravação ficavam só com o campo member preenchido)
+    try {
+      const payMemberId = paymentToUpdate.getString('member') || effectiveMemberId
+      if (
+        payMemberId &&
+        (!paymentToUpdate.getString('cpf') || !paymentToUpdate.getString('nome'))
+      ) {
+        let memberForCpfNome = null
+        try {
+          memberForCpfNome = $app.findRecordById('members', payMemberId)
+        } catch (_) {}
+        if (memberForCpfNome) {
+          if (!paymentToUpdate.getString('cpf') && memberForCpfNome.getString('cpf')) {
+            paymentToUpdate.set('cpf', memberForCpfNome.getString('cpf'))
+          }
+          if (!paymentToUpdate.getString('nome') && memberForCpfNome.getString('nome')) {
+            paymentToUpdate.set('nome', memberForCpfNome.getString('nome'))
+          }
+        }
+      }
+    } catch (_) {}
+
     // Efetuar a baixa da mensalidade
     // Regra 3 e 4: NÃO sobrescrever o valor da mensalidade (principal).
     // Gravar juros_multa e valor_total_pago nos campos próprios.

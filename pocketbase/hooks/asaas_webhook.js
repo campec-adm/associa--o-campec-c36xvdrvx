@@ -2156,6 +2156,31 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
           pRecord.set('asaas_customer_id', asaasCustomerId)
         }
 
+        // Regra (0.0.257): conciliação automática copia cpf/nome do associado
+        // vinculado quando os campos vierem vazios no registro de mensalidade
+        if (!pRecord.getString('cpf') || !pRecord.getString('nome')) {
+          try {
+            const payMemberId =
+              pRecord.getString('member') || (candidateMember ? candidateMember.id : '')
+            if (payMemberId) {
+              let memberForCpfNome = candidateMember
+              if (!memberForCpfNome || memberForCpfNome.id !== payMemberId) {
+                try {
+                  memberForCpfNome = $app.findRecordById('members', payMemberId)
+                } catch (_) {}
+              }
+              if (memberForCpfNome) {
+                if (!pRecord.getString('cpf') && memberForCpfNome.getString('cpf')) {
+                  pRecord.set('cpf', memberForCpfNome.getString('cpf'))
+                }
+                if (!pRecord.getString('nome') && memberForCpfNome.getString('nome')) {
+                  pRecord.set('nome', memberForCpfNome.getString('nome'))
+                }
+              }
+            }
+          } catch (_) {}
+        }
+
         $app.save(pRecord)
         console.log(
           '[Asaas Webhook] Baixa automática realizada com sucesso para mensalidade:',

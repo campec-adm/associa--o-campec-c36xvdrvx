@@ -510,8 +510,15 @@ routerAdd(
         recToSave.set('valor', baseMensalidade)
         recToSave.set('juros_multa', encargoParcela)
         recToSave.set('valor_total_pago', totalPagoParcela)
+        // Regra (0.0.257): preencher também quando o registro antigo tinha cpf/nome
+        // vazios mas member preenchido (conciliações Asaas anteriores a essa gravação)
         if (!recToSave.getString('cpf') && memberCpf) recToSave.set('cpf', memberCpf)
         if (!recToSave.getString('nome') && memberNome) recToSave.set('nome', memberNome)
+        if (!recToSave.getString('member') && memberRec.id) recToSave.set('member', memberRec.id)
+        if (!recToSave.getString('cpf') && memberRec.getString('cpf'))
+          recToSave.set('cpf', memberRec.getString('cpf'))
+        if (!recToSave.getString('nome') && memberRec.getString('nome'))
+          recToSave.set('nome', memberRec.getString('nome'))
         $app.save(recToSave)
       } else {
         const newPay = new Record(paymentsCol)
