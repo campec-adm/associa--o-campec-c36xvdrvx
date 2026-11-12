@@ -42,6 +42,7 @@ import PublicAdhesionPage from '@/pages/PublicAdhesionPage'
 import PublicCheckoutPage from '@/pages/PublicCheckoutPage'
 import PortalAssociadoPage from '@/pages/PortalAssociadoPage'
 import PublicAuxilioFuneralPage from '@/pages/PublicAuxilioFuneralPage'
+import AccessPage from '@/pages/AccessPage'
 import NotFound from '@/pages/NotFound'
 
 // Redireciona usuário autenticado para fora de /login
@@ -143,6 +144,15 @@ const App = () => (
             />
             {/* 2.5 Documentos Digitalizados */}
             <Route path="/documentos" element={<DocumentsPage />} />
+            {/* 2.6 Controle de Acesso ao Prédio (Admin, Analista & Atendente) */}
+            <Route
+              path="/acesso"
+              element={
+                <ProtectedRoute allowedPerfis={['admin', 'analista', 'atendente']}>
+                  <AccessPage />
+                </ProtectedRoute>
+              }
+            />
             {/* 3. Mensalidades (Admin, Analista & Atendente) */}
             <Route
               path="/mensalidades"

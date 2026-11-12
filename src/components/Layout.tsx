@@ -35,6 +35,7 @@ import {
   Tags,
   Repeat,
   BarChart3,
+  DoorOpen,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { isUserDiretoriaOrAdmin } from '@/services/notifications'
@@ -163,6 +164,13 @@ export default function Layout() {
           roles: ['admin', 'analista', 'atendente', 'profissional'],
         },
       ],
+    },
+    {
+      type: 'single',
+      to: '/acesso',
+      label: 'Controle de Acesso',
+      icon: DoorOpen,
+      roles: ['admin', 'analista', 'atendente'],
     },
     {
       type: 'group',
@@ -392,6 +400,7 @@ export default function Layout() {
     if (path.startsWith('/documentos')) return 'Arquivo de Documentos Digitalizados'
     if (path.startsWith('/mensalidades')) return 'Controle de Mensalidades'
     if (path.startsWith('/beneficios')) return 'Benefícios da Associação'
+    if (path.startsWith('/acesso')) return 'Controle de Acesso ao Prédio'
     if (path.startsWith('/agenda')) return 'Agendar Serviços'
     if (path.startsWith('/servicos')) return 'Gestão da Agenda'
     if (path.startsWith('/usuarios')) return 'Administração de Usuários'
@@ -778,7 +787,7 @@ export default function Layout() {
         {/* Footer */}
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.262</span>
+            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.264</span>
             <div className="flex items-center gap-4">
               <span className="text-[#2E9E6B] font-medium">● Base conectada</span>
               <a href="#" className="hover:text-slate-700 hover:underline">

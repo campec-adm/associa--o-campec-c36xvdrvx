@@ -47,6 +47,8 @@ routerAdd('POST', '/backend/v1/admin/collections/truncate', (e) => {
     'benefits',
     'exclusion_reasons',
     'benefit_requests',
+    'access_destinations',
+    'access_logs',
   ]
 
   if (!ALLOWED_COLLECTIONS.includes(collectionName)) {

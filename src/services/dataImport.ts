@@ -259,6 +259,38 @@ export const IMPORTABLE_COLLECTIONS: ImportCollectionDefinition[] = [
       { key: 'controle', label: 'Controle Numérico', type: 'number' },
     ],
   },
+  {
+    id: 'access_destinations',
+    collectionName: 'access_destinations',
+    title: 'Controle de Acesso — Código de Destino',
+    description: 'Tabela oficial de códigos de destino do prédio (carga única via CSV).',
+    fields: [
+      { key: 'codigo', label: 'Código do Destino', required: true, type: 'text' },
+      { key: 'descricao', label: 'Descrição', required: true, type: 'text' },
+      { key: 'agenda', label: 'Agenda (Sim/Não)', type: 'bool' },
+      { key: 'operador', label: 'Operador', type: 'text' },
+      { key: 'dataCadastro', label: 'Data de Cadastro (AAAAMMDD)', type: 'date' },
+    ],
+  },
+  {
+    id: 'access_logs',
+    collectionName: 'access_logs',
+    title: 'Controle de Acesso — Registros de Entrada/Saída',
+    description:
+      'Carga única dos registros históricos de acesso (foto anexada depois por CPF, na tela /acesso).',
+    fields: [
+      { key: 'socio', label: 'Sócio (1=Sócio, 2=Visitante)', type: 'select' },
+      { key: 'cpf', label: 'CPF', type: 'cpf' },
+      { key: 'nome', label: 'Nome', required: true, type: 'text' },
+      { key: 'codigo', label: 'Código do Destino', type: 'text' },
+      { key: 'dataEntrada', label: 'Data de Entrada (AAAAMMDD)', type: 'date' },
+      { key: 'horaEntrada', label: 'Hora de Entrada', type: 'text' },
+      { key: 'dataSaida', label: 'Data de Saída (AAAAMMDD)', type: 'date' },
+      { key: 'horaSaida', label: 'Hora de Saída', type: 'text' },
+      { key: 'operador', label: 'Operador', type: 'text' },
+      { key: 'dataCadastro', label: 'Data de Cadastro (AAAAMMDD)', type: 'date' },
+    ],
+  },
 ]
 
 // ==========================================
@@ -1631,6 +1663,26 @@ export function buildRecordPayload(
   // Regras de negócio para excluidos
   if (collectionDef.id === 'excluidos') {
     if (!payload.operador) payload.operador = 'Importação Manual'
+  }
+
+  // Regras de negócio para access_logs (Controle de Acesso)
+  if (collectionDef.id === 'access_logs') {
+    const socioNorm = String(payload.socio ?? '').trim()
+    payload.socio = socioNorm === '2' ? '2' : '1'
+    if (payload.cpf) {
+      const cpfLimpo = normalizeCpf(String(payload.cpf))
+      if (cpfLimpo) payload.cpf = cpfLimpo
+    } else {
+      delete payload.cpf
+    }
+    if (payload.nome) payload.nome = String(payload.nome).trim().toUpperCase()
+    // Registro histórico importado sem saída fica como entrada aberta (dataSaida vazio)
+  }
+
+  // Regras de negócio para access_destinations (Controle de Acesso)
+  if (collectionDef.id === 'access_destinations') {
+    if (payload.codigo) payload.codigo = String(payload.codigo).trim()
+    if (payload.descricao) payload.descricao = String(payload.descricao).trim()
   }
 
   return payload

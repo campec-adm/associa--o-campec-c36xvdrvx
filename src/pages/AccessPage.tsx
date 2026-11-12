@@ -42,8 +42,7 @@ import {
   searchAccessCandidates,
 } from '@/services/accessControl'
 import { formatCpf, normalizeCpf } from '@/lib/cpf'
-
-const ACESSO_COLLECTION_ID = 'access_logs'
+import { useToast } from '@/hooks/use-toast'
 
 type PainelTab = 'dentro' | 'historico'
 
@@ -57,6 +56,7 @@ const todayYmd = () => {
 const AccessPage: React.FC = () => {
   const { user } = useAuth()
   const operadorLogado = user?.nome_completo || user?.name || user?.email || 'Operador'
+  const { toast } = useToast()
 
   const [term, setTerm] = useState('')
   const [searching, setSearching] = useState(false)
@@ -78,7 +78,7 @@ const AccessPage: React.FC = () => {
   const [histNome, setHistNome] = useState('')
   const [exitingLogId, setExitingLogId] = useState<string | null>(null)
   const [photoTargetLog, setPhotoTargetLog] = useState<AccessLog | null>(null)
-  const [fileInputRef, setFileInputRef] = useState<HTMLInputElement | null>(null)
+  const [attachInputRef, setAttachInputRef] = useState<HTMLInputElement | null>(null)
 
   const loadPainel = React.useCallback(async () => {
     const [open, hist] = await Promise.all([
@@ -117,7 +117,6 @@ const AccessPage: React.FC = () => {
     setSelected(c)
     setNovoNome(c.nome || '')
     setNovoCpf(c.cpf || '')
-    if (c.source === 'novo') setNovoNome(term)
   }
 
   const resetForm = () => {
@@ -160,8 +159,17 @@ const AccessPage: React.FC = () => {
       if (novoFotoPreview) URL.revokeObjectURL(novoFotoPreview)
       setNovoFotoPreview(null)
       await loadPainel()
+      toast({
+        title: 'Entrada registrada',
+        description: `${selected.nome} — ${destinoCodigo}`,
+      })
     } catch (err) {
       console.error('Erro ao registrar entrada:', err)
+      toast({
+        title: 'Erro ao registrar entrada',
+        description: 'Não foi possível gravar o registro. Tente novamente.',
+        variant: 'destructive',
+      })
     } finally {
       setSaving(false)
     }
@@ -172,8 +180,14 @@ const AccessPage: React.FC = () => {
     try {
       await registrarSaida(logId)
       await loadPainel()
+      toast({ title: 'Saída registrada', description: `Registro ${logId.slice(0, 6)}… atualizado` })
     } catch (err) {
       console.error('Erro ao registrar saída:', err)
+      toast({
+        title: 'Erro ao registrar saída',
+        description: 'Não foi possível gravar a saída. Tente novamente.',
+        variant: 'destructive',
+      })
     } finally {
       setExitingLogId(null)
     }
@@ -184,8 +198,19 @@ const AccessPage: React.FC = () => {
     try {
       await anexarFotoAcesso(photoTargetLog.id, file)
       await loadPainel()
+      toast({
+        title: 'Foto vinculada',
+        description: `Foto arquivada para o CPF ${
+          photoTargetLog.cpf ? formatCpf(photoTargetLog.cpf) : '—'
+        }`,
+      })
     } catch (err) {
       console.error('Erro ao anexar foto:', err)
+      toast({
+        title: 'Erro ao anexar foto',
+        description: 'Não foi possível gravar a foto. Tente novamente.',
+        variant: 'destructive',
+      })
     } finally {
       setPhotoTargetLog(null)
     }
@@ -195,6 +220,12 @@ const AccessPage: React.FC = () => {
     () => destinos.map((d) => ({ value: d.codigo, label: `${d.codigo} — ${d.descricao}` })),
     [destinos],
   )
+
+  const onAttachFotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0]
+    if (f && photoTargetLog) handleAnexarFotoHistorico(f)
+    e.target.value = ''
+  }
 
   const renderPhotoPicker = () => (
     <div className="space-y-2">
@@ -217,6 +248,13 @@ const AccessPage: React.FC = () => {
             if (f) onNovoFotoChange(f)
             e.target.value = ''
           }}
+        />
+        <input
+          type="file"
+          accept="image/*"
+          className="hidden"
+          ref={(el) => setAttachInputRef(el)}
+          onChange={onAttachFotoChange}
         />
         <Button
           type="button"
@@ -268,7 +306,10 @@ const AccessPage: React.FC = () => {
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <Input
                 value={term}
-                onChange={(e) => setTerm(e.target.value)}
+                onChange={(e) => {
+                  const v = e.target.value
+                  setTerm(/^\d+$/.test(v.trim()) ? v.replace(/\D/g, '').slice(0, 11) : v)
+                }}
                 onKeyDown={(e) => e.key === 'Enter' && doSearch()}
                 placeholder="Digite o CPF (só números) ou o nome da pessoa..."
                 className="pl-9"
@@ -330,7 +371,12 @@ const AccessPage: React.FC = () => {
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs font-bold text-slate-700">CPF</Label>
-                  <Input value={novoCpf} onChange={(e) => setNovoCpf(e.target.value)} />
+                  <Input
+                    value={novoCpf ? formatCpf(novoCpf) : ''}
+                    onChange={(e) => setNovoCpf(e.target.value.replace(/\D/g, '').slice(0, 11))}
+                    placeholder="Somente números"
+                    inputMode="numeric"
+                  />
                 </div>
               </div>
               {renderPhotoPicker()}
@@ -559,14 +605,27 @@ const AccessPage: React.FC = () => {
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         {!getAccessLogFileUrl(log) && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => setPhotoTargetLog(log)}
-                            className="gap-1.5"
-                          >
-                            <Camera className="h-3.5 w-3.5" /> Foto
-                          </Button>
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setPhotoTargetLog(log)}
+                              className="gap-1.5"
+                            >
+                              <Camera className="h-3.5 w-3.5" /> Foto (câmera)
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setPhotoTargetLog(log)
+                                setTimeout(() => attachInputRef?.click(), 0)
+                              }}
+                              className="gap-1.5"
+                            >
+                              <Upload className="h-3.5 w-3.5" /> Foto (upload)
+                            </Button>
+                          </>
                         )}
                         {!log.dataSaida && (
                           <Button
@@ -593,16 +652,6 @@ const AccessPage: React.FC = () => {
         onOpenChange={(o) => !o && setPhotoTargetLog(null)}
         onCapture={handleAnexarFotoHistorico}
       />
-      <input
-        type="file"
-        accept="image/*"
-        className="hidden"
-        aria-hidden
-        ref={(el) => {
-          if (el && photoTargetLog && fileInputRef !== el) setFileInputRef(el)
-        }}
-      />
-      <span className="hidden">{ACESSO_COLLECTION_ID}</span>
     </div>
   )
 }
