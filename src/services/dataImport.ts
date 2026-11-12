@@ -588,6 +588,65 @@ export function autoMapColumns(
       if (field.key === 'motivo' && (hNorm === 'motivoexclusao' || hNorm === 'motivodesligamento'))
         return true
 
+      // Aliases de Descrição (Controle de Acesso — Código de Destino)
+      if (field.key === 'descricao' && collectionDef.id === 'access_destinations') {
+        return (
+          hNorm === 'descricaododestino' ||
+          hNorm === 'descricaodestino' ||
+          hNorm === 'descricaodomotivo' ||
+          hNorm === 'descricaomotivo'
+        )
+      }
+
+      // Aliases de Código do Destino (Controle de Acesso)
+      if (field.key === 'codigo' && collectionDef.id === 'access_destinations') {
+        return (
+          hNorm === 'codigododestino' ||
+          hNorm === 'codigodestino' ||
+          hNorm === 'coddestino' ||
+          hNorm === 'destino'
+        )
+      }
+
+      // Aliases de Operador (Controle de Acesso)
+      if (field.key === 'operador' && collectionDef.id === 'access_destinations') {
+        return (
+          hNorm === 'operadordodestino' ||
+          hNorm === 'operadordestino' ||
+          hNorm === 'usuariocadastro' ||
+          hNorm === 'usuariodocadastro'
+        )
+      }
+
+      // Aliases de Agenda (Controle de Acesso)
+      if (field.key === 'agenda' && collectionDef.id === 'access_destinations') {
+        return hNorm === 'agendadodestino' || hNorm === 'agendadestino'
+      }
+
+      // Aliases de Data de Cadastro (Controle de Acesso)
+      if (field.key === 'dataCadastro') {
+        return hNorm === 'datacadastro' || hNorm === 'dtcadastro' || hNorm === 'datacad'
+      }
+
+      // Aliases de Sócio (Controle de Acesso — Registros de Acesso)
+      if (field.key === 'socio' && collectionDef.id === 'access_logs') {
+        return hNorm === 'sociovistante' || hNorm === 'tiposocio'
+      }
+
+      // Aliases de Data/Hora de Entrada/Saída (Controle de Acesso — Registros)
+      if (field.key === 'dataEntrada' && collectionDef.id === 'access_logs') {
+        return hNorm === 'dataentrada' || hNorm === 'dtentrada'
+      }
+      if (field.key === 'horaEntrada' && collectionDef.id === 'access_logs') {
+        return hNorm === 'horaentrada' || hNorm === 'horentrada'
+      }
+      if (field.key === 'dataSaida' && collectionDef.id === 'access_logs') {
+        return hNorm === 'datasaida' || hNorm === 'dtsaida'
+      }
+      if (field.key === 'horaSaida' && collectionDef.id === 'access_logs') {
+        return hNorm === 'horasaida' || hNorm === 'horsaida'
+      }
+
       // Aliases de Valor
       if (
         field.key === 'valormensal' &&
@@ -747,7 +806,24 @@ export async function validateImportRows(
 
       // 1. Campo obrigatório faltando
       if (field.required) {
-        if (!csvCol || !cleanVal) {
+        if (!csvCol) {
+          // Coluna não mapeada: erro de configuração do mapeamento, não do dado
+          if (lineIndex === 2) {
+            errors.push({
+              lineIndex,
+              fieldKey: field.key,
+              fieldLabel: field.label,
+              severity: 'error',
+              message: `Coluna não mapeada — associe manualmente a coluna do CSV ao campo "${field.label}"`,
+              value: '',
+              rawRow: row,
+            })
+          }
+          errorRowIndices.add(lineIndex)
+          continue
+        }
+        if (!cleanVal) {
+          // Coluna mapeada, mas valor vazio nesta linha
           errors.push({
             lineIndex,
             fieldKey: field.key,
