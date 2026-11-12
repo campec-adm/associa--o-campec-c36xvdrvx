@@ -732,6 +732,24 @@ export function buildFilterString(
     }
   }
 
+  // Competência global escolhida no card (filterValues['__competencia'], AAAA-MM).
+  // Vale para TODOS os cards mesmo sem filtro 'competencia' declarado: aplica a
+  // faixa sobre config.competenciaField (default 'created').
+  const comp = (filterValues['__competencia'] || '').trim()
+  if (/^\d{4}-\d{2}$/.test(comp)) {
+    const field = config.competenciaField || 'created'
+    const range = getCompetenciaRange(comp.slice(0, 4), comp.slice(5, 7))
+    // mes_referencia pode estar gravado como AAAA-MM-DD (faixa textual de datas)
+    // ou como AAAA-MM — a comparação de strings cobre os dois formatos.
+    if (field === 'mes_referencia') {
+      parts.push(
+        `${field} >= "${range.start.slice(0, 10)}" && ${field} <= "${range.end.slice(0, 10)} 23:59:59"`,
+      )
+    } else {
+      parts.push(`${field} >= "${range.start}" && ${field} <= "${range.end}"`)
+    }
+  }
+
   return parts.join(' && ')
 }
 
