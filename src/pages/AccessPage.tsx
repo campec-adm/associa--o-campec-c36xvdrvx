@@ -79,6 +79,7 @@ const AccessPage: React.FC = () => {
   const [exitingLogId, setExitingLogId] = useState<string | null>(null)
   const [photoTargetLog, setPhotoTargetLog] = useState<AccessLog | null>(null)
   const [attachInputRef, setAttachInputRef] = useState<HTMLInputElement | null>(null)
+  const [fileInputRef, setFileInputRef] = useState<HTMLInputElement | null>(null)
 
   const loadPainel = React.useCallback(async () => {
     const [open, hist] = await Promise.all([
@@ -242,10 +243,10 @@ const AccessPage: React.FC = () => {
           type="file"
           accept="image/*"
           className="hidden"
-          ref={(el) => setFileInputRef(el)}
+          ref={(el) => setAttachInputRef(el)}
           onChange={(e) => {
             const f = e.target.files?.[0]
-            if (f) onNovoFotoChange(f)
+            if (f && photoTargetLog) onNovoFotoChange(f)
             e.target.value = ''
           }}
         />
@@ -253,8 +254,12 @@ const AccessPage: React.FC = () => {
           type="file"
           accept="image/*"
           className="hidden"
-          ref={(el) => setAttachInputRef(el)}
-          onChange={onAttachFotoChange}
+          ref={(el) => setFileInputRef(el)}
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            if (f) onNovoFotoChange(f)
+            e.target.value = ''
+          }}
         />
         <Button
           type="button"
@@ -652,6 +657,15 @@ const AccessPage: React.FC = () => {
         onOpenChange={(o) => !o && setPhotoTargetLog(null)}
         onCapture={handleAnexarFotoHistorico}
       />
+      {photoTargetLog && (
+        <input
+          type="file"
+          accept="image/*"
+          className="hidden"
+          ref={(el) => setAttachInputRef(el)}
+          onChange={onAttachFotoChange}
+        />
+      )}
     </div>
   )
 }
