@@ -476,7 +476,24 @@ export function parseCsvText(text: string): ParsedCsvResult {
   }
 
   // Split respeitando aspas
-  const splitLine = (line: string): string[] => {
+  const splitLine = (rawLine: string): string[] => {
+    // Normaliza linhas DUPLAMENTE ESCAPADAS: a linha inteira vem embrulhada em
+    // aspas com as aspas internas duplicadas, ex.: "1,""DESCRICAO, COM VIRGULA"",1,ADM,20150610"
+    // Um parser padrão lê isso como UMA célula só (ou menos colunas). Desfaz o
+    // escape externo antes do parse: remove as aspas da ponta e converte "" em ".
+    let line = rawLine
+    const trimmed = line.trim()
+    if (
+      trimmed.length >= 2 &&
+      trimmed.startsWith('"') &&
+      trimmed.endsWith('"') &&
+      trimmed.includes('""')
+    ) {
+      line = trimmed.slice(1, -1).replace(/""/g, '"')
+      // Se após o unescape a linha ainda não tiver delimitadores, era só um campo
+      // com aspas literais — mantém como está (o split abaixo lida com o caso).
+    }
+
     const result: string[] = []
     let current = ''
     let inQuotes = false
