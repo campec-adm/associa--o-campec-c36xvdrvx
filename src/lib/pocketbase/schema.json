@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-12T15:29:59.344Z",
+  "generatedAt": "2026-11-12T21:37:50.405Z",
   "collections": [
     {
       "name": "users",
@@ -3916,6 +3916,164 @@
         }
       ],
       "indexes": ["CREATE UNIQUE INDEX idx_app_counters_chave ON app_counters (chave)"]
+    },
+    {
+      "name": "access_destinations",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
+        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
+        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
+        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
+        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')"
+      },
+      "fields": [
+        {
+          "name": "codigo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "agenda",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "operador",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "dataCadastro",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_access_destinations_codigo ON access_destinations (codigo)"
+      ]
+    },
+    {
+      "name": "access_logs",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
+        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
+        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
+        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
+        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')"
+      },
+      "fields": [
+        {
+          "name": "socio",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["1", "2"]
+        },
+        {
+          "name": "cpf",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "codigo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "dataEntrada",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "horaEntrada",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "dataSaida",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "horaSaida",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "operador",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "dataCadastro",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "foto",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_access_logs_cpf ON access_logs (cpf)",
+        "CREATE INDEX idx_access_logs_dataEntrada ON access_logs (dataEntrada)"
+      ]
     }
   ]
 }
