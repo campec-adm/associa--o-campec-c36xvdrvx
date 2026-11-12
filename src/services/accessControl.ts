@@ -34,15 +34,16 @@ export interface AccessLogFilters {
 }
 
 export interface AccessCandidate {
-  source: 'access_log' | 'member' | 'excluido' | 'novo'
+  source: 'access_log' | 'historico' | 'member' | 'excluido' | 'novo'
   socio: '1' | '2'
   cpf: string
   nome: string
   situacao: string // rótulo para a lista de correspondências
-  situacaoTipo: 'dentro' | 'socio' | 'excluido' | 'visitante'
+  situacaoTipo: 'dentro' | 'historico' | 'socio' | 'excluido' | 'visitante'
   destino?: string
   destinoCodigo?: string
   openLog?: AccessLog // quando source === 'access_log'
+  lastLog?: AccessLog // último registro histórico fechado (source === 'historico')
   photoUrl?: string | null
 }
 
@@ -103,9 +104,10 @@ export async function listAccessHistory(filters: AccessLogFilters): Promise<Acce
 
 /**
  * Cascade de pesquisa do Controle de Acesso:
- * (a) entrada aberta em access_logs (cpf exato ou nome ~)
- * (b) members (cpf exato ou nome ~)
- * (c) excluidos (cpf exato ou nome ~)
+ * (a) entrada aberta em access_logs (cpf exato ou nome ~) — caso do botão SAÍDA
+ * (b) histórico em access_logs SEM filtro de saída (registro mais recente) — cargas antigas
+ * (c) members (cpf exato ou nome ~)
+ * (d) excluidos (cpf exato ou nome ~)
  * O chamador decide se abre formulário de novo cadastro quando vazio.
  */
 export async function searchAccessCandidates(term: string): Promise<AccessCandidate[]> {
@@ -147,7 +149,37 @@ export async function searchAccessCandidates(term: string): Promise<AccessCandid
 
   if (isCpfSearch && candidates.length > 0) return dedupe(candidates)
 
-  // (b) members
+  // (b) histórico em access_logs sem filtro de saída — pega o registro mais recente
+  // (cobre cargas antigas, ex. 2013, cujas entradas já foram fechadas)
+  try {
+    const histLogs = await pb.collection('access_logs').getList(1, 1, {
+      filter: logFilters.join(' || '),
+      sort: '-dataEntrada,-horaEntrada',
+      requestKey: null,
+    })
+    for (const log of histLogs.items as unknown as AccessLog[]) {
+      // já apareceu como entrada aberta acima — não duplica
+      if (candidates.some((c) => c.openLog?.id === log.id)) continue
+      const dataEntrada = log.dataEntrada ? log.dataEntrada.slice(0, 10) : ''
+      candidates.push({
+        source: 'historico',
+        socio: log.socio === '2' || log.socio === 2 ? '2' : '1',
+        cpf: log.cpf ? formatCpf(log.cpf) : '',
+        nome: log.nome || '',
+        situacao: `Última visita: ${dataEntrada.split('-').reverse().join('/')} às ${
+          log.horaEntrada || '—'
+        }${log.codigo ? ` • Destino: ${log.codigo}` : ''}`,
+        situacaoTipo: 'historico',
+        destinoCodigo: log.codigo || undefined,
+        lastLog: log,
+        photoUrl: getAccessLogFileUrl(log),
+      })
+    }
+  } catch (err) {
+    console.warn('[accessControl] Erro ao buscar histórico de acessos:', err)
+  }
+
+  // (c) members
   const memberFilter = isCpfSearch
     ? `cpf = '${normalizeCpf(clean)}'`
     : `nome ~ '${clean.replace(/'/g, "\\'")}'`
@@ -181,7 +213,7 @@ export async function searchAccessCandidates(term: string): Promise<AccessCandid
 
   if (isCpfSearch && candidates.length > 0) return dedupe(candidates)
 
-  // (c) excluidos (data_exclusao preenchida)
+  // (d) excluidos (data_exclusao preenchida)
   const excluidoFilter =
     (isCpfSearch ? `cpf = '${normalizeCpf(clean)}'` : `nome ~ '${clean.replace(/'/g, "\\'")}'`) +
     ` && data_exclusao != ''`

@@ -348,11 +348,13 @@ const AccessPage: React.FC = () => {
                     className={
                       c.situacaoTipo === 'dentro'
                         ? 'bg-amber-100 text-amber-800'
-                        : c.situacaoTipo === 'socio'
-                          ? 'bg-teal-100 text-teal-800'
-                          : c.situacaoTipo === 'excluido'
-                            ? 'bg-rose-100 text-rose-800'
-                            : 'bg-slate-100 text-slate-700'
+                        : c.situacaoTipo === 'historico'
+                          ? 'bg-sky-100 text-sky-800'
+                          : c.situacaoTipo === 'socio'
+                            ? 'bg-teal-100 text-teal-800'
+                            : c.situacaoTipo === 'excluido'
+                              ? 'bg-rose-100 text-rose-800'
+                              : 'bg-slate-100 text-slate-700'
                     }
                   >
                     {c.situacao}
@@ -435,11 +437,19 @@ const AccessPage: React.FC = () => {
                     {selected.situacaoTipo === 'dentro' && (
                       <Badge className="bg-amber-100 text-amber-800">Entrada aberta</Badge>
                     )}
+                    {selected.situacaoTipo === 'historico' && (
+                      <Badge className="bg-sky-100 text-sky-800">Registro histórico</Badge>
+                    )}
                   </div>
                   <div className="text-sm text-slate-600">
                     CPF: {selected.cpf ? formatCpf(normalizeCpf(selected.cpf)) : '—'}
                   </div>
                   <div className="text-xs text-slate-500">{selected.situacao}</div>
+                  {selected.situacaoTipo === 'historico' && (
+                    <div className="text-xs text-sky-700">
+                      Registrar entrada cria um registro NOVO — o histórico permanece intacto.
+                    </div>
+                  )}
                 </div>
               </div>
 
