@@ -459,7 +459,7 @@ export function DataImportPage() {
 
   // Confirmação forte de zeramento
   const handleConfirmTruncateModal = () => {
-    if (truncateConfirmInput.trim() !== 'ZERAR') {
+    if (truncateConfirmInput.trim().toUpperCase() !== 'ZERAR') {
       toast({
         title: 'Texto Incorreto',
         description: 'Digite exatamente ZERAR para confirmar a exclusão total da coleção.',
@@ -2465,7 +2465,9 @@ export function DataImportPage() {
                 </AlertDialogCancel>
                 <AlertDialogAction
                   onClick={handleConfirmTruncateModal}
-                  disabled={truncateConfirmInput.trim() !== 'ZERAR' || isTruncatingNow}
+                  disabled={
+                    truncateConfirmInput.trim().toUpperCase() !== 'ZERAR' || isTruncatingNow
+                  }
                   className="bg-red-600 hover:bg-red-700 text-white text-xs font-bold"
                 >
                   {isTruncatingNow ? (
