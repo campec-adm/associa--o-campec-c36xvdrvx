@@ -26,6 +26,7 @@ import {
   Building2,
   Clock,
   Loader2,
+  User,
 } from 'lucide-react'
 import {
   AccessCandidate,
@@ -51,6 +52,15 @@ const todayYmd = () => {
   return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(
     n.getDate(),
   ).padStart(2, '0')}`
+}
+
+/** Iniciais do nome para o placeholder da foto (ex.: "Maria Silva" → "MS"). */
+const iniciaisNome = (nome?: string) => {
+  const parts = (nome || '').trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return ''
+  const first = parts[0][0] || ''
+  const last = parts.length > 1 ? parts[parts.length - 1][0] || '' : ''
+  return `${first}${last}`.toUpperCase()
 }
 
 const AccessPage: React.FC = () => {
@@ -104,7 +114,7 @@ const AccessPage: React.FC = () => {
     setSelected(null)
     try {
       const found = await searchAccessCandidates(term)
-      setCandidates(found)
+      setCandidates(found.map(situacaoComDestino))
       setSearched(true)
       if (found.length === 1) {
         handleSelectCandidate(found[0])
@@ -221,6 +231,37 @@ const AccessPage: React.FC = () => {
     () => destinos.map((d) => ({ value: d.codigo, label: `${d.codigo} — ${d.descricao}` })),
     [destinos],
   )
+
+  /** "PILATES (2)" — denominação vinda de access_destinations, com o código entre parênteses. */
+  const destinoDenominacao = React.useCallback(
+    (codigo?: string) => {
+      if (!codigo) return ''
+      const desc = destinos.find((d) => d.codigo === codigo)?.descricao?.trim()
+      return desc ? `${desc} (${codigo})` : `Destino ${codigo}`
+    },
+    [destinos],
+  )
+
+  /** Reescreve o texto de situação do candidato trocando o código puro pela denominação. */
+  const situacaoComDestino = (c: AccessCandidate): AccessCandidate => {
+    if (
+      c.situacaoTipo === 'historico' &&
+      c.destinoCodigo &&
+      c.situacao.includes(`Destino: ${c.destinoCodigo}`)
+    ) {
+      return {
+        ...c,
+        situacao: c.situacao.replace(
+          `Destino: ${c.destinoCodigo}`,
+          `Destino: ${destinoDenominacao(c.destinoCodigo)}`,
+        ),
+      }
+    }
+    return c
+  }
+
+  /** Log de acesso a exibir no card do selecionado (aberto ou último histórico). */
+  const selLog = selected?.openLog || selected?.lastLog || null
 
   const onAttachFotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]
@@ -371,22 +412,30 @@ const AccessPage: React.FC = () => {
                 <UserPlus className="h-4 w-4 text-[#0F3A4D]" />
                 Nenhum registro encontrado — novo cadastro (visitante)
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-xs font-bold text-slate-700">Nome</Label>
-                  <Input value={novoNome} onChange={(e) => setNovoNome(e.target.value)} />
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                {/* Card esquerdo: dados do visitante */}
+                <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs font-bold text-slate-700">Nome</Label>
+                      <Input value={novoNome} onChange={(e) => setNovoNome(e.target.value)} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs font-bold text-slate-700">CPF</Label>
+                      <Input
+                        value={novoCpf ? formatCpf(novoCpf) : ''}
+                        onChange={(e) => setNovoCpf(e.target.value.replace(/\D/g, '').slice(0, 11))}
+                        placeholder="Somente números"
+                        inputMode="numeric"
+                      />
+                    </div>
+                  </div>
                 </div>
-                <div className="space-y-1">
-                  <Label className="text-xs font-bold text-slate-700">CPF</Label>
-                  <Input
-                    value={novoCpf ? formatCpf(novoCpf) : ''}
-                    onChange={(e) => setNovoCpf(e.target.value.replace(/\D/g, '').slice(0, 11))}
-                    placeholder="Somente números"
-                    inputMode="numeric"
-                  />
+                {/* Card direito: foto */}
+                <div className="rounded-xl border border-slate-200 bg-white p-4">
+                  {renderPhotoPicker()}
                 </div>
               </div>
-              {renderPhotoPicker()}
               <Button
                 type="button"
                 onClick={() =>
@@ -407,22 +456,12 @@ const AccessPage: React.FC = () => {
             </div>
           )}
 
-          {/* Card da pessoa selecionada */}
+          {/* Card da pessoa selecionada — dados à esquerda, foto à direita */}
           {selected && (
             <div className="mt-4 rounded-xl border border-[#0F3A4D]/30 bg-[#F0F7F5] p-4 space-y-4">
-              <div className="flex flex-col sm:flex-row gap-4">
-                {selected.photoUrl ? (
-                  <img
-                    src={selected.photoUrl}
-                    alt={selected.nome}
-                    className="h-20 w-20 rounded-lg border border-slate-200 object-cover"
-                  />
-                ) : (
-                  <div className="flex h-20 w-20 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-300">
-                    <Building2 className="h-8 w-8" />
-                  </div>
-                )}
-                <div className="flex-1 space-y-1">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* Card esquerdo: dados do visitante */}
+                <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-bold text-slate-900">{selected.nome}</span>
                     <Badge
@@ -445,9 +484,54 @@ const AccessPage: React.FC = () => {
                     CPF: {selected.cpf ? formatCpf(normalizeCpf(selected.cpf)) : '—'}
                   </div>
                   <div className="text-xs text-slate-500">{selected.situacao}</div>
+                  {(selected.openLog || selected.lastLog) && (
+                    <div className="mt-2 space-y-1 border-t border-slate-100 pt-2 text-xs text-slate-600">
+                      <div>
+                        <span className="font-semibold">Destino:</span>{' '}
+                        {destinoDenominacao(selLog.codigo) || '—'}
+                      </div>
+                      <div>
+                        <span className="font-semibold">Entrada:</span> {selLog.horaEntrada || '—'}{' '}
+                        {selLog.dataEntrada?.slice(0, 10) || ''}
+                      </div>
+                      {selLog.dataSaida && (
+                        <div>
+                          <span className="font-semibold">Saída:</span> {selLog.horaSaida || '—'}{' '}
+                          {selLog.dataSaida.slice(0, 10)}
+                        </div>
+                      )}
+                      {selLog.operador && (
+                        <div>
+                          <span className="font-semibold">Operador:</span> {selLog.operador}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {selected.situacaoTipo === 'historico' && (
                     <div className="text-xs text-sky-700">
                       Registrar entrada cria um registro NOVO — o histórico permanece intacto.
+                    </div>
+                  )}
+                </div>
+
+                {/* Card direito: foto */}
+                <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col items-center justify-center gap-2">
+                  <Label className="text-xs font-bold text-slate-700 self-start">Foto</Label>
+                  {selected.photoUrl ? (
+                    <img
+                      src={selected.photoUrl}
+                      alt={selected.nome}
+                      className="h-32 w-32 rounded-lg border border-slate-200 object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-32 w-32 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-300">
+                      {iniciaisNome(selected.nome) ? (
+                        <span className="text-2xl font-bold text-slate-400">
+                          {iniciaisNome(selected.nome)}
+                        </span>
+                      ) : (
+                        <User className="h-10 w-10" />
+                      )}
                     </div>
                   )}
                 </div>
@@ -544,7 +628,7 @@ const AccessPage: React.FC = () => {
                           <div className="text-xs text-slate-500 flex items-center gap-2">
                             <Clock className="h-3 w-3" />
                             Entrada: {log.horaEntrada} • {log.dataEntrada?.slice(0, 10)}
-                            {log.codigo && <span>• Destino: {log.codigo}</span>}
+                            {log.codigo && <span>• Destino: {destinoDenominacao(log.codigo)}</span>}
                           </div>
                         </div>
                       </div>
@@ -612,6 +696,7 @@ const AccessPage: React.FC = () => {
                           <div className="text-xs text-slate-500">
                             {log.cpf ? formatCpf(log.cpf) : 'Sem CPF'} • Entrada {log.horaEntrada}{' '}
                             {log.dataEntrada?.slice(0, 10)}
+                            {log.codigo && <> • Destino: {destinoDenominacao(log.codigo)}</>}
                             {log.dataSaida
                               ? ` • Saída ${log.horaSaida} ${log.dataSaida.slice(0, 10)}`
                               : ' • Sem saída'}
