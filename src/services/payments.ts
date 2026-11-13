@@ -140,6 +140,40 @@ export async function deletePayment(id: string) {
   return await pb.collection('payments').delete(id)
 }
 
+/**
+ * Marca um pagamento (baixa) como duplicado: grava `duplicado = true`,
+ * volta o status para 'pendente' e deixa a anotação na observação.
+ * Usada pelo botão administrativo da tela de Mensalidades.
+ */
+export async function marcarPagamentoComoDuplicado(id: string, motivo?: string) {
+  const rec = await pb.collection('payments').getOne<any>(id)
+  const obs = rec.observacao || ''
+  const anotacao =
+    'REGISTRO DUPLICADO - não contar' + (motivo ? ': ' + motivo : '') + ' (marcação manual)'
+  const novaObs =
+    obs.indexOf('REGISTRO DUPLICADO') === -1 ? (obs ? obs + ' | ' : '') + anotacao : obs
+
+  const atualizado = await pb.collection('payments').update<Payment>(id, {
+    duplicado: true,
+    status: 'pendente',
+    observacao: novaObs,
+  })
+
+  // Recalcular o status do associado no backend (adimplência/inadimplência)
+  try {
+    const memberId =
+      typeof atualizado.member === 'string' ? atualizado.member : atualizado.member?.id
+    if (memberId) {
+      await pb.send(`/backend/v1/mensalidades/recalcular-status/${memberId}`, { method: 'POST' })
+    }
+  } catch (err) {
+    // Recálculo é melhor-effort: o próprio save do payment pode já ter recalculado
+    console.warn('Falha ao recalcular status do associado após marcar duplicado:', err)
+  }
+
+  return atualizado
+}
+
 export async function generateBatchPayments(
   mesReferencia: string,
   formaCobranca: string,
