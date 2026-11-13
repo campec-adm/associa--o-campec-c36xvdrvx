@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-13T12:54:28.729Z",
+  "generatedAt": "2026-11-13T13:09:04.203Z",
   "collections": [
     {
       "name": "users",
@@ -221,12 +221,6 @@
         {
           "name": "dgconta",
           "type": "text",
-          "required": false,
-          "system": false
-        },
-        {
-          "name": "valormensal",
-          "type": "number",
           "required": false,
           "system": false
         },
@@ -1505,6 +1499,12 @@
         {
           "name": "aprovacao2_observacao",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valormensal",
+          "type": "number",
           "required": false,
           "system": false
         }

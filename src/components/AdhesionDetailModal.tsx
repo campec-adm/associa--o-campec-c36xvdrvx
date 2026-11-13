@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import {
@@ -69,6 +70,9 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
   const [rejectMode, setRejectMode] = useState(false)
   const [motivoRejeicao, setMotivoRejeicao] = useState('')
   const [observacaoEtapa, setObservacaoEtapa] = useState('')
+  // Valor mensal da adesão (padrão 105): gravado no cadastro na homologação;
+  // editável pelo atendente/diretor no balcão antes de aprovar a ficha.
+  const [valorMensal, setValorMensal] = useState('105')
   const [isPrinting, setIsPrinting] = useState(false)
   // Ocupado enquanto anexo é baixado (blob) para abrir em nova aba
   const [attachmentBusy, setAttachmentBusy] = useState<string | null>(null)
@@ -98,6 +102,10 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
 
     return result.length > 0 ? result : dependentes
   }, [dependentes])
+
+  React.useEffect(() => {
+    if (isOpen) setValorMensal(String(request?.valormensal ?? 105))
+  }, [isOpen, request])
 
   if (!request) return null
 
@@ -246,7 +254,12 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
 
     setIsApproving(true)
     try {
-      const { archiveResult } = await approveAdhesionRequest(request, userName, observacaoEtapa)
+      const { archiveResult } = await approveAdhesionRequest(
+        request,
+        userName,
+        observacaoEtapa,
+        Number(valorMensal) || 105,
+      )
       const archivedMsg =
         archiveResult && archiveResult.archivedCount > 0
           ? ` Ficha em PDF foi gravada na pasta de documentos do associado.`
@@ -586,6 +599,25 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
                   {getFormaDescontoLabel(request.formadesconto, true)}
                 </Badge>
               </div>
+
+              {/* Valor mensal a gravar no cadastro (padrão 105). Editável antes
+                  da homologação; não altera o valor das cobranças geradas. */}
+              {!isFinalizado && (
+                <div>
+                  <Label htmlFor="adhesion-valor-mensal" className="text-slate-500 block">
+                    Valor Mensal (cadastro):
+                  </Label>
+                  <Input
+                    id="adhesion-valor-mensal"
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    className="h-7 text-xs mt-0.5"
+                    value={valorMensal}
+                    onChange={(e) => setValorMensal(e.target.value)}
+                  />
+                </div>
+              )}
 
               {request.formadesconto === 2 && (
                 <>

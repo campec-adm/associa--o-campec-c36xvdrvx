@@ -497,6 +497,8 @@ export interface AdhesionRequest {
   declaracao_maior_70?: boolean
   declaracao_estatuto?: boolean
   direito_seguro?: string
+  /** Valor mensal a gravar no cadastro na homologação (padrão 105; editável no balcão) */
+  valormensal?: number
   data_preenchimento?: string
   assinatura_arquivo?: string
   documento_foto?: string

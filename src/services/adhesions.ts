@@ -45,6 +45,8 @@ export interface SubmitAdhesionInput {
   declaracao_maior_70: boolean
   declaracao_estatuto: boolean
   direito_seguro?: string
+  /** Valor mensal vigente a gravar no cadastro (padrão 105; editável no balcão) */
+  valormensal?: number
   assinaturaFile?: File | Blob
   documentoFotoFile?: File
   selfieDocumentoFile?: File
@@ -311,6 +313,7 @@ export async function approveAdhesionRequest(
   request: AdhesionRequest,
   userName: string,
   observacao?: string,
+  valormensal?: number,
 ): Promise<{ memberId: string; archiveResult?: ArchiveAdhesionResult }> {
   const cleanCpf = normalizeCpf(request.cpf)
 
@@ -350,6 +353,14 @@ export async function approveAdhesionRequest(
     cep: request.cep,
     formadesconto: request.formadesconto || 3,
     vinculo: 'associado',
+    // Valor mensal vigente no cadastro do novo associado (editável no balcão
+    // pelo cadastro; não altera o valor da cobrança, que é gerado à parte).
+    valormensal:
+      valormensal && valormensal > 0
+        ? valormensal
+        : request.valormensal && request.valormensal > 0
+          ? request.valormensal
+          : 105,
   }
 
   // Ficha pública de adesão nunca concede acesso de sistema por padrão
@@ -380,6 +391,11 @@ export async function approveAdhesionRequest(
   if (existingMember) {
     memberData.usuario_alteracao = userName
     memberData.data_alteracao = new Date().toISOString()
+    // Associado já existente com valor próprio (ex: R$ 96 legado ou acima por
+    // opção de seguro): NUNCA sobrescrever o valormensal adquirido.
+    if ((existingMember.valormensal ?? 0) > 0) {
+      delete memberData.valormensal
+    }
     // Se for adesão mesmo existindo member, atualiza mantendo o direito_seguro da adesão
     const updated = await updateMember(existingMember.id, memberData)
     finalMemberId = updated.id
