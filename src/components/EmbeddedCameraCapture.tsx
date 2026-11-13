@@ -113,14 +113,8 @@ export const EmbeddedCameraCapture: React.FC<EmbeddedCameraCaptureProps> = ({
       }
       streamRef.current = stream
       setLive(true)
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream
-        try {
-          await videoRef.current.play()
-        } catch {
-          // interação do usuário já ocorreu ao clicar no botão
-        }
-      }
+      // O elemento <video> só existe depois que o React processa live=true;
+      // a ligação do stream acontece no useEffect que observa `live`.
     } catch (err) {
       const e = err as DOMException
       const msg = String(e?.message || '')
@@ -170,6 +164,20 @@ export const EmbeddedCameraCapture: React.FC<EmbeddedCameraCaptureProps> = ({
       setLoading(false)
     }
   }, [stopStream])
+
+  // Liga o stream ao <video> sempre que ele passa a existir (live=true) —
+  // não dentro de startCamera, pois o elemento ainda não foi renderizado ali.
+  useEffect(() => {
+    const video = videoRef.current
+    if (live && streamRef.current && video) {
+      video.srcObject = streamRef.current
+      const p = video.play()
+      if (p && typeof p.catch === 'function')
+        p.catch(() => {
+          /* autoplay já garantido pela interação */
+        })
+    }
+  }, [live])
 
   // Encerra o stream ao desmontar
   useEffect(() => stopStream, [stopStream])
