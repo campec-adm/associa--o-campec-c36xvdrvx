@@ -103,6 +103,16 @@ export function DataImportPage() {
   const [truncateConfirmInput, setTruncateConfirmInput] = useState('')
   const [isTruncateConfirmed, setIsTruncateConfirmed] = useState(false)
 
+  // Zeramento imediato (independente da importação) + último erro real do servidor
+  const [isTruncatingNow, setIsTruncatingNow] = useState(false)
+  const [truncateNowMode, setTruncateNowMode] = useState(false)
+  const [truncateNowResult, setTruncateNowResult] = useState<{
+    ok: boolean
+    deletedCount: number
+    message: string
+  } | null>(null)
+  const [lastTruncateError, setLastTruncateError] = useState<string>('')
+
   // 3. Etapas do fluxo (1: Seleção/Upload, 2: Mapeamento & Pré-visualização, 3: Validação, 4: Execução & Relatório)
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1)
 
@@ -175,6 +185,11 @@ export function DataImportPage() {
 
   const abortControllerRef = useRef<AbortController | null>(null)
 
+  // Retomada (linha > 2) com zeramento marcado: o truncate é intencionalmente ignorado
+  const parsedStartLine = parseInt(startFromLineInput.trim(), 10)
+  const isResumeWithTruncate =
+    shouldTruncate && isTruncateConfirmed && !isNaN(parsedStartLine) && parsedStartLine > 2
+
   const activeCollection: ImportCollectionDefinition = useMemo(() => {
     return IMPORTABLE_COLLECTIONS.find((c) => c.id === selectedColId) || IMPORTABLE_COLLECTIONS[0]
   }, [selectedColId])
@@ -235,6 +250,9 @@ export function DataImportPage() {
     setStartFromLineInput('')
     setShouldTruncate(false)
     setIsTruncateConfirmed(false)
+    setTruncateNowMode(false)
+    setTruncateNowResult(null)
+    setLastTruncateError('')
     setCurrentStep(1)
   }
 
@@ -456,6 +474,43 @@ export function DataImportPage() {
       title: 'Zeramento Confirmado',
       description: `A coleção ${activeCollection.title} será completamente esvaziada antes de iniciar a importação.`,
     })
+  }
+
+  // Zeramento imediato independente: chama o truncate agora, sem esperar a importação
+  const handleTruncateNow = async () => {
+    setIsTruncatingNow(true)
+    setTruncateNowResult(null)
+    setLastTruncateError('')
+    try {
+      const res = await truncateCollectionApi(activeCollection.collectionName, 'ZERAR')
+      setTruncateNowResult({
+        ok: true,
+        deletedCount: res.deletedCount ?? 0,
+        message: res.message || 'Coleção zerada com sucesso.',
+      })
+      await loadCounts()
+      toast({
+        title: 'Coleção Zerada',
+        description: `${(res.deletedCount ?? 0).toLocaleString('pt-BR')} registros foram apagados de ${activeCollection.title}.`,
+      })
+    } catch (err: unknown) {
+      const status =
+        err && typeof err === 'object' && typeof (err as { status?: unknown }).status === 'number'
+          ? (err as { status: number }).status
+          : null
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Falha de comunicação com o servidor ao zerar a coleção.'
+      setLastTruncateError(status ? `[HTTP ${status}] ${msg}` : msg)
+      toast({
+        title: status ? `Falha ao zerar coleção (HTTP ${status})` : 'Falha ao zerar coleção',
+        description: msg,
+        variant: 'destructive',
+      })
+    } finally {
+      setIsTruncatingNow(false)
+    }
   }
 
   // Filtragem dos erros para tabela da validação
@@ -691,7 +746,7 @@ export function DataImportPage() {
                     : 'border-slate-200'
                 }`}
               >
-                <CardContent className="p-5">
+                <CardContent className="p-5 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
@@ -747,6 +802,62 @@ export function DataImportPage() {
                       )}
                     </div>
                   </div>
+
+                  <div className="pt-3 border-t border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-bold text-slate-800">Zerar agora (sem importar)</p>
+                      <p className="text-[11px] text-slate-600 max-w-2xl">
+                        Apaga imediatamente todos os registros da coleção{' '}
+                        <strong>{activeCollection.title}</strong>, sem precisar iniciar nenhuma
+                        importação. Requer confirmação digitando <strong>ZERAR</strong>.
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      disabled={isTruncatingNow}
+                      onClick={() => {
+                        setTruncateNowMode(true)
+                        setTruncateNowResult(null)
+                        setLastTruncateError('')
+                        setTruncateModalOpen(true)
+                      }}
+                      className="text-xs shrink-0"
+                    >
+                      {isTruncatingNow ? (
+                        <>
+                          <RefreshCw className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                          Zerando...
+                        </>
+                      ) : (
+                        <>
+                          <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                          Zerar coleção
+                        </>
+                      )}
+                    </Button>
+                  </div>
+
+                  {truncateNowResult?.ok && (
+                    <div className="p-3 rounded-lg border border-emerald-300 bg-emerald-50 flex items-start gap-2.5 text-xs">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <p className="text-emerald-900">
+                        <strong>Zeramento executado:</strong>{' '}
+                        {truncateNowResult.deletedCount.toLocaleString('pt-BR')} registros foram
+                        apagados da coleção {activeCollection.title}. A contagem exibida nos cards
+                        foi atualizada.
+                      </p>
+                    </div>
+                  )}
+
+                  {lastTruncateError && (
+                    <div className="p-3 rounded-lg border border-red-300 bg-red-50 flex items-start gap-2.5 text-xs">
+                      <XCircle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
+                      <p className="text-red-900">
+                        <strong>Falha ao zerar a coleção:</strong> {lastTruncateError}
+                      </p>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 
@@ -1037,8 +1148,35 @@ export function DataImportPage() {
                 </Card>
               </div>
 
+              {/* AVISO EXPLÍCITO: retomada a partir de linha > 2 NÃO executa o zeramento */}
+              {isResumeWithTruncate && (
+                <div className="p-4 rounded-xl border border-orange-400 bg-orange-50/80 text-orange-950 flex items-start gap-3 text-xs">
+                  <AlertTriangle className="h-5 w-5 text-orange-600 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <div className="font-bold flex items-center gap-2 flex-wrap">
+                      <span>Zeramento NÃO será executado nesta importação</span>
+                      <Badge className="bg-orange-600 text-white text-[10px]">
+                        Retomada da Linha {parsedStartLine}
+                      </Badge>
+                      <Badge className="bg-slate-600 text-white text-[10px]">
+                        ZERAR Confirmado (opção marcada)
+                      </Badge>
+                    </div>
+                    <p>
+                      A opção <strong>&quot;Zerar coleção antes de importar&quot;</strong> está
+                      ativa, mas a importação começa na linha <strong>{parsedStartLine}</strong> do
+                      CSV (retomada). Nesse modo o zeramento é{' '}
+                      <strong>intencionalmente ignorado</strong> para não apagar os registros já
+                      importados. Se você realmente deseja zerar, use o botão{' '}
+                      <strong>&quot;Zerar coleção&quot;</strong> na etapa 1 ou limpe o campo
+                      &quot;Iniciar da Linha&quot; para recomeçar do início.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* Aviso se houver zeramento engatilhado */}
-              {shouldTruncate && isTruncateConfirmed && (
+              {shouldTruncate && isTruncateConfirmed && !isResumeWithTruncate && (
                 <div className="p-4 rounded-xl border border-amber-300 bg-amber-50/70 text-amber-950 flex items-start gap-3 text-xs">
                   <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
                   <div className="space-y-1">
@@ -2288,8 +2426,10 @@ export function DataImportPage() {
                 <AlertDialogDescription className="text-center text-xs text-slate-600 space-y-2">
                   <p>
                     Você solicitou <strong>zerar todos os registros</strong> da coleção{' '}
-                    <strong className="text-red-700 font-bold">{activeCollection.title}</strong>{' '}
-                    antes de importar.
+                    <strong className="text-red-700 font-bold">{activeCollection.title}</strong>
+                    {truncateNowMode
+                      ? ' agora, imediatamente (sem importar nada).'
+                      : ' antes de importar.'}
                   </p>
                   <p className="bg-red-50 text-red-900 p-2.5 rounded-lg border border-red-200 text-left font-medium">
                     Esta ação é irreversível. Todos os dados atuais desta coleção serão
@@ -2325,10 +2465,19 @@ export function DataImportPage() {
                 </AlertDialogCancel>
                 <AlertDialogAction
                   onClick={handleConfirmTruncateModal}
-                  disabled={truncateConfirmInput.trim() !== 'ZERAR'}
+                  disabled={truncateConfirmInput.trim() !== 'ZERAR' || isTruncatingNow}
                   className="bg-red-600 hover:bg-red-700 text-white text-xs font-bold"
                 >
-                  Confirmar e Ativar Zeramento
+                  {isTruncatingNow ? (
+                    <>
+                      <RefreshCw className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                      Zerando...
+                    </>
+                  ) : truncateNowMode ? (
+                    'Confirmar e Zerar Agora'
+                  ) : (
+                    'Confirmar e Ativar Zeramento'
+                  )}
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>

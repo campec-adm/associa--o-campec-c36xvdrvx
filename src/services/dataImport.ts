@@ -1500,19 +1500,54 @@ export async function validateImportRows(
 // ZERAR COLEÇÃO (TRUNCATE) VIA ENDPOINT BACKEND
 // ==========================================
 
+export interface TruncateCollectionResult {
+  success: boolean
+  deletedCount: number
+  message: string
+}
+
+/**
+ * Zera a coleção chamando o endpoint protegido do backend.
+ * Em caso de falha do servidor (403 não-admin, coleção não permitida, etc.),
+ * lança um Error carregando a mensagem REAL retornada pelo backend
+ * (campo `error` do corpo da resposta), nunca uma mensagem genérica.
+ */
 export async function truncateCollectionApi(
   collectionName: string,
   confirmationText: string,
-): Promise<{ success: boolean; deletedCount: number; message: string }> {
-  const res = await pb.send('/backend/v1/admin/collections/truncate', {
-    method: 'POST',
-    body: {
-      collectionName,
-      confirmation: confirmationText,
-    },
-  })
+): Promise<TruncateCollectionResult> {
+  try {
+    const res = await pb.send('/backend/v1/admin/collections/truncate', {
+      method: 'POST',
+      body: {
+        collectionName,
+        confirmation: confirmationText,
+      },
+    })
 
-  return res as { success: boolean; deletedCount: number; message: string }
+    return res as TruncateCollectionResult
+  } catch (err: unknown) {
+    // Extração da mensagem real do servidor (corpo da resposta de erro).
+    let serverMessage = ''
+    if (err && typeof err === 'object') {
+      const errAny = err as Record<string, unknown>
+      const response = errAny.response as Record<string, unknown> | undefined
+      const bodyError =
+        (response && typeof response.error === 'string' ? response.error : undefined) ??
+        (typeof errAny.error === 'string' ? errAny.error : undefined) ??
+        (typeof errAny.message === 'string' ? errAny.message : undefined)
+      if (bodyError) serverMessage = bodyError
+    } else if (typeof err === 'string') {
+      serverMessage = err
+    }
+    if (!serverMessage) {
+      serverMessage =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Falha de comunicação com o servidor ao zerar a coleção.'
+    }
+    throw new Error(serverMessage)
+  }
 }
 
 // ==========================================
