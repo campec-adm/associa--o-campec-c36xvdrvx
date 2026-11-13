@@ -467,9 +467,15 @@ export function DataImportPage() {
       })
       return
     }
-    setIsTruncateConfirmed(true)
     setTruncateModalOpen(false)
     setTruncateConfirmInput('')
+    // Modo "Zerar agora": o modal confirmado dispara o truncate imediatamente
+    if (truncateNowMode) {
+      setTruncateNowMode(false)
+      void handleTruncateNow()
+      return
+    }
+    setIsTruncateConfirmed(true)
     toast({
       title: 'Zeramento Confirmado',
       description: `A coleção ${activeCollection.title} será completamente esvaziada antes de iniciar a importação.`,
