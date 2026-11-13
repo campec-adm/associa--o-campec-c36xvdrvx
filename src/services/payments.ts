@@ -146,7 +146,7 @@ export async function deletePayment(id: string) {
  * Usada pelo botão administrativo da tela de Mensalidades.
  */
 export async function marcarPagamentoComoDuplicado(id: string, motivo?: string) {
-  const rec = await pb.collection('payments').getOne<any>(id)
+  const rec = await pb.collection('payments').getOne<Payment>(id)
   const obs = rec.observacao || ''
   const anotacao =
     'REGISTRO DUPLICADO - não contar' + (motivo ? ': ' + motivo : '') + ' (marcação manual)'
