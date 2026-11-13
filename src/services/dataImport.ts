@@ -2429,6 +2429,8 @@ export async function executeImport(
         // Tentativa 4: falha -> espera ~16.0s
         // Tentativa 5: falha -> espera ~32.0s
         // Tentativa 6: se falhar, esgota
+        // Pausa curta entre gravações para não estourar o rate limit do servidor
+        const ROW_PACE_MS = 150
         let attempts = 0
         let success = false
         let lastErr: unknown = null
@@ -2438,6 +2440,16 @@ export async function executeImport(
             isCancelled = true
             resumeFromCsvLine = lineIndex
             break
+          }
+
+          if (attempts === 0) {
+            try {
+              await delay(ROW_PACE_MS, signal)
+            } catch {
+              isCancelled = true
+              resumeFromCsvLine = lineIndex
+              break
+            }
           }
 
           attempts++

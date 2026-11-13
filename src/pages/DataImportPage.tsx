@@ -2470,7 +2470,11 @@ export function DataImportPage() {
                   Cancelar e Manter Dados
                 </AlertDialogCancel>
                 <AlertDialogAction
-                  onClick={handleConfirmTruncateModal}
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault()
+                    handleConfirmTruncateModal()
+                  }}
                   disabled={
                     truncateConfirmInput.trim().toUpperCase() !== 'ZERAR' || isTruncatingNow
                   }
