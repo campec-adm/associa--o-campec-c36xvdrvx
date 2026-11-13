@@ -161,8 +161,8 @@ export async function marcarPagamentoComoDuplicado(id: string, motivo?: string) 
 
   // Recalcular o status do associado no backend (adimplência/inadimplência)
   try {
-    const memberId =
-      typeof atualizado.member === 'string' ? atualizado.member : atualizado.member?.id
+    const rawMember = (atualizado as unknown as { member?: string | { id?: string } }).member
+    const memberId = typeof rawMember === 'string' ? rawMember : rawMember?.id
     if (memberId) {
       await pb.send(`/backend/v1/mensalidades/recalcular-status/${memberId}`, { method: 'POST' })
     }
