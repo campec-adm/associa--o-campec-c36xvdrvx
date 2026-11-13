@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import pb from '@/lib/pocketbase/client'
+import { EmbeddedCameraCapture } from '@/components/EmbeddedCameraCapture'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -14,7 +15,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
-import { CameraCaptureModal } from '@/components/CameraCaptureModal'
+
 import {
   DoorOpen,
   Search,
@@ -79,7 +80,9 @@ const AccessPage: React.FC = () => {
   const [novoCpf, setNovoCpf] = useState('')
   const [novoFotoFile, setNovoFotoFile] = useState<File | null>(null)
   const [novoFotoPreview, setNovoFotoPreview] = useState<string | null>(null)
-  const [cameraOpen, setCameraOpen] = useState(false)
+  const [novoFotoCapturado, setNovoFotoCapturado] = useState<File | null>(null)
+  const [selFotoCapturado, setSelFotoCapturado] = useState<File | null>(null)
+  const [selFotoPreview, setSelFotoPreview] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [tab, setTab] = useState<PainelTab>('dentro')
   const [openLogs, setOpenLogs] = useState<AccessLog[]>([])
@@ -138,6 +141,10 @@ const AccessPage: React.FC = () => {
     setNovoCpf('')
     setNovoFotoFile(null)
     setNovoFotoPreview(null)
+    setNovoFotoCapturado(null)
+    setSelFotoCapturado(null)
+    if (selFotoPreview) URL.revokeObjectURL(selFotoPreview)
+    setSelFotoPreview(null)
     setDestinoCodigo('')
     setTerm('')
   }
@@ -159,7 +166,7 @@ const AccessPage: React.FC = () => {
         nome: selected.source === 'novo' ? novoNome : selected.nome,
         codigo: destinoCodigo,
         operador: operadorLogado,
-        fotoFile: selected.source === 'novo' ? novoFotoFile : null,
+        fotoFile: selected.source === 'novo' ? novoFotoFile || novoFotoCapturado : selFotoCapturado,
       })
       resetForm()
       setTerm('')
@@ -167,6 +174,8 @@ const AccessPage: React.FC = () => {
       setNovoNome('')
       setNovoCpf('')
       setNovoFotoFile(null)
+      setNovoFotoCapturado(null)
+      setSelFotoCapturado(null)
       if (novoFotoPreview) URL.revokeObjectURL(novoFotoPreview)
       setNovoFotoPreview(null)
       await loadPainel()
@@ -269,64 +278,32 @@ const AccessPage: React.FC = () => {
     e.target.value = ''
   }
 
+  const getSelectedPhotoPreview = () => {
+    if (selFotoPreview) return selFotoPreview
+    if (selected?.photoUrl) return selected.photoUrl
+    return null
+  }
+
+  const handleSelFotoChange = (f: File | null) => {
+    if (selFotoPreview) URL.revokeObjectURL(selFotoPreview)
+    setSelFotoCapturado(f)
+    setSelFotoPreview(f ? URL.createObjectURL(f) : null)
+  }
+
+  /**
+   * Foto EMBUTIDA no card do cadastro de novo visitante: vídeo ao vivo direto
+   * no card (sem janela sobreposta), Capturar/Refazer e alternativa de Upload.
+   */
   const renderPhotoPicker = () => (
-    <div className="space-y-2">
-      <Label className="text-xs font-bold text-slate-700">Registro Fotográfico</Label>
-      <div className="flex items-center gap-2">
-        {novoFotoPreview && (
-          <img
-            src={novoFotoPreview}
-            alt="Prévia da foto"
-            className="h-16 w-16 rounded-lg border border-slate-200 object-cover"
-          />
-        )}
-        <input
-          type="file"
-          accept="image/*"
-          className="hidden"
-          ref={(el) => setAttachInputRef(el)}
-          onChange={(e) => {
-            const f = e.target.files?.[0]
-            if (f && photoTargetLog) onNovoFotoChange(f)
-            e.target.value = ''
-          }}
-        />
-        <input
-          type="file"
-          accept="image/*"
-          className="hidden"
-          ref={(el) => setFileInputRef(el)}
-          onChange={(e) => {
-            const f = e.target.files?.[0]
-            if (f) onNovoFotoChange(f)
-            e.target.value = ''
-          }}
-        />
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => fileInputRef?.click()}
-          className="gap-1.5"
-        >
-          <Upload className="h-3.5 w-3.5" /> Upload
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setCameraOpen(true)}
-          className="gap-1.5"
-        >
-          <Camera className="h-3.5 w-3.5" /> Câmera
-        </Button>
-      </div>
-      <CameraCaptureModal
-        open={cameraOpen}
-        onOpenChange={setCameraOpen}
-        onCapture={(file) => onNovoFotoChange(file)}
-      />
-    </div>
+    <EmbeddedCameraCapture
+      label="Registro Fotográfico"
+      fileNamePrefix="foto_visitante"
+      previewUrl={novoFotoPreview}
+      onPhotoChange={(f) => {
+        setNovoFotoFile(f)
+        setNovoFotoCapturado(f)
+      }}
+    />
   )
 
   return (
@@ -514,26 +491,19 @@ const AccessPage: React.FC = () => {
                   )}
                 </div>
 
-                {/* Card direito: foto */}
+                {/* Card direito: foto — existente (histórico), nova captura ou upload */}
                 <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col items-center justify-center gap-2">
-                  <Label className="text-xs font-bold text-slate-700 self-start">Foto</Label>
-                  {selected.photoUrl ? (
-                    <img
-                      src={selected.photoUrl}
-                      alt={selected.nome}
-                      className="h-32 w-32 rounded-lg border border-slate-200 object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-32 w-32 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-300">
-                      {iniciaisNome(selected.nome) ? (
-                        <span className="text-2xl font-bold text-slate-400">
-                          {iniciaisNome(selected.nome)}
-                        </span>
-                      ) : (
-                        <User className="h-10 w-10" />
-                      )}
-                    </div>
-                  )}
+                  <EmbeddedCameraCapture
+                    label="Foto"
+                    fileNamePrefix="foto_entrada"
+                    previewUrl={getSelectedPhotoPreview()}
+                    onPhotoChange={handleSelFotoChange}
+                    hint={
+                      selected.source === 'novo' || selected.situacaoTipo === 'dentro'
+                        ? 'A foto é gravada junto com a entrada, arquivada pelo CPF.'
+                        : 'A foto ficará vinculada à NOVA entrada, arquivada pelo CPF.'
+                    }
+                  />
                 </div>
               </div>
 
@@ -705,27 +675,17 @@ const AccessPage: React.FC = () => {
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         {!getAccessLogFileUrl(log) && (
-                          <>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => setPhotoTargetLog(log)}
-                              className="gap-1.5"
-                            >
-                              <Camera className="h-3.5 w-3.5" /> Foto (câmera)
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => {
-                                setPhotoTargetLog(log)
-                                setTimeout(() => attachInputRef?.click(), 0)
-                              }}
-                              className="gap-1.5"
-                            >
-                              <Upload className="h-3.5 w-3.5" /> Foto (upload)
-                            </Button>
-                          </>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setPhotoTargetLog(log)
+                              setTimeout(() => attachInputRef?.click(), 0)
+                            }}
+                            className="gap-1.5"
+                          >
+                            <Upload className="h-3.5 w-3.5" /> Foto (upload)
+                          </Button>
                         )}
                         {!log.dataSaida && (
                           <Button
@@ -747,11 +707,6 @@ const AccessPage: React.FC = () => {
         </CardContent>
       </Card>
 
-      <CameraCaptureModal
-        open={!!photoTargetLog}
-        onOpenChange={(o) => !o && setPhotoTargetLog(null)}
-        onCapture={handleAnexarFotoHistorico}
-      />
       {photoTargetLog && (
         <input
           type="file"
