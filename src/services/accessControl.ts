@@ -306,12 +306,43 @@ const nowHHmm = () => {
   return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
 }
 
-/** Registra a entrada da pessoa (data/hora atuais + operador logado). */
+/**
+ * Baixa a foto arquivada mais recente do CPF (registro com foto != '') como
+ * File, para reaproveitá-la na nova entrada — a foto segue a pessoa. Retorna
+ * null quando a pessoa nunca fotografou ou em caso de falha de rede.
+ */
+async function fetchArchivedPhotoFile(cpf: string): Promise<File | null> {
+  try {
+    const rec = await pb.collection('access_logs').getList(1, 1, {
+      filter: `cpf = '${cpf}' && foto != ''`,
+      sort: '-dataEntrada,-horaEntrada',
+      requestKey: null,
+    })
+    const log = rec.items[0] as unknown as AccessLog | undefined
+    if (!log?.foto) return null
+    const url = pb.files.getUrl(log as unknown as Record<string, unknown>, log.foto)
+    const res = await fetch(url)
+    if (!res.ok) return null
+    const blob = await res.blob()
+    return new File([blob], log.foto, { type: blob.type || 'image/jpeg' })
+  } catch (err) {
+    console.warn('[accessControl] Erro ao reaproveitar foto arquivada:', err)
+    return null
+  }
+}
+
+/**
+ * Registra a entrada da pessoa (data/hora atuais + operador logado).
+ * Sem captura ao vivo (fotoFile), a foto arquivada por CPF é reaproveitada:
+ * o novo registro nasce com a última foto da pessoa. A captura ao vivo
+ * prevalece quando houver.
+ */
 export async function registrarEntrada(input: RegisterEntradaInput): Promise<AccessLog> {
   const nowIso = new Date().toISOString()
+  const cpf = normalizeCpf(input.cpf || '')
   const payload: Record<string, unknown> = {
     socio: input.socio,
-    cpf: normalizeCpf(input.cpf || ''),
+    cpf,
     nome: input.nome.trim(),
     codigo: input.codigo,
     dataEntrada: `${todayIso()} 00:00:00.000Z`,
@@ -319,11 +350,15 @@ export async function registrarEntrada(input: RegisterEntradaInput): Promise<Acc
     operador: input.operador,
     dataCadastro: nowIso,
   }
+  const foto = input.fotoFile || (cpf ? await fetchArchivedPhotoFile(cpf) : null)
   const created = await pb.collection('access_logs').create(payload)
-  if (input.fotoFile) {
+  if (foto) {
     const form = new FormData()
-    form.append('foto', input.fotoFile)
-    await pb.collection('access_logs').update((created as unknown as AccessLog).id, form)
+    form.append('foto', foto)
+    const updated = await pb
+      .collection('access_logs')
+      .update((created as unknown as AccessLog).id, form)
+    return updated as unknown as AccessLog
   }
   return created as unknown as AccessLog
 }
