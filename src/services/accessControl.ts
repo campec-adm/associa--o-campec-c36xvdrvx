@@ -215,13 +215,62 @@ export async function searchAccessCandidates(term: string): Promise<AccessCandid
       photoUrl: null,
     }))
 
-  if (byCpf) {
-    if (open.length > 0) return dedupe(open)
-    const hm = [...hist, ...members]
-    if (hm.length > 0) return dedupe(hm)
-    return dedupe(excluidos)
+  const results = byCpf
+    ? open.length > 0
+      ? open
+      : [...hist, ...members].length > 0
+        ? [...hist, ...members]
+        : excluidos
+    : [...open, ...hist, ...members, ...excluidos]
+
+  const final = dedupe(results)
+
+  // Fotos arquivadas por CPF (access_logs.foto) para candidatos que saíram de
+  // members/excluidos — o card e a lista exibem o thumbnail da última entrada.
+  const missing = final.filter((c) => !c.photoUrl && normalizeCpf(c.cpf || ''))
+  if (missing.length > 0) {
+    const photos = await fetchLatestPhotosByCpf(missing.map((c) => c.cpf))
+    if (photos.size > 0) {
+      for (const c of final) {
+        if (!c.photoUrl) {
+          const url = photos.get(normalizeCpf(c.cpf || ''))
+          if (url) c.photoUrl = url
+        }
+      }
+    }
   }
-  return dedupe([...open, ...hist, ...members, ...excluidos])
+  return final
+}
+
+/**
+ * Busca EM LOTE a foto mais recente arquivada por CPF nos access_logs
+ * (uma única consulta com filtro IN, ordenada da mais recente para a mais
+ * antiga — primeiro registro com foto de cada CPF vence). Evita N+1: a lista
+ * de candidatos tem até ~15 pessoas. Retorna mapa cpf normalizado → URL.
+ */
+const PHOTO_BATCH_LIMIT = 300
+
+async function fetchLatestPhotosByCpf(cpfs: string[]): Promise<Map<string, string>> {
+  const map = new Map<string, string>()
+  const unique = [...new Set(cpfs.map((c) => normalizeCpf(c || '')).filter(Boolean))]
+  if (unique.length === 0) return map
+  const inFilter = `cpf IN (${unique.map((c) => `'${c}'`).join(',')})`
+  try {
+    const list = await pb.collection('access_logs').getList(1, PHOTO_BATCH_LIMIT, {
+      filter: `${inFilter} && foto != ''`,
+      sort: '-dataEntrada,-horaEntrada',
+      requestKey: null,
+    })
+    for (const log of list.items as unknown as AccessLog[]) {
+      const key = normalizeCpf(log.cpf || '')
+      if (!key || map.has(key)) continue
+      const url = getAccessLogFileUrl(log)
+      if (url) map.set(key, url)
+    }
+  } catch (err) {
+    console.warn('[accessControl] Erro ao buscar fotos arquivadas por CPF:', err)
+  }
+  return map
 }
 
 /** Remove duplicados por cpf normalizado (mesma pessoa achada em mais de uma base). */

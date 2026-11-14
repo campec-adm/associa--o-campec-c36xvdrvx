@@ -387,9 +387,22 @@ const AccessPage: React.FC = () => {
                   onClick={() => handleSelectCandidate(c)}
                   className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50 transition-colors"
                 >
-                  <div className="min-w-0">
-                    <div className="font-semibold text-sm text-slate-900 truncate">{c.nome}</div>
-                    <div className="text-xs text-slate-500">{c.cpf || 'Sem CPF'}</div>
+                  <div className="flex items-center gap-3 min-w-0">
+                    {c.photoUrl ? (
+                      <img
+                        src={c.photoUrl}
+                        alt={c.nome || ''}
+                        className="h-9 w-9 rounded-full border border-slate-200 object-cover shrink-0"
+                      />
+                    ) : (
+                      <div className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-200 text-[11px] font-bold text-slate-500 shrink-0">
+                        {iniciaisNome(c.nome) || <Building2 className="h-3.5 w-3.5" />}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-slate-900 truncate">{c.nome}</div>
+                      <div className="text-xs text-slate-500">{c.cpf || 'Sem CPF'}</div>
+                    </div>
                   </div>
                   <Badge
                     className={
