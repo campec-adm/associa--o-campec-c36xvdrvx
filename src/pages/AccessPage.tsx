@@ -45,6 +45,7 @@ import {
 } from '@/services/accessControl'
 import { formatCpf, normalizeCpf } from '@/lib/cpf'
 import { useToast } from '@/hooks/use-toast'
+import { normalizeText, searchNameSuggestions, type NameSuggestion } from '@/services/accessSearch'
 
 type PainelTab = 'dentro' | 'historico'
 
@@ -70,6 +71,8 @@ const AccessPage: React.FC = () => {
   const { toast } = useToast()
 
   const [term, setTerm] = useState('')
+  const [suggestions, setSuggestions] = useState<NameSuggestion[]>([])
+  const [suggestOpen, setSuggestOpen] = useState(false)
   const [searching, setSearching] = useState(false)
   const [searched, setSearched] = useState(false)
   const [candidates, setCandidates] = useState<AccessCandidate[]>([])
@@ -111,12 +114,37 @@ const AccessPage: React.FC = () => {
     loadPainel()
   }, [loadPainel])
 
-  const doSearch = async () => {
-    if (!term.trim()) return
+  // Sugestões de nomes ao digitar 3+ letras (debounce; ignora respostas antigas)
+  useEffect(() => {
+    const q = term.trim()
+    if (/^\d+$/.test(q) || normalizeText(q).replace(/[^a-z]/g, '').length < 3) {
+      setSuggestions([])
+      return
+    }
+    let active = true
+    const t = setTimeout(() => {
+      searchNameSuggestions(q)
+        .then((list) => {
+          if (active) setSuggestions(list)
+        })
+        .catch(() => {
+          if (active) setSuggestions([])
+        })
+    }, 250)
+    return () => {
+      active = false
+      clearTimeout(t)
+    }
+  }, [term])
+
+  const doSearch = async (override?: string) => {
+    const q = (override ?? term).trim()
+    if (!q) return
+    setSuggestOpen(false)
     setSearching(true)
     setSelected(null)
     try {
-      const found = await searchAccessCandidates(term)
+      const found = await searchAccessCandidates(q)
       setCandidates(found.map(situacaoComDestino))
       setSearched(true)
       if (found.length === 1) {
@@ -332,13 +360,51 @@ const AccessPage: React.FC = () => {
                 onChange={(e) => {
                   const v = e.target.value
                   setTerm(/^\d+$/.test(v.trim()) ? v.replace(/\D/g, '').slice(0, 11) : v)
+                  setSuggestOpen(true)
                 }}
-                onKeyDown={(e) => e.key === 'Enter' && doSearch()}
+                onBlur={() => setSuggestOpen(false)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') doSearch()
+                  if (e.key === 'Escape') setSuggestOpen(false)
+                }}
                 placeholder="Digite o CPF (só números) ou o nome da pessoa..."
                 className="pl-9"
+                autoComplete="off"
               />
+              {suggestOpen && suggestions.length > 0 && (
+                <div
+                  className="absolute left-0 right-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-xl border border-slate-200 bg-white shadow-lg divide-y divide-slate-100"
+                  onMouseDown={(e) => e.preventDefault()}
+                >
+                  {suggestions.map((s, i) => (
+                    <button
+                      key={`${s.nome}-${s.cpf}-${i}`}
+                      type="button"
+                      onClick={() => {
+                        setTerm(s.nome)
+                        doSearch(s.nome)
+                      }}
+                      className="w-full flex items-center justify-between gap-3 px-4 py-2 text-left hover:bg-slate-50"
+                    >
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold text-slate-900 truncate">
+                          {s.nome}
+                        </span>
+                        <span className="block text-xs text-slate-500">{s.cpf || 'Sem CPF'}</span>
+                      </span>
+                      <span className="text-[10px] font-medium uppercase text-slate-400 shrink-0">
+                        {s.origem}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
-            <Button onClick={doSearch} disabled={searching || !term.trim()} className="gap-2">
+            <Button
+              onClick={() => doSearch()}
+              disabled={searching || !term.trim()}
+              className="gap-2"
+            >
               {searching ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (

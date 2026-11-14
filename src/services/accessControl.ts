@@ -1,5 +1,6 @@
 import pb from '@/lib/pocketbase/client'
 import { normalizeCpf, formatCpf } from '@/lib/cpf'
+import { nameMatches, nameServerFilter } from '@/services/accessSearch'
 
 export interface AccessDestination {
   id: string
@@ -102,12 +103,23 @@ export async function listAccessHistory(filters: AccessLogFilters): Promise<Acce
   }
 }
 
+/** Candidatos por fonte (limite do servidor; a lista final é filtrada no cliente). */
+const SEARCH_LIMIT = 40
+
+function itemsOf<T>(r: PromiseSettledResult<{ items: unknown[] }>, label: string): T[] {
+  if (r.status === 'fulfilled') return r.value.items as T[]
+  console.warn(`[accessControl] Erro ao buscar ${label}:`, r.reason)
+  return []
+}
+
 /**
- * Cascade de pesquisa do Controle de Acesso:
- * (a) entrada aberta em access_logs (cpf exato ou nome ~) — caso do botão SAÍDA
- * (b) histórico em access_logs SEM filtro de saída (registro mais recente) — cargas antigas
- * (c) members (cpf exato ou nome ~)
- * (d) excluidos (cpf exato ou nome ~)
+ * Cascade de pesquisa do Controle de Acesso. As quatro buscas rodam EM PARALELO:
+ * (a) entrada aberta em access_logs (botão SAÍDA)
+ * (b) histórico em access_logs sem filtro de saída (cargas antigas)
+ * (c) members
+ * (d) excluidos
+ * Por CPF exato: entrada aberta; senão histórico/sócios; senão excluídos.
+ * Por nome: todas as fontes, na ordem de prioridade, sem acento e sem maiúsculas.
  * O chamador decide se abre formulário de novo cadastro quando vazio.
  */
 export async function searchAccessCandidates(term: string): Promise<AccessCandidate[]> {
@@ -115,53 +127,54 @@ export async function searchAccessCandidates(term: string): Promise<AccessCandid
   if (!clean) return []
   const digits = clean.replace(/\D/g, '')
   const isCpfSearch = digits.length >= 5 && !/[a-zA-Z]/.test(clean)
-  const candidates: AccessCandidate[] = []
+  const cpf = isCpfSearch ? normalizeCpf(clean) || '' : ''
+  const byCpf = !!cpf
+  const scope = byCpf ? `cpf = '${cpf}'` : nameServerFilter(clean)
+  const keep = (nome?: string) => byCpf || nameMatches(nome, clean)
 
-  // (a) entradas abertas em access_logs
-  const logFilters: string[] = []
-  if (isCpfSearch) {
-    const cpf = normalizeCpf(clean)
-    if (cpf) logFilters.push(`cpf = '${cpf}'`)
-  } else {
-    logFilters.push(`nome ~ '${clean.replace(/'/g, "\\'")}'`)
-  }
-  try {
-    const openLogs = await pb.collection('access_logs').getFullList({
-      filter: logFilters.join(' || ') + ` && dataSaida = ''`,
+  const [openRes, histRes, memRes, excRes] = await Promise.allSettled([
+    pb.collection('access_logs').getList(1, SEARCH_LIMIT, {
+      filter: `(${scope}) && dataSaida = ''`,
       sort: '-dataEntrada,-horaEntrada',
       requestKey: null,
-    })
-    for (const log of openLogs as unknown as AccessLog[]) {
-      candidates.push({
-        source: 'access_log',
-        socio: log.socio === '2' || log.socio === 2 ? '2' : '1',
-        cpf: log.cpf ? formatCpf(log.cpf) : '',
-        nome: log.nome || '',
-        situacao: 'Entrada aberta no prédio',
-        situacaoTipo: 'dentro',
-        openLog: log,
-        photoUrl: getAccessLogFileUrl(log),
-      })
-    }
-  } catch (err) {
-    console.warn('[accessControl] Erro ao buscar entradas abertas:', err)
-  }
-
-  if (isCpfSearch && candidates.length > 0) return dedupe(candidates)
-
-  // (b) histórico em access_logs sem filtro de saída — pega o registro mais recente
-  // (cobre cargas antigas, ex. 2013, cujas entradas já foram fechadas)
-  try {
-    const histLogs = await pb.collection('access_logs').getList(1, 1, {
-      filter: logFilters.join(' || '),
+    }),
+    pb.collection('access_logs').getList(1, SEARCH_LIMIT, {
+      filter: scope,
       sort: '-dataEntrada,-horaEntrada',
       requestKey: null,
-    })
-    for (const log of histLogs.items as unknown as AccessLog[]) {
-      // já apareceu como entrada aberta acima — não duplica
-      if (candidates.some((c) => c.openLog?.id === log.id)) continue
+    }),
+    pb.collection('members').getList(1, SEARCH_LIMIT, {
+      filter: scope,
+      sort: 'nome',
+      requestKey: null,
+    }),
+    pb.collection('excluidos').getList(1, SEARCH_LIMIT, {
+      filter: `(${scope}) && data_exclusao != ''`,
+      sort: 'nome',
+      requestKey: null,
+    }),
+  ])
+
+  // (a) entradas abertas
+  const open: AccessCandidate[] = itemsOf<AccessLog>(openRes, 'entradas abertas')
+    .filter((log) => keep(log.nome))
+    .map((log) => ({
+      source: 'access_log',
+      socio: log.socio === '2' || log.socio === 2 ? '2' : '1',
+      cpf: log.cpf ? formatCpf(log.cpf) : '',
+      nome: log.nome || '',
+      situacao: 'Entrada aberta no prédio',
+      situacaoTipo: 'dentro',
+      openLog: log,
+      photoUrl: getAccessLogFileUrl(log),
+    }))
+
+  // (b) histórico — registro mais recente de cada pessoa (dedupe por CPF/nome)
+  const hist: AccessCandidate[] = itemsOf<AccessLog>(histRes, 'histórico de acessos')
+    .filter((log) => keep(log.nome))
+    .map((log) => {
       const dataEntrada = log.dataEntrada ? log.dataEntrada.slice(0, 10) : ''
-      candidates.push({
+      return {
         source: 'historico',
         socio: log.socio === '2' || log.socio === 2 ? '2' : '1',
         cpf: log.cpf ? formatCpf(log.cpf) : '',
@@ -173,72 +186,42 @@ export async function searchAccessCandidates(term: string): Promise<AccessCandid
         destinoCodigo: log.codigo || undefined,
         lastLog: log,
         photoUrl: getAccessLogFileUrl(log),
-      })
-    }
-  } catch (err) {
-    console.warn('[accessControl] Erro ao buscar histórico de acessos:', err)
-  }
-
-  // (c) members
-  const memberFilter = isCpfSearch
-    ? `cpf = '${normalizeCpf(clean)}'`
-    : `nome ~ '${clean.replace(/'/g, "\\'")}'`
-  try {
-    const members = await pb.collection('members').getFullList({
-      filter: memberFilter,
-      sort: 'nome',
-      requestKey: null,
+      }
     })
-    for (const m of members as unknown as Array<{
-      id: string
-      cpf?: string
-      nome?: string
-      foto?: string
-    }>) {
-      candidates.push({
-        source: 'member',
-        socio: '1',
-        cpf: m.cpf ? formatCpf(m.cpf) : '',
-        nome: m.nome || '',
-        situacao: 'Sócio ativo',
-        situacaoTipo: 'socio',
-        photoUrl: null,
-      })
-      void m.id
-      void (m as unknown as { foto?: string }).foto
-    }
-  } catch (err) {
-    console.warn('[accessControl] Erro ao buscar members:', err)
+
+  // (c) sócios
+  const members: AccessCandidate[] = itemsOf<{ cpf?: string; nome?: string }>(memRes, 'members')
+    .filter((m) => keep(m.nome))
+    .map((m) => ({
+      source: 'member',
+      socio: '1',
+      cpf: m.cpf ? formatCpf(m.cpf) : '',
+      nome: m.nome || '',
+      situacao: 'Sócio ativo',
+      situacaoTipo: 'socio',
+      photoUrl: null,
+    }))
+
+  // (d) excluídos
+  const excluidos: AccessCandidate[] = itemsOf<{ cpf?: string; nome?: string }>(excRes, 'excluídos')
+    .filter((e) => keep(e.nome))
+    .map((e) => ({
+      source: 'excluido',
+      socio: '1',
+      cpf: e.cpf ? formatCpf(e.cpf) : '',
+      nome: e.nome || '',
+      situacao: 'Associado excluído',
+      situacaoTipo: 'excluido',
+      photoUrl: null,
+    }))
+
+  if (byCpf) {
+    if (open.length > 0) return dedupe(open)
+    const hm = [...hist, ...members]
+    if (hm.length > 0) return dedupe(hm)
+    return dedupe(excluidos)
   }
-
-  if (isCpfSearch && candidates.length > 0) return dedupe(candidates)
-
-  // (d) excluidos (data_exclusao preenchida)
-  const excluidoFilter =
-    (isCpfSearch ? `cpf = '${normalizeCpf(clean)}'` : `nome ~ '${clean.replace(/'/g, "\\'")}'`) +
-    ` && data_exclusao != ''`
-  try {
-    const excluidos = await pb.collection('excluidos').getFullList({
-      filter: excluidoFilter,
-      sort: 'nome',
-      requestKey: null,
-    })
-    for (const e of excluidos as unknown as Array<{ cpf?: string; nome?: string }>) {
-      candidates.push({
-        source: 'excluido',
-        socio: '1',
-        cpf: e.cpf ? formatCpf(e.cpf) : '',
-        nome: e.nome || '',
-        situacao: 'Associado excluído',
-        situacaoTipo: 'excluido',
-        photoUrl: null,
-      })
-    }
-  } catch (err) {
-    console.warn('[accessControl] Erro ao buscar excluídos:', err)
-  }
-
-  return dedupe(candidates)
+  return dedupe([...open, ...hist, ...members, ...excluidos])
 }
 
 /** Remove duplicados por cpf normalizado (mesma pessoa achada em mais de uma base). */
