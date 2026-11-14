@@ -290,6 +290,28 @@ export async function registrarSaida(logId: string): Promise<AccessLog> {
   return updated as unknown as AccessLog
 }
 
+/**
+ * Último destino registrado para o CPF em access_logs (registro mais recente
+ * por dataEntrada/horaEntrada). Retorna '' quando a pessoa nunca entrou —
+ * usado para pré-selecionar o campo Destino ao registrar nova entrada.
+ */
+export async function getLastDestinoByCpf(cpf: string): Promise<string> {
+  const clean = normalizeCpf(cpf || '')
+  if (!clean) return ''
+  try {
+    const rec = await pb.collection('access_logs').getList(1, 1, {
+      filter: `cpf = '${clean}' && codigo != ''`,
+      sort: '-dataEntrada,-horaEntrada',
+      requestKey: null,
+    })
+    const log = rec.items[0] as unknown as AccessLog | undefined
+    return log?.codigo || ''
+  } catch (err) {
+    console.warn('[accessControl] Erro ao buscar último destino:', err)
+    return ''
+  }
+}
+
 /** Anexa/atualiza a foto de um registro de acesso existente (arquivada por CPF). */
 export async function anexarFotoAcesso(logId: string, file: File): Promise<AccessLog> {
   const form = new FormData()

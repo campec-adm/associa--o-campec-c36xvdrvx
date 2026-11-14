@@ -36,6 +36,7 @@ import {
   SOCIO_LABEL,
   anexarFotoAcesso,
   getAccessLogFileUrl,
+  getLastDestinoByCpf,
   listAccessDestinations,
   listAccessHistory,
   listOpenAccessLogs,
@@ -159,6 +160,18 @@ const AccessPage: React.FC = () => {
     setSelected(c)
     setNovoNome(c.nome || '')
     setNovoCpf(c.cpf || '')
+    // Pré-seleciona o Destino com o da última entrada da pessoa (se houver histórico
+    // em access_logs). Sem histórico, o campo fica livre (primeira opção/vazio).
+    // Continua editável: o operador pode trocar o destino antes de gravar.
+    const cpfHistorico = normalizeCpf(c.cpf || novoCpf)
+    if (!cpfHistorico) return
+    getLastDestinoByCpf(cpfHistorico)
+      .then((ultimo) => {
+        if (ultimo) setDestinoCodigo(ultimo)
+      })
+      .catch(() => {
+        /* sem preenchimento automático em caso de falha */
+      })
   }
 
   const resetForm = () => {
