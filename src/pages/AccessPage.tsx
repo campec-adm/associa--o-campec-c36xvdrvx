@@ -16,25 +16,12 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 
-import {
-  DoorOpen,
-  Search,
-  UserPlus,
-  Camera,
-  Upload,
-  LogIn,
-  LogOut,
-  Building2,
-  Clock,
-  Loader2,
-  User,
-} from 'lucide-react'
+import { DoorOpen, Search, UserPlus, LogIn, LogOut, Building2, Clock, Loader2 } from 'lucide-react'
 import {
   AccessCandidate,
   AccessDestination,
   AccessLog,
   SOCIO_LABEL,
-  anexarFotoAcesso,
   getAccessLogFileUrl,
   getLastDestinoByCpf,
   listAccessDestinations,
@@ -82,9 +69,8 @@ const AccessPage: React.FC = () => {
   const [destinoCodigo, setDestinoCodigo] = useState('')
   const [novoNome, setNovoNome] = useState('')
   const [novoCpf, setNovoCpf] = useState('')
-  const [novoFotoFile, setNovoFotoFile] = useState<File | null>(null)
-  const [novoFotoPreview, setNovoFotoPreview] = useState<string | null>(null)
   const [novoFotoCapturado, setNovoFotoCapturado] = useState<File | null>(null)
+  const [novoFotoPreview, setNovoFotoPreview] = useState<string | null>(null)
   const [selFotoCapturado, setSelFotoCapturado] = useState<File | null>(null)
   const [selFotoPreview, setSelFotoPreview] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -94,9 +80,6 @@ const AccessPage: React.FC = () => {
   const [histData, setHistData] = useState('')
   const [histNome, setHistNome] = useState('')
   const [exitingLogId, setExitingLogId] = useState<string | null>(null)
-  const [photoTargetLog, setPhotoTargetLog] = useState<AccessLog | null>(null)
-  const [attachInputRef, setAttachInputRef] = useState<HTMLInputElement | null>(null)
-  const [fileInputRef, setFileInputRef] = useState<HTMLInputElement | null>(null)
 
   const loadPainel = React.useCallback(async () => {
     const [open, hist] = await Promise.all([
@@ -163,6 +146,8 @@ const AccessPage: React.FC = () => {
     // Pré-seleciona o Destino com o da última entrada da pessoa (se houver histórico
     // em access_logs). Sem histórico, o campo fica livre (primeira opção/vazio).
     // Continua editável: o operador pode trocar o destino antes de gravar.
+    if (selFotoPreview) URL.revokeObjectURL(selFotoPreview)
+    setSelFotoPreview(null)
     const cpfHistorico = normalizeCpf(c.cpf || novoCpf)
     if (!cpfHistorico) return
     getLastDestinoByCpf(cpfHistorico)
@@ -180,20 +165,14 @@ const AccessPage: React.FC = () => {
     setCandidates([])
     setNovoNome('')
     setNovoCpf('')
-    setNovoFotoFile(null)
-    setNovoFotoPreview(null)
     setNovoFotoCapturado(null)
+    if (novoFotoPreview) URL.revokeObjectURL(novoFotoPreview)
+    setNovoFotoPreview(null)
     setSelFotoCapturado(null)
     if (selFotoPreview) URL.revokeObjectURL(selFotoPreview)
     setSelFotoPreview(null)
     setDestinoCodigo('')
     setTerm('')
-  }
-
-  const onNovoFotoChange = (file: File | null) => {
-    setNovoFotoFile(file)
-    if (novoFotoPreview) URL.revokeObjectURL(novoFotoPreview)
-    setNovoFotoPreview(file ? URL.createObjectURL(file) : null)
   }
 
   const handleRegistrarEntrada = async () => {
@@ -207,14 +186,13 @@ const AccessPage: React.FC = () => {
         nome: selected.source === 'novo' ? novoNome : selected.nome,
         codigo: destinoCodigo,
         operador: operadorLogado,
-        fotoFile: selected.source === 'novo' ? novoFotoFile || novoFotoCapturado : selFotoCapturado,
+        fotoFile: selected.source === 'novo' ? novoFotoCapturado : selFotoCapturado,
       })
       resetForm()
       setTerm('')
       setSearched(false)
       setNovoNome('')
       setNovoCpf('')
-      setNovoFotoFile(null)
       setNovoFotoCapturado(null)
       setSelFotoCapturado(null)
       if (novoFotoPreview) URL.revokeObjectURL(novoFotoPreview)
@@ -254,29 +232,6 @@ const AccessPage: React.FC = () => {
     }
   }
 
-  const handleAnexarFotoHistorico = async (file: File) => {
-    if (!photoTargetLog) return
-    try {
-      await anexarFotoAcesso(photoTargetLog.id, file)
-      await loadPainel()
-      toast({
-        title: 'Foto vinculada',
-        description: `Foto arquivada para o CPF ${
-          photoTargetLog.cpf ? formatCpf(photoTargetLog.cpf) : '—'
-        }`,
-      })
-    } catch (err) {
-      console.error('Erro ao anexar foto:', err)
-      toast({
-        title: 'Erro ao anexar foto',
-        description: 'Não foi possível gravar a foto. Tente novamente.',
-        variant: 'destructive',
-      })
-    } finally {
-      setPhotoTargetLog(null)
-    }
-  }
-
   const destinosOptions = useMemo(
     () => destinos.map((d) => ({ value: d.codigo, label: `${d.codigo} — ${d.descricao}` })),
     [destinos],
@@ -313,12 +268,6 @@ const AccessPage: React.FC = () => {
   /** Log de acesso a exibir no card do selecionado (aberto ou último histórico). */
   const selLog = selected?.openLog || selected?.lastLog || null
 
-  const onAttachFotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0]
-    if (f && photoTargetLog) handleAnexarFotoHistorico(f)
-    e.target.value = ''
-  }
-
   const getSelectedPhotoPreview = () => {
     if (selFotoPreview) return selFotoPreview
     if (selected?.photoUrl) return selected.photoUrl
@@ -333,7 +282,8 @@ const AccessPage: React.FC = () => {
 
   /**
    * Foto EMBUTIDA no card do cadastro de novo visitante: vídeo ao vivo direto
-   * no card (sem janela sobreposta), Capturar/Refazer e alternativa de Upload.
+   * no card (sem janela sobreposta), Capturar/Refazer. Sem upload — decisão do
+   * usuário: cadastro é com foto ao vivo na entrada.
    */
   const renderPhotoPicker = () => (
     <EmbeddedCameraCapture
@@ -341,8 +291,8 @@ const AccessPage: React.FC = () => {
       fileNamePrefix="foto_visitante"
       previewUrl={novoFotoPreview}
       onPhotoChange={(f) => {
-        setNovoFotoFile(f)
         setNovoFotoCapturado(f)
+        setNovoFotoPreview(f ? URL.createObjectURL(f) : null)
       }}
     />
   )
@@ -515,10 +465,27 @@ const AccessPage: React.FC = () => {
           {/* Card da pessoa selecionada — dados à esquerda, foto à direita */}
           {selected && (
             <div className="mt-4 rounded-xl border border-[#0F3A4D]/30 bg-[#F0F7F5] p-4 space-y-4">
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div
+                className={`grid gap-4 ${
+                  selected.situacaoTipo === 'dentro' && selected.openLog
+                    ? 'grid-cols-1'
+                    : 'grid-cols-1 lg:grid-cols-2'
+                }`}
+              >
                 {/* Card esquerdo: dados do visitante */}
                 <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
                   <div className="flex items-center gap-2 flex-wrap">
+                    {getSelectedPhotoPreview() ? (
+                      <img
+                        src={getSelectedPhotoPreview() as string}
+                        alt={selected.nome || ''}
+                        className="h-12 w-12 rounded-full border border-slate-200 object-cover shrink-0"
+                      />
+                    ) : (
+                      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-200 text-xs font-bold text-slate-500 shrink-0">
+                        {iniciaisNome(selected.nome) || <Building2 className="h-4 w-4" />}
+                      </div>
+                    )}
                     <span className="font-bold text-slate-900">{selected.nome}</span>
                     <Badge
                       className={
@@ -570,20 +537,24 @@ const AccessPage: React.FC = () => {
                   )}
                 </div>
 
-                {/* Card direito: foto — existente (histórico), nova captura ou upload */}
-                <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col items-center justify-center gap-2">
-                  <EmbeddedCameraCapture
-                    label="Foto"
-                    fileNamePrefix="foto_entrada"
-                    previewUrl={getSelectedPhotoPreview()}
-                    onPhotoChange={handleSelFotoChange}
-                    hint={
-                      selected.source === 'novo' || selected.situacaoTipo === 'dentro'
-                        ? 'A foto é gravada junto com a entrada, arquivada pelo CPF.'
-                        : 'A foto ficará vinculada à NOVA entrada, arquivada pelo CPF.'
-                    }
-                  />
-                </div>
+                {/* Card direito: foto — só no fluxo de ENTRADA/cadastro (a saída não
+                    tira nem anexa foto; a identificação visual fica no thumbnail
+                    ao lado do nome, com a foto arquivada por CPF). */}
+                {!(selected.situacaoTipo === 'dentro' && selected.openLog) && (
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col items-center justify-center gap-2">
+                    <EmbeddedCameraCapture
+                      label="Foto"
+                      fileNamePrefix="foto_entrada"
+                      previewUrl={getSelectedPhotoPreview()}
+                      onPhotoChange={handleSelFotoChange}
+                      hint={
+                        selected.source === 'novo'
+                          ? 'A foto é gravada junto com a entrada, arquivada pelo CPF.'
+                          : 'A foto ficará vinculada à NOVA entrada, arquivada pelo CPF.'
+                      }
+                    />
+                  </div>
+                )}
               </div>
 
               {selected.situacaoTipo === 'dentro' && selected.openLog ? (
@@ -753,19 +724,6 @@ const AccessPage: React.FC = () => {
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        {!getAccessLogFileUrl(log) && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setPhotoTargetLog(log)
-                              setTimeout(() => attachInputRef?.click(), 0)
-                            }}
-                            className="gap-1.5"
-                          >
-                            <Upload className="h-3.5 w-3.5" /> Foto (upload)
-                          </Button>
-                        )}
                         {!log.dataSaida && (
                           <Button
                             size="sm"
@@ -785,16 +743,6 @@ const AccessPage: React.FC = () => {
           </Tabs>
         </CardContent>
       </Card>
-
-      {photoTargetLog && (
-        <input
-          type="file"
-          accept="image/*"
-          className="hidden"
-          ref={(el) => setAttachInputRef(el)}
-          onChange={onAttachFotoChange}
-        />
-      )}
     </div>
   )
 }

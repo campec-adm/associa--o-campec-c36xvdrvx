@@ -3,7 +3,6 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import {
   Camera,
-  Upload,
   RotateCcw,
   RefreshCw,
   AlertTriangle,
@@ -16,7 +15,7 @@ import {
 import { drawDiagonalWatermark, getDefaultWatermarkText } from '@/lib/watermark'
 
 interface EmbeddedCameraCaptureProps {
-  /** URL de prévia da foto já escolhida (upload ou captura anterior). */
+  /** URL de prévia da foto já escolhida (captura anterior ou foto arquivada por CPF). */
   previewUrl?: string | null
   /** Texto do rótulo do bloco (ex.: "Registro Fotográfico" / "Foto"). */
   label?: string
@@ -24,12 +23,10 @@ interface EmbeddedCameraCaptureProps {
   fileNamePrefix?: string
   /** Marca d'água queimada na imagem capturada. */
   watermarkText?: string
-  /** Chamado quando a foto final é confirmada (Capturar ou upload). */
+  /** Chamado quando a foto final é confirmada (Capturar). */
   onPhotoChange: (file: File | null) => void
   /** Texto explicativo opcional exibido sob os controles. */
   hint?: string
-  /** Se true, esconde o botão Upload (só câmera). */
-  cameraOnly?: boolean
 }
 
 type CameraError = {
@@ -40,8 +37,8 @@ type CameraError = {
 
 /**
  * Captura de foto EMBUTIDA (sem janela sobreposta): vídeo ao vivo direto no card,
- * botões Capturar/Refazer abaixo e alternativa de upload. A permissão de câmera
- * negada mostra instrução clara no próprio card (cadeado da barra de endereço).
+ * botões Capturar/Refazer abaixo (sem upload — decisão do usuário). A permissão
+ * de câmera negada mostra instrução clara no próprio card (cadeado da barra de endereço).
  */
 export const EmbeddedCameraCapture: React.FC<EmbeddedCameraCaptureProps> = ({
   previewUrl = null,
@@ -50,12 +47,9 @@ export const EmbeddedCameraCapture: React.FC<EmbeddedCameraCaptureProps> = ({
   watermarkText,
   onPhotoChange,
   hint,
-  cameraOnly = false,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
-
   const [live, setLive] = useState(false) // câmera ativa, vídeo ao vivo
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<CameraError>(null)
@@ -97,7 +91,8 @@ export const EmbeddedCameraCapture: React.FC<EmbeddedCameraCaptureProps> = ({
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
         setError({
           title: 'Navegador sem suporte à câmera',
-          message: 'Este navegador não permite acesso direto à câmera. Use o botão Upload.',
+          message:
+            'Este navegador não permite acesso direto à câmera. Atualize-o ou tente em outro aparelho.',
           kind: 'other',
         })
         return
@@ -137,7 +132,7 @@ export const EmbeddedCameraCapture: React.FC<EmbeddedCameraCaptureProps> = ({
       } else if (e?.name === 'NotFoundError' || e?.name === 'DevicesNotFoundError') {
         setError({
           title: 'Nenhuma câmera encontrada',
-          message: 'Nenhuma webcam foi detectada no aparelho. Use o botão Upload.',
+          message: 'Nenhuma webcam foi detectada no aparelho.',
           kind: 'nocamera',
         })
       } else if (e?.name === 'NotReadableError' || e?.name === 'TrackStartError') {
@@ -147,16 +142,28 @@ export const EmbeddedCameraCapture: React.FC<EmbeddedCameraCaptureProps> = ({
           kind: 'busy',
         })
       } else if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('policy')) {
-        setError({
-          title: 'Câmera bloqueada no painel embutido',
-          message:
-            'O painel embutido (iframe) bloqueou a permissão de câmera. Abra o sistema direto na aba do navegador.',
-          kind: 'iframe',
-        })
+        // Só classifica como "painel embutido" quando a página REALMENTE está em
+        // iframe; fora de iframe, permissão negada é a instrução do cadeado.
+        if (isInIframe()) {
+          setError({
+            title: 'Câmera bloqueada no painel embutido',
+            message:
+              'O painel embutido (iframe) bloqueou a permissão de câmera. Abra o sistema direto na aba do navegador.',
+            kind: 'iframe',
+          })
+        } else {
+          setError({
+            title: 'Permissão de câmera negada',
+            message:
+              'Clique no cadeado ao lado do endereço do site (barra de endereço do navegador) e altere a permissão da Câmera para "Permitir", depois tente novamente.',
+            kind: 'permission',
+          })
+        }
       } else {
+        // Diagnóstico fiel: mostra o nome do erro (e.name) junto à mensagem.
         setError({
           title: 'Câmera não disponível',
-          message: msg || 'Não foi possível acessar a câmera do dispositivo.',
+          message: `${e?.name || 'Erro'}${msg ? `: ${msg}` : ' — não foi possível acessar a câmera do dispositivo.'}`,
           kind: 'other',
         })
       }
@@ -246,19 +253,6 @@ export const EmbeddedCameraCapture: React.FC<EmbeddedCameraCaptureProps> = ({
     setPreview(previewUrl ?? null)
     setConfirming(null)
     setLive(false)
-  }
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0] || null
-    if (f) {
-      stopStream()
-      setLive(false)
-      setConfirming(null)
-      if (preview) URL.revokeObjectURL(preview)
-      setPreview(URL.createObjectURL(f))
-      onPhotoChange(f)
-    }
-    e.target.value = ''
   }
 
   return (
@@ -409,31 +403,9 @@ export const EmbeddedCameraCapture: React.FC<EmbeddedCameraCaptureProps> = ({
             </Button>
           </>
         ) : (
-          <>
-            <Button type="button" size="sm" onClick={startCamera} className="gap-1.5">
-              <Camera className="h-3.5 w-3.5" /> Ligar câmera
-            </Button>
-            {!cameraOnly && (
-              <>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="gap-1.5"
-                >
-                  <Upload className="h-3.5 w-3.5" /> Upload
-                </Button>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  ref={fileInputRef}
-                  onChange={handleFileChange}
-                />
-              </>
-            )}
-          </>
+          <Button type="button" size="sm" onClick={startCamera} className="gap-1.5">
+            <Camera className="h-3.5 w-3.5" /> Ligar câmera
+          </Button>
         )}
       </div>
 
