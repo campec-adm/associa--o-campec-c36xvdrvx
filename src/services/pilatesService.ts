@@ -240,14 +240,14 @@ export async function buscarSocios(
 
 /** Adimplência em lote (verde/amarelo/vermelho) reutilizando a lógica de mensalidades. */
 export async function adimplenciaPorMember(
-  members: Array<{ memberId?: string | null; memberObj?: { id: string; vinculo?: string } | null }>,
+  members: Array<{ memberId?: string | null }>,
 ): Promise<Record<string, AdimplenciaStatus>> {
   const targets = members
     .filter((m) => m.memberId)
     .map((m) => ({
       key: m.memberId as string,
       memberId: m.memberId,
-      memberObj: { id: m.memberId, vinculo: m.memberObj?.vinculo },
+      memberObj: null,
     }))
   try {
     return await batchGetMemberAdimplencia(targets)
