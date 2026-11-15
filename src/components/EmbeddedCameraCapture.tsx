@@ -32,7 +32,7 @@ interface EmbeddedCameraCaptureProps {
 type CameraError = {
   title: string
   message: string
-  kind: 'permission' | 'iframe' | 'nocamera' | 'busy' | 'other'
+  kind: 'permission' | 'iframe' | 'nocamera' | 'busy' | 'nostream' | 'other'
 } | null
 
 /**
@@ -50,6 +50,7 @@ export const EmbeddedCameraCapture: React.FC<EmbeddedCameraCaptureProps> = ({
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  const frameTimerRef = useRef<number | null>(null)
   const [live, setLive] = useState(false) // câmera ativa, vídeo ao vivo
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<CameraError>(null)
@@ -61,6 +62,10 @@ export const EmbeddedCameraCapture: React.FC<EmbeddedCameraCaptureProps> = ({
   }, [previewUrl])
 
   const stopStream = useCallback(() => {
+    if (frameTimerRef.current !== null) {
+      window.clearTimeout(frameTimerRef.current)
+      frameTimerRef.current = null
+    }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => {
         try {
@@ -73,6 +78,52 @@ export const EmbeddedCameraCapture: React.FC<EmbeddedCameraCaptureProps> = ({
     }
     if (videoRef.current) videoRef.current.srcObject = null
   }, [])
+
+  // Liga o stream ao elemento <video> (idempotente). Usado pelo callback ref,
+  // pelo useEffect de reforço e logo após obter o stream.
+  const attachStreamToVideo = useCallback((video: HTMLVideoElement | null) => {
+    if (!video || !streamRef.current) return
+    if (video.srcObject !== streamRef.current) video.srcObject = streamRef.current
+    const p = video.play()
+    if (p && typeof p.catch === 'function')
+      p.catch(() => {
+        /* autoplay já garantido pela interação */
+      })
+  }, [])
+
+  // Callback ref: sempre que o <video> é (re)montado pelo React, recebe o stream.
+  const setVideoRef = useCallback(
+    (el: HTMLVideoElement | null) => {
+      videoRef.current = el
+      attachStreamToVideo(el)
+    },
+    [attachStreamToVideo],
+  )
+
+  // Vídeo travado: encerra o stream e mostra erro claro (com Tentar novamente).
+  const failNoFrame = useCallback(() => {
+    stopStream()
+    setError({
+      title: 'Câmera sem imagem',
+      message:
+        'A câmera foi aberta mas não transmite imagem — feche outros aplicativos que usem a câmera e verifique o obturador físico da webcam.',
+      kind: 'nostream',
+    })
+  }, [stopStream])
+
+  // Após ~3s, se o vídeo não tiver frame (readyState < 2 ou sem largura), falha.
+  const scheduleFrameCheck = useCallback(
+    (stream: MediaStream) => {
+      if (frameTimerRef.current !== null) window.clearTimeout(frameTimerRef.current)
+      frameTimerRef.current = window.setTimeout(() => {
+        frameTimerRef.current = null
+        if (streamRef.current !== stream) return
+        const v = videoRef.current
+        if (!v || v.readyState < 2 || v.videoWidth === 0) failNoFrame()
+      }, 3000)
+    },
+    [failNoFrame],
+  )
 
   const isInIframe = () => {
     try {
@@ -107,9 +158,17 @@ export const EmbeddedCameraCapture: React.FC<EmbeddedCameraCaptureProps> = ({
         stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true })
       }
       streamRef.current = stream
+      // Track encerrada pelo sistema/driver: mostra o erro em vez de tela preta.
+      stream.getVideoTracks().forEach((track) => {
+        track.addEventListener('ended', () => {
+          if (streamRef.current === stream) failNoFrame()
+        })
+      })
       setLive(true)
-      // O elemento <video> só existe depois que o React processa live=true;
-      // a ligação do stream acontece no useEffect que observa `live`.
+      // Se o <video> já existe (ex.: retry a partir do erro), liga agora; senão o
+      // callback ref liga quando ele for montado.
+      attachStreamToVideo(videoRef.current)
+      scheduleFrameCheck(stream)
     } catch (err) {
       const e = err as DOMException
       const msg = String(e?.message || '')
@@ -170,23 +229,14 @@ export const EmbeddedCameraCapture: React.FC<EmbeddedCameraCaptureProps> = ({
     } finally {
       setLoading(false)
     }
-  }, [stopStream])
+  }, [stopStream, failNoFrame, scheduleFrameCheck, attachStreamToVideo])
 
-  // Liga o stream ao <video> sempre que ele passa a existir (live=true) —
-  // não dentro de startCamera, pois o elemento ainda não foi renderizado ali.
+  // Reforço: religa o stream quando `live` muda (o callback ref é o caminho principal).
   useEffect(() => {
-    const video = videoRef.current
-    if (live && streamRef.current && video) {
-      video.srcObject = streamRef.current
-      const p = video.play()
-      if (p && typeof p.catch === 'function')
-        p.catch(() => {
-          /* autoplay já garantido pela interação */
-        })
-    }
-  }, [live])
+    if (live) attachStreamToVideo(videoRef.current)
+  }, [live, attachStreamToVideo])
 
-  // Encerra o stream ao desmontar
+  // Encerra o stream (e o timer de checagem) só ao desmontar
   useEffect(() => stopStream, [stopStream])
 
   const handleCaptureFrame = () => {
@@ -264,7 +314,7 @@ export const EmbeddedCameraCapture: React.FC<EmbeddedCameraCaptureProps> = ({
         {live && !error ? (
           <>
             <video
-              ref={videoRef}
+              ref={setVideoRef}
               playsInline
               muted
               autoPlay
@@ -323,6 +373,12 @@ export const EmbeddedCameraCapture: React.FC<EmbeddedCameraCaptureProps> = ({
                   <span className="font-bold">Câmera</span> para <b>Permitir</b>. Depois clique em
                   Tentar novamente.
                 </p>
+              </div>
+            )}
+            {error.kind === 'nostream' && (
+              <div className="w-full max-w-sm bg-red-950/60 border border-red-500/40 rounded-lg p-2 text-left text-[11px] text-red-100 leading-snug">
+                Verifique se outro programa (Teams, Zoom, navegador em outra aba) está usando a
+                câmera e se a tampa/obturador da webcam está aberto.
               </div>
             )}
             {error.kind === 'iframe' && (
