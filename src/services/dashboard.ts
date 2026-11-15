@@ -70,8 +70,8 @@ export function invalidateDashboardCache(): void {
 /**
  * Carrega estatísticas agregadas do dashboard com altíssima performance.
  * 1. Usa cache local de 60s se disponível (instantâneo ao navegar entre rotas)
- * 2. Tenta o endpoint rápido de agregação no backend /backend/v1/dashboard/stats
- * 3. Se falhar ou estiver offline, executa fallback paralelo com consultas mínimas (Promise.all)
+ * 2. Tenta o endpoint de agregação no backend /backend/v1/dashboard-stats (1 requisição, cálculo no servidor)
+ * 3. Se falhar ou estiver offline, executa o fallback antigo (consultas no navegador)
  */
 export async function getDashboardStats(forceRefresh = false): Promise<DashboardStatsData> {
   const now = Date.now()
@@ -79,7 +79,7 @@ export async function getDashboardStats(forceRefresh = false): Promise<Dashboard
     return cachedDashboardStats
   }
 
-  // Tentativa 1: Endpoint otimizado de agregações no backend
+  // Tentativa 1: Endpoint otimizado de agregações no backend (1 requisição)
   try {
     const res = await pb.send<{
       success: boolean
@@ -91,7 +91,7 @@ export async function getDashboardStats(forceRefresh = false): Promise<Dashboard
       aniversariantes: Member[]
       atrasados: Payment[]
       exclusoes: ExclusoesDashboardStats
-    }>(`/backend/v1/dashboard/stats${forceRefresh ? '?refresh=true' : ''}`, {
+    }>(`/backend/v1/dashboard-stats${forceRefresh ? '?refresh=true' : ''}`, {
       method: 'GET',
     })
 
@@ -142,7 +142,7 @@ export async function getDashboardStats(forceRefresh = false): Promise<Dashboard
     }
   } catch (err) {
     console.warn(
-      '[DashboardService] Falha no endpoint /backend/v1/dashboard/stats, usando fallback granular:',
+      '[DashboardService] Falha no endpoint /backend/v1/dashboard-stats, usando fallback granular:',
       err,
     )
   }
