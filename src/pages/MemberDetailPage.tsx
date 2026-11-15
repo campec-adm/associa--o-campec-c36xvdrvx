@@ -48,6 +48,7 @@ import {
 } from '@/components/ui/select'
 import { Input } from '@/components/ui/input'
 import { getMemberPayments } from '@/services/payments'
+import { getExcluidoHistorico } from '@/services/excluidoHistorico'
 import { printReciboPagamento, type ReciboPagamentoData } from '@/lib/reciboPagamento'
 import { Printer } from 'lucide-react'
 import { getMemberBenefits } from '@/services/benefits'
@@ -169,17 +170,32 @@ export default function MemberDetailPage() {
             updated: exc.updated,
           } as Member)
 
+          // Histórico (mensalidades/benefícios/agendamentos): busca pela rota
+          // agregada — payments.member aponta para o id original em members,
+          // que não existe mais, e o cpf fica vazio em registros importados.
+          let historicoOk = false
+          try {
+            const hist = await getExcluidoHistorico(id)
+            if (hist && hist.success) {
+              setPayments(hist.pagamentos || [])
+              setBenefits(hist.beneficios || [])
+              setAppointments(hist.agendamentos || [])
+              historicoOk = true
+            }
+          } catch {
+            // fallback legado abaixo
+          }
+          if (!historicoOk) {
+            setPayments([])
+            setBenefits([])
+            setAppointments([])
+          }
+
           if (exc.cpf) {
-            const [pRes, bRes, aRes, depRes, docRes] = await Promise.all([
-              getMemberPayments(id).catch(() => []),
-              getMemberBenefits(id).catch(() => []),
-              getMemberAppointments(id).catch(() => []),
+            const [depRes, docRes] = await Promise.all([
               getDependentsByMemberCpf(exc.cpf).catch(() => []),
               getMemberDocuments(id, exc.cpf).catch(() => []),
             ])
-            setPayments(pRes)
-            setBenefits(bRes)
-            setAppointments(aRes)
             setDependents(depRes)
             setDocuments(docRes)
           }
@@ -219,17 +235,30 @@ export default function MemberDetailPage() {
           created: exc.created,
           updated: exc.updated,
         } as Member)
+        // Histórico pela rota agregada (mesma lógica do caso ?excluido=true)
+        let historicoOk = false
+        try {
+          const hist = await getExcluidoHistorico(id)
+          if (hist && hist.success) {
+            setPayments(hist.pagamentos || [])
+            setBenefits(hist.beneficios || [])
+            setAppointments(hist.agendamentos || [])
+            historicoOk = true
+          }
+        } catch {
+          // sem histórico
+        }
+        if (!historicoOk) {
+          setPayments([])
+          setBenefits([])
+          setAppointments([])
+        }
+
         if (exc.cpf) {
-          const [pRes, bRes, aRes, depRes, docRes] = await Promise.all([
-            getMemberPayments(id).catch(() => []),
-            getMemberBenefits(id).catch(() => []),
-            getMemberAppointments(id).catch(() => []),
+          const [depRes, docRes] = await Promise.all([
             getDependentsByMemberCpf(exc.cpf).catch(() => []),
             getMemberDocuments(id, exc.cpf).catch(() => []),
           ])
-          setPayments(pRes)
-          setBenefits(bRes)
-          setAppointments(aRes)
           setDependents(depRes)
           setDocuments(docRes)
         }
