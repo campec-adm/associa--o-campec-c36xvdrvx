@@ -36,6 +36,7 @@ import {
   Repeat,
   BarChart3,
   DoorOpen,
+  Dumbbell,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { isUserDiretoriaOrAdmin } from '@/services/notifications'
@@ -162,6 +163,12 @@ export default function Layout() {
           label: 'Gestão da Agenda',
           icon: CalendarDays,
           roles: ['admin', 'analista', 'atendente', 'profissional'],
+        },
+        {
+          to: '/pilates',
+          label: 'Controle do Pilates',
+          icon: Dumbbell,
+          roles: ['admin', 'analista', 'atendente'],
         },
       ],
     },
@@ -403,6 +410,7 @@ export default function Layout() {
     if (path.startsWith('/acesso')) return 'Controle de Acesso ao Prédio'
     if (path.startsWith('/agenda')) return 'Agendar Serviços'
     if (path.startsWith('/servicos')) return 'Gestão da Agenda'
+    if (path.startsWith('/pilates')) return 'Controle do Pilates'
     if (path.startsWith('/usuarios')) return 'Administração de Usuários'
     if (path.startsWith('/motivos-exclusao')) return 'Motivos de Exclusão'
     if (path.startsWith('/perfis')) return 'Perfis de Usuário'
@@ -787,7 +795,7 @@ export default function Layout() {
         {/* Footer */}
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.287</span>
+            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.288</span>
             <div className="flex items-center gap-4">
               <span className="text-[#2E9E6B] font-medium">● Base conectada</span>
               <a href="#" className="hover:text-slate-700 hover:underline">

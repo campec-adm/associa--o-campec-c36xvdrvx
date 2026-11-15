@@ -43,6 +43,7 @@ import PublicCheckoutPage from '@/pages/PublicCheckoutPage'
 import PortalAssociadoPage from '@/pages/PortalAssociadoPage'
 import PublicAuxilioFuneralPage from '@/pages/PublicAuxilioFuneralPage'
 import AccessPage from '@/pages/AccessPage'
+import PilatesPage from '@/pages/PilatesPage'
 import NotFound from '@/pages/NotFound'
 
 // Redireciona usuário autenticado para fora de /login
@@ -174,6 +175,15 @@ const App = () => (
             {/* 5. Agenda de Serviços & Atendimentos */}
             <Route path="/agenda" element={<AgendaPage />} />
             <Route path="/servicos" element={<ServicesPage />} />
+            {/* 5.1 Controle do Pilates (grade semanal, matrículas, presenças, lista de espera) */}
+            <Route
+              path="/pilates"
+              element={
+                <ProtectedRoute allowedPerfis={['admin', 'analista', 'atendente']}>
+                  <PilatesPage />
+                </ProtectedRoute>
+              }
+            />
             {/* Módulo Financeiro: restrito a admin e analista (atendente NÃO vê nem acessa) */}
             <Route
               path="/financeiro"

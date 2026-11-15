@@ -1,0 +1,750 @@
+import { useEffect, useState } from 'react'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { DialogDescription } from '@/components/ui/dialog'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useToast } from '@/hooks/use-toast'
+import {
+  Dumbbell,
+  AlertTriangle,
+  UserPlus,
+  Clock,
+  UserCheck,
+  UserX,
+  ListPlus,
+  RefreshCw,
+  Info,
+} from 'lucide-react'
+import {
+  PILATES_DIAS,
+  PILATES_SLOTS,
+  SLOT_BY_ID,
+  FALTAS_ALERTA,
+  FALTAS_PERDA,
+  nivelFalta,
+} from '@/services/pilates'
+import type { PilatesMatricula, PilatesPresenca, PilatesEspera } from '@/services/pilates'
+import {
+  listMatriculas,
+  listEspera,
+  listPresencasDoMes,
+  matricular,
+  entrarListaEspera,
+  desistir,
+  liberarVaga,
+  registrarPresencaManual,
+  aplicarPerdaPorFaltas,
+  buscarSocios,
+  adimplenciaPorMember,
+  contarFaltas,
+  diaSemana,
+  dataLocal,
+  mesCorrente,
+} from '@/services/pilatesService'
+import { promoverProximoDaEspera } from '@/services/pilatesService'
+import type { AdimplenciaStatus } from '@/services/legalCases'
+
+interface PilatesPageProps {
+  diaSelecionado?: number // usado em testes/manuais: força o dia da grade
+}
+
+interface LinhaAluno {
+  matricula: PilatesMatricula
+  faltas: number
+  presencas: number
+  nivel: 'ok' | 'aviso' | 'perdeu'
+}
+
+interface LinhaPresenca {
+  matricula: PilatesMatricula
+  presenca?: PilatesPresenca
+  confirmada: boolean
+}
+
+interface LinhaEspera {
+  espera: PilatesEspera
+  slot: string
+  dia: number
+}
+
+const PERIODO_LABEL: Record<string, string> = {
+  manha: 'Manhã / Meio-dia (limite 5)',
+  tarde: 'Tarde (limite 8)',
+}
+
+export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
+  const { toast } = useToast()
+  const hoje = new Date()
+  const hojeDia = diaSelecionado ?? diaSemana(hoje)
+  const hojeISO = dataLocal(hoje)
+
+  const [loading, setLoading] = useState(true)
+  const [matriculas, setMatriculas] = useState<PilatesMatricula[]>([])
+  const [presencas, setPresencas] = useState<PilatesPresenca[]>([])
+  const [espera, setEspera] = useState<PilatesEspera[]>([])
+  const [adimplencia, setAdimplencia] = useState<Record<string, AdimplenciaStatus>>({})
+  const [diaAtivo, setDiaAtivo] = useState<number>(hojeDia >= 1 && hojeDia <= 5 ? hojeDia : 1)
+  const [matriculasDia, setMatriculasDia] = useState<PilatesMatricula[]>([])
+
+  // Modal de matrícula
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+  const [socios, setSocios] = useState<Array<{ id: string; nome: string; cpf: string }>>([])
+  const [selecionado, setSelecionado] = useState<{ id: string; nome: string; cpf: string } | null>(
+    null,
+  )
+  const [busy, setBusy] = useState(false)
+
+  const carregar = async () => {
+    setLoading(true)
+    try {
+      const [mats, pres, esp] = await Promise.all([
+        listMatriculas(),
+        listPresencasDoMes(),
+        listEspera(),
+      ])
+      setMatriculas(mats)
+      setPresencas(pres)
+      setEspera(esp)
+      const unicos = Array.from(new Set(mats.map((m) => m.member))).map((id) => ({ memberId: id }))
+      setAdimplencia(await adimplenciaPorMember(unicos))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    carregar()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Matrículas do dia ativo
+  useEffect(() => {
+    setMatriculasDia(matriculas.filter((m) => m.dia_semana === diaAtivo))
+  }, [matriculas, diaAtivo])
+
+  /** Alunos de um horário, com faltas do mês e adimplência. */
+  const alunosDoHorario = (slotId: string): LinhaAluno[] => {
+    return matriculasDia
+      .filter((m) => m.slot === slotId)
+      .map((m) => {
+        const { faltas, presencas: qt } = contarFaltas(m, presencas)
+        return {
+          matricula: m,
+          faltas,
+          presencas: qt,
+          nivel: nivelFalta(faltas),
+        }
+      })
+      .sort((a, b) => a.matricula.member_nome.localeCompare(b.matricula.member_nome))
+  }
+
+  const filaDoHorario = (dia: number, slotId: string): PilatesEspera[] =>
+    espera
+      .filter((e) => e.dia_semana === dia && e.slot === slotId)
+      .sort((a, b) => a.created.localeCompare(b.created))
+
+  const presencasDoDiaNoSlot = (slotId: string): LinhaPresenca[] => {
+    return alunosDoHorario(slotId).map((a) => {
+      const pres = presencas.find(
+        (p) =>
+          p.data === hojeISO &&
+          p.origem !== 'falta_manual' &&
+          (p.matricula === a.matricula.id ||
+            (p.member_cpf && a.matricula.member_cpf && p.member_cpf === a.matricula.member_cpf)),
+      )
+      return { matricula: a.matricula, presenca: pres, confirmada: Boolean(pres) }
+    })
+  }
+
+  const faltososDoMes = (): LinhaAluno[] => {
+    const out: LinhaAluno[] = []
+    for (const m of matriculas) {
+      const { faltas } = contarFaltas(m, presencas)
+      if (faltas >= FALTAS_ALERTA) {
+        out.push({ matricula: m, faltas, presencas: 0, nivel: nivelFalta(faltas) })
+      }
+    }
+    return out.sort((a, b) => b.faltas - a.faltas)
+  }
+
+  const handleMatricular = async () => {
+    if (!selecionado) return
+    const slot = SLOT_BY_ID[modalMatricula.slot]
+    const lotacao = alunosDoHorario(modalMatricula.slot).length
+    setBusy(true)
+    try {
+      const res = await matricular({
+        memberId: selecionado.id,
+        nome: selecionado.nome,
+        cpf: selecionado.cpf,
+        diaSemana: modalMatricula.dia,
+        slot: modalMatricula.slot,
+        lotacaoAtual: lotacao,
+        capacidade: slot.capacidade,
+      })
+      if (!res.ok && res.cheia) {
+        const naFila = await entrarListaEspera({
+          memberId: selecionado.id,
+          nome: selecionado.nome,
+          cpf: selecionado.cpf,
+          diaSemana: modalMatricula.dia,
+          slot: modalMatricula.slot,
+        })
+        toast({
+          title: 'Turma cheia',
+          description: `${selecionado.nome} foi colocado na lista de espera do horário ${slot.inicio}-${slot.fim}.`,
+          variant: 'default',
+        })
+        setEspera((prev) => [...prev, naFila])
+      } else if (res.ok) {
+        toast({ title: 'Matrícula realizada com sucesso.' })
+        await carregar()
+      }
+      setModalMatricula({ aberto: false, dia: 1, slot: '0740' })
+      setSelecionado(null)
+      setBusca('')
+    } catch (err) {
+      toast({
+        title: 'Erro ao matricular',
+        description: err instanceof Error ? err.message : 'Tente novamente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleColocarNaEspera = async (dia: number, slot: string) => {
+    if (!selecionado) return
+    setBusy(true)
+    try {
+      const nova = await entrarListaEspera({
+        memberId: selecionado.id,
+        nome: selecionado.nome,
+        cpf: selecionado.cpf,
+        diaSemana: dia,
+        slot,
+      })
+      setEspera((prev) => [...prev, nova])
+      toast({ title: 'Sócio colocado na lista de espera.' })
+      setModalMatricula({ aberto: false, dia: 1, slot: '0740' })
+      setSelecionado(null)
+      setBusca('')
+    } catch (err) {
+      toast({
+        title: 'Erro',
+        description: err instanceof Error ? err.message : 'Tente novamente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleDesistir = async (m: PilatesMatricula, lotacao: number, cap: number) => {
+    setBusy(true)
+    try {
+      await desistir(m, lotacao, cap)
+      toast({ title: 'Vaga liberada', description: 'Próximo da lista de espera será promovido.' })
+      await carregar()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handlePerda = async (linha: LinhaAluno, lotacao: number, cap: number) => {
+    setBusy(true)
+    try {
+      const perdeu = await aplicarPerdaPorFaltas(linha.matricula, linha.faltas, lotacao, cap)
+      if (!perdeu) {
+        await liberarVaga(linha.matricula, 'perdeu', { lotacaoAtual: lotacao, capacidade: cap })
+      }
+      toast({
+        title: 'Perda de horário registrada',
+        description: 'Vaga liberada e fila de espera promovida.',
+      })
+      await carregar()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handlePresencaManual = async (m: PilatesMatricula, falta: boolean) => {
+    setBusy(true)
+    try {
+      await registrarPresencaManual({
+        matricula: m,
+        data: hojeISO,
+        origem: falta ? 'falta_manual' : 'manual',
+      })
+      toast({ title: falta ? 'Falta manual registrada.' : 'Presença manual confirmada.' })
+      await carregar()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** Cor do dot do aluno: verde adimplente, amarelo inadimplente, vermelho não sócio. */
+  const corAdimplencia = (memberId: string): { bg: string; titulo: string } => {
+    const s = adimplencia[memberId]
+    if (!s) return { bg: 'bg-slate-200', titulo: 'Consultando adimplência…' }
+    if (s.status === 'adimplente' || s.status === 'isento')
+      return { bg: 'bg-emerald-500', titulo: s.label || 'Adimplente' }
+    if (s.status === 'inadimplente')
+      return { bg: 'bg-amber-400', titulo: s.label || 'Inadimplente' }
+    if (s.status === 'nao_socio') return { bg: 'bg-red-500', titulo: 'Não sócio' }
+    return { bg: 'bg-slate-200', titulo: s.label || 'Não calculado' }
+  }
+
+  const faltosos = faltososDoMes()
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • presenças • lista de espera
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+      </div>
+
+      {/* Aviso de fim de semana */}
+      {hojeDia === 0 && (
+        <Alert className="border-amber-300 bg-amber-50">
+          <Info className="h-4 w-4 text-amber-600" />
+          <AlertTitle>Hoje não há aulas</AlertTitle>
+          <AlertDescription>
+            O Pilates funciona de segunda a sexta-feira. Hoje é fim de semana — presenças de /acesso
+            com destino Pilates não são confirmadas automaticamente.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {/* Tabs */}
+      <Tabs value={String(diaAtivo)} onValueChange={(v) => setDiaAtivo(Number(v))}>
+        <TabsList>
+          {PILATES_DIAS.map((d) => (
+            <TabsTrigger key={d.valor} value={String(d.valor)}>
+              {d.curto}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+
+      {/* Grade semanal do dia ativo */}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {loading
+          ? Array.from({ length: 9 }).map((_, i) => <Skeleton key={i} className="h-40 w-full" />)
+          : PILATES_SLOTS.map((slot) => {
+              const alunos = alunosDoHorario(slot.id)
+              const fila = filaDoHorario(diaAtivo, slot.id)
+              const cheia = alunos.length >= slot.capacidade
+              return (
+                <Card key={slot.id} className={cheia ? 'border-amber-300' : ''}>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="flex items-center justify-between text-base">
+                      <span className="flex items-center gap-2">
+                        <Clock className="h-4 w-4 text-teal-600" />
+                        {slot.inicio} - {slot.fim}
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className={
+                          cheia
+                            ? 'border-red-300 bg-red-50 text-red-700'
+                            : 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                        }
+                      >
+                        {alunos.length}/{slot.capacidade}
+                        {cheia ? ' • Cheia' : ''}
+                      </Badge>
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2">
+                    {PERIODO_LABEL[slot.periodo] && (
+                      <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                        {PERIODO_LABEL[slot.periodo]}
+                      </p>
+                    )}
+                    {alunos.length === 0 && (
+                      <p className="text-sm text-slate-400">Sem alunos matriculados.</p>
+                    )}
+                    {alunos.map((a) => (
+                      <div
+                        key={a.matricula.id}
+                        className="flex items-center justify-between rounded-lg border px-2.5 py-1.5"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-slate-800">
+                            {a.matricula.member_nome}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            {a.faltas} falta(s) no mês
+                            {a.nivel === 'aviso' && (
+                              <span className="ml-2 font-semibold text-amber-700">
+                                ⚠ {FALTAS_ALERTA}ª+ falta
+                              </span>
+                            )}
+                            {a.nivel === 'perdeu' && (
+                              <span className="ml-2 font-semibold text-red-700">
+                                perdeu o horário
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`inline-block h-3.5 w-3.5 shrink-0 rounded-full ${corAdimplencia(a.matricula.member).bg}`}
+                            title={corAdimplencia(a.matricula.member).titulo}
+                          />
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-xs text-red-600 hover:bg-red-50"
+                            disabled={busy}
+                            onClick={() =>
+                              handleDesistir(a.matricula, alunos.length, slot.capacidade)
+                            }
+                          >
+                            <UserX className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+
+                    {fila.length > 0 && (
+                      <div className="rounded-lg border border-dashed bg-slate-50 p-2">
+                        <p className="text-[11px] font-semibold uppercase text-slate-500">
+                          Lista de espera ({fila.length})
+                        </p>
+                        <ul className="mt-1 space-y-1">
+                          {fila.map((e, idx) => (
+                            <li key={e.id} className="flex items-center justify-between text-xs">
+                              <span>
+                                {idx + 1}. {e.member_nome}
+                              </span>
+                              {alunos.length < slot.capacidade && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-6 px-2 text-[11px]"
+                                  disabled={busy}
+                                  onClick={async () => {
+                                    const promovido = await promoverProximoDaEspera(
+                                      e.dia_semana,
+                                      e.slot,
+                                      alunos.length,
+                                      slot.capacidade,
+                                    )
+                                    if (promovido) {
+                                      toast({
+                                        title: `${promovido.member_nome} promovido da lista de espera.`,
+                                      })
+                                      await carregar()
+                                    } else {
+                                      toast({
+                                        title: 'Não foi possível promover',
+                                        description: 'A turma já está cheia ou a fila está vazia.',
+                                        variant: 'destructive',
+                                      })
+                                    }
+                                  }}
+                                >
+                                  Promover
+                                </Button>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    <Button
+                      size="sm"
+                      className="w-full"
+                      variant={cheia ? 'outline' : 'default'}
+                      onClick={() => {
+                        setModalMatricula({ aberto: true, dia: diaAtivo, slot: slot.id })
+                        setSelecionado(null)
+                        setBusca('')
+                      }}
+                    >
+                      <UserPlus className="mr-2 h-4 w-4" />
+                      {cheia ? 'Turma cheia — lista de espera' : 'Matricular aluno'}
+                    </Button>
+                  </CardContent>
+                </Card>
+              )
+            })}
+      </div>
+
+      {/* Presenças do dia */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <UserCheck className="h-5 w-5 text-teal-600" />
+            Presenças de hoje ({hojeISO}) — {PILATES_DIAS.find((d) => d.valor === diaAtivo)?.label}
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {PILATES_SLOTS.map((slot) => {
+            const linhas = presencasDoDiaNoSlot(slot.id)
+            if (linhas.length === 0) return null
+            return (
+              <div key={slot.id} className="mb-4">
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">
+                  {slot.inicio} - {slot.fim}
+                </p>
+                <div className="space-y-1">
+                  {linhas.map((l) => (
+                    <div
+                      key={l.matricula.id}
+                      className="flex items-center justify-between rounded border px-2.5 py-1.5"
+                    >
+                      <span className="text-sm">{l.matricula.member_nome}</span>
+                      <div className="flex items-center gap-2">
+                        {l.confirmada ? (
+                          <Badge
+                            className="border-emerald-300 bg-emerald-50 text-emerald-700"
+                            variant="outline"
+                          >
+                            Presença confirmada
+                          </Badge>
+                        ) : (
+                          <>
+                            <Badge variant="outline" className="border-slate-300 text-slate-600">
+                              Sem registro de entrada
+                            </Badge>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs"
+                              disabled={busy}
+                              onClick={() => handlePresencaManual(l.matricula, false)}
+                            >
+                              <UserCheck className="mr-1 h-3.5 w-3.5" /> Presença manual
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs text-red-600"
+                              disabled={busy}
+                              onClick={() => handlePresencaManual(l.matricula, true)}
+                            >
+                              <UserX className="mr-1 h-3.5 w-3.5" /> Falta manual
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )
+          })}
+          {matriculasDia.length === 0 && (
+            <p className="text-sm text-slate-400">Nenhum aluno matriculado neste dia.</p>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Painel de faltas do mês */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <AlertTriangle className="h-5 w-5 text-amber-600" />
+            Faltas do mês ({mesCorrente()}) — alerta a partir da {FALTAS_ALERTA}ª falta, perda acima
+            de {FALTAS_PERDA}
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {faltosos.length === 0 && (
+            <p className="text-sm text-slate-400">Nenhum aluno com 3+ faltas neste mês.</p>
+          )}
+          <div className="space-y-2">
+            {faltosos.map((f) => (
+              <div
+                key={f.matricula.id}
+                className={`flex items-center justify-between rounded-lg border px-3 py-2 ${
+                  f.nivel === 'perdeu' ? 'border-red-300 bg-red-50' : 'border-amber-300 bg-amber-50'
+                }`}
+              >
+                <div>
+                  <p className="text-sm font-medium text-slate-800">{f.matricula.member_nome}</p>
+                  <p className="text-xs text-slate-500">
+                    {PILATES_DIAS.find((d) => d.valor === f.matricula.dia_semana)?.curto} •{' '}
+                    {SLOT_BY_ID[f.matricula.slot]?.inicio}-{SLOT_BY_ID[f.matricula.slot]?.fim} •{' '}
+                    {f.faltas} falta(s)
+                  </p>
+                </div>
+                {f.nivel !== 'perdeu' && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs text-red-600"
+                    disabled={busy}
+                    onClick={() =>
+                      handlePerda(
+                        f,
+                        alunosDoHorario(f.matricula.slot).length,
+                        SLOT_BY_ID[f.matricula.slot].capacidade,
+                      )
+                    }
+                  >
+                    Perdeu o horário
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Lista de espera global */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <ListPlus className="h-5 w-5 text-teal-600" />
+            Lista de espera por horário
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {espera.filter((e) => e.status === 'aguardando').length === 0 && (
+            <p className="text-sm text-slate-400">Nenhum sócio aguardando vaga.</p>
+          )}
+          <div className="space-y-3">
+            {PILATES_DIAS.map((d) => {
+              const doDia = espera
+                .filter((e) => e.dia_semana === d.valor && e.status === 'aguardando')
+                .sort((a, b) => a.created.localeCompare(b.created))
+              if (doDia.length === 0) return null
+              return (
+                <div key={d.valor}>
+                  <p className="mb-1 text-xs font-semibold uppercase text-slate-500">{d.label}</p>
+                  <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                    {doDia.map((e) => (
+                      <div key={e.id} className="rounded-lg border px-3 py-2 text-sm">
+                        <p className="font-medium text-slate-800">{e.member_nome}</p>
+                        <p className="text-xs text-slate-500">
+                          {SLOT_BY_ID[e.slot]?.inicio}-{SLOT_BY_ID[e.slot]?.fim}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Modal de matrícula */}
+      <Dialog
+        open={modalMatricula.aberto}
+        onOpenChange={(o) => setModalMatricula({ ...modalMatricula, aberto: o })}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              Matricular sócio — {PILATES_DIAS.find((d) => d.valor === modalMatricula.dia)?.label}
+            </DialogTitle>
+            <DialogDescription>
+              Horário {SLOT_BY_ID[modalMatricula.slot]?.inicio}-
+              {SLOT_BY_ID[modalMatricula.slot]?.fim} (limite{' '}
+              {SLOT_BY_ID[modalMatricula.slot]?.capacidade}). Somente sócios podem se matricular.
+            </DialogDescription>
+          </DialogHeader>
+          <input
+            className="w-full rounded-md border px-3 py-2 text-sm"
+            placeholder="Buscar sócio por nome ou CPF..."
+            value={busca}
+            onChange={async (e) => {
+              const v = e.target.value
+              setBusca(v)
+              setSelecionado(null)
+              if (v.trim().length >= 3) {
+                setSocios(await buscarSocios(v))
+              } else {
+                setSocios([])
+              }
+            }}
+          />
+          {socios.length > 0 && (
+            <ul className="max-h-48 space-y-1 overflow-y-auto rounded-md border">
+              {socios.map((s) => (
+                <li
+                  key={s.id}
+                  className={`cursor-pointer rounded px-3 py-2 text-sm hover:bg-slate-50 ${
+                    selecionado?.id === s.id ? 'bg-teal-50' : ''
+                  }`}
+                  onClick={() => setSelecionado(s)}
+                >
+                  <span className="font-medium">{s.nome}</span>{' '}
+                  <span className="text-xs text-slate-500">{s.cpf}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {selecionado && (
+            <div className="rounded-md border bg-slate-50 p-2 text-sm">
+              Matricular <b>{selecionado.nome}</b> às {SLOT_BY_ID[modalMatricula.slot]?.inicio} de{' '}
+              {PILATES_DIAS.find((d) => d.valor === modalMatricula.dia)?.label}?
+            </div>
+          )}
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-slate-500">
+              Turma com {alunosDoHorario(modalMatricula.slot).length}/
+              {SLOT_BY_ID[modalMatricula.slot]?.capacidade} alunos
+            </span>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                onClick={() => setModalMatricula({ aberto: false, dia: 1, slot: '0740' })}
+              >
+                Cancelar
+              </Button>
+              <Button onClick={handleMatricular} disabled={!selecionado || busy}>
+                Confirmar matrícula
+              </Button>
+              {alunosDoHorario(modalMatricula.slot).length >=
+                (SLOT_BY_ID[modalMatricula.slot]?.capacidade || 0) && (
+                <Button
+                  variant="secondary"
+                  onClick={() => handleColocarNaEspera(modalMatricula.dia, modalMatricula.slot)}
+                  disabled={!selecionado || busy}
+                >
+                  Colocar na lista de espera
+                </Button>
+              )}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
