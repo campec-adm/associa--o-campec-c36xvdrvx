@@ -11,8 +11,8 @@
  * têm relação com members (sem cpf/nome pesquisável) e o associado original
  * não existe mais após a exclusão.
  */
-import { pb } from '../lib/pocketbase/client'
-import type { Payment } from '../types/association'
+import pb from '../lib/pocketbase/client'
+import type { Appointment, MemberBenefit, Payment } from '../types/association'
 
 export interface ExcluidoHistoricoResponse {
   success: boolean
@@ -23,8 +23,8 @@ export interface ExcluidoHistoricoResponse {
     controle: number
   }
   pagamentos: Payment[]
-  beneficios: unknown[]
-  agendamentos: unknown[]
+  beneficios: MemberBenefit[]
+  agendamentos: Appointment[]
 }
 
 export async function getExcluidoHistorico(excluidoId: string): Promise<ExcluidoHistoricoResponse> {
