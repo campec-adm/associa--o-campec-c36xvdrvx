@@ -248,7 +248,7 @@ export const MatrizPermissoesPage: React.FC = () => {
             <table className="w-full min-w-max text-sm border-separate border-spacing-0">
               <thead className="sticky top-0 z-20 bg-slate-100 shadow-sm">
                 <tr>
-                  <th className="sticky left-0 z-30 bg-slate-100 px-3 py-2 text-left font-semibold text-slate-700 min-w-[220px] border-b border-r">
+                  <th className="sticky left-0 z-30 bg-slate-100 px-3 py-2 text-left font-semibold text-slate-700 min-w-[220px] border-b shadow-[inset_-1px_0_0_#e2e8f0,4px_0_8px_-2px_rgba(0,0,0,0.15)]">
                     Menu
                   </th>
                   {usuariosFiltrados.map((u, idx) => (
@@ -310,7 +310,7 @@ export const MatrizPermissoesPage: React.FC = () => {
                     </tr>
                     {menus.map((m) => (
                       <tr key={m.key} className="hover:bg-teal-50/40">
-                        <td className="sticky left-0 z-10 bg-white px-3 py-1.5 border-b border-r text-sm text-slate-700">
+                        <td className="sticky left-0 z-10 bg-white px-3 py-1.5 border-b text-sm text-slate-700 shadow-[inset_-1px_0_0_#e2e8f0,4px_0_8px_-2px_rgba(0,0,0,0.15)]">
                           {m.label}
                         </td>
                         {usuariosFiltrados.map((u, idx) => {
