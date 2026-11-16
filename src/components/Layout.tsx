@@ -40,6 +40,8 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { isUserDiretoriaOrAdmin } from '@/services/notifications'
+import { usePermissoes } from '@/hooks/usePermissoes'
+import { MENU_PERMISSIONS } from '@/lib/menuPermissions'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { ChangePasswordModal } from '@/components/ChangePasswordModal'

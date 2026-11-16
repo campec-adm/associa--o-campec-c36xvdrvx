@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-16T14:53:38.453Z",
+  "generatedAt": "2026-11-16T16:54:47.312Z",
   "collections": [
     {
       "name": "users",
@@ -4324,6 +4324,55 @@
       ],
       "indexes": [
         "CREATE INDEX idx_pilates_espera_slot ON pilates_espera (dia_semana, slot, status)"
+      ]
+    },
+    {
+      "name": "user_menu_permissions",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
+        "update": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
+        "delete": "@request.auth.id != '' && @request.auth.perfil = 'admin'"
+      },
+      "fields": [
+        {
+          "name": "user",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "menus",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "updated_by",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_user_menu_permissions_user ON user_menu_permissions (user)"
       ]
     }
   ]
