@@ -164,7 +164,20 @@ export const MatrizPermissoesPage: React.FC = () => {
     })
   }
 
+  const toggleColumn = (userId: string, value: boolean) => {
+    setMatrix((prev) => {
+      const row: Record<string, boolean> = {}
+      for (const k of ALL_KEYS) row[k] = value
+      return { ...prev, [userId]: row }
+    })
+  }
+
   const nonAdmin = usuarios.filter((u) => u.perfil !== 'admin')
+
+  const isColumnChecked = (u: UsuarioRow) => {
+    if (u.perfil === 'admin') return true
+    return ALL_KEYS.every((k) => matrix[u.id]?.[k])
+  }
 
   const isRowChecked = (key: PermissaoMenuKey) => {
     if (nonAdmin.length === 0) return false
@@ -305,6 +318,18 @@ export const MatrizPermissoesPage: React.FC = () => {
                         >
                           {u.perfil}
                         </Badge>
+                        {u.perfil === 'admin' ? (
+                          <span className="text-[9px] text-slate-400 mt-0.5">acesso total</span>
+                        ) : (
+                          <label className="flex items-center gap-1 mt-0.5 cursor-pointer">
+                            <Checkbox
+                              checked={isColumnChecked(u)}
+                              onCheckedChange={(v) => toggleColumn(u.id, Boolean(v))}
+                              aria-label={`Todos os menus para ${u.nome}`}
+                            />
+                            <span className="text-[10px] font-normal text-slate-500">Todos</span>
+                          </label>
+                        )}
                       </div>
                     </th>
                   ))}
@@ -361,9 +386,10 @@ export const MatrizPermissoesPage: React.FC = () => {
 
       <p className="text-xs text-slate-400">
         {MENU_PERMISSIONS.length} menus × {usuarios.length} usuários. "Todos" na linha
-        marca/desmarca aquele menu para todos os usuários; o "Todos" do cabeçalho marca/desmarca
-        tudo. Admin sempre tem acesso total (coluna travada). As mudanças valem para os usuários
-        após recarregar a página.
+        marca/desmarca aquele menu para todos os usuários; o "Todos" no cabeçalho de cada coluna
+        marca/desmarca todos os menus daquele usuário; o "Todos" geral (canto superior)
+        marca/desmarca tudo. Admin sempre tem acesso total (coluna travada). As mudanças valem para
+        os usuários após recarregar a página.
       </p>
     </div>
   )
