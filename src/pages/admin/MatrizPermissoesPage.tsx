@@ -140,30 +140,6 @@ export const MatrizPermissoesPage: React.FC = () => {
     }))
   }
 
-  const toggleRow = (key: PermissaoMenuKey, value: boolean) => {
-    setMatrix((prev) => {
-      const next: Record<string, Record<string, boolean>> = { ...prev }
-      for (const u of usuarios) {
-        if (u.perfil === 'admin') continue
-        next[u.id] = { ...next[u.id], [key]: value }
-      }
-      return next
-    })
-  }
-
-  const toggleAll = (value: boolean) => {
-    setMatrix((prev) => {
-      const next: Record<string, Record<string, boolean>> = { ...prev }
-      for (const u of usuarios) {
-        if (u.perfil === 'admin') continue
-        const row: Record<string, boolean> = {}
-        for (const k of ALL_KEYS) row[k] = value
-        next[u.id] = row
-      }
-      return next
-    })
-  }
-
   const toggleColumn = (userId: string, value: boolean) => {
     setMatrix((prev) => {
       const row: Record<string, boolean> = {}
@@ -177,16 +153,6 @@ export const MatrizPermissoesPage: React.FC = () => {
   const isColumnChecked = (u: UsuarioRow) => {
     if (u.perfil === 'admin') return true
     return ALL_KEYS.every((k) => matrix[u.id]?.[k])
-  }
-
-  const isRowChecked = (key: PermissaoMenuKey) => {
-    if (nonAdmin.length === 0) return false
-    return nonAdmin.every((u) => matrix[u.id]?.[key])
-  }
-
-  const isAllChecked = () => {
-    if (nonAdmin.length === 0) return false
-    return nonAdmin.every((u) => ALL_KEYS.every((k) => matrix[u.id]?.[k]))
   }
 
   const salvar = async () => {
@@ -285,16 +251,6 @@ export const MatrizPermissoesPage: React.FC = () => {
                   <th className="sticky left-0 z-30 bg-slate-100 px-3 py-2 text-left font-semibold text-slate-700 min-w-[220px] border-b border-r">
                     Menu
                   </th>
-                  <th className="px-2 py-2 border-b text-center min-w-[44px]">
-                    <Checkbox
-                      checked={isAllChecked()}
-                      onCheckedChange={(v) => toggleAll(Boolean(v))}
-                      aria-label="Todos os menus para todos os usuários"
-                    />
-                    <span className="block text-[10px] font-normal text-slate-500 mt-0.5">
-                      Todos
-                    </span>
-                  </th>
                   {usuariosFiltrados.map((u) => (
                     <th
                       key={u.id}
@@ -340,7 +296,7 @@ export const MatrizPermissoesPage: React.FC = () => {
                   <Fragment key={section}>
                     <tr className="bg-slate-50">
                       <td
-                        colSpan={usuariosFiltrados.length + 2}
+                        colSpan={usuariosFiltrados.length + 1}
                         className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b"
                       >
                         <span className="flex items-center gap-1.5">
@@ -353,13 +309,6 @@ export const MatrizPermissoesPage: React.FC = () => {
                       <tr key={m.key} className="hover:bg-teal-50/40">
                         <td className="sticky left-0 z-10 bg-white px-3 py-1.5 border-b border-r text-sm text-slate-700">
                           {m.label}
-                        </td>
-                        <td className="px-2 py-1.5 border-b text-center">
-                          <Checkbox
-                            checked={isRowChecked(m.key)}
-                            onCheckedChange={(v) => toggleRow(m.key, Boolean(v))}
-                            aria-label={`Todos para ${m.label}`}
-                          />
                         </td>
                         {usuariosFiltrados.map((u) => {
                           const isAdmin = u.perfil === 'admin'
@@ -385,11 +334,9 @@ export const MatrizPermissoesPage: React.FC = () => {
       </Card>
 
       <p className="text-xs text-slate-400">
-        {MENU_PERMISSIONS.length} menus × {usuarios.length} usuários. "Todos" na linha
-        marca/desmarca aquele menu para todos os usuários; o "Todos" no cabeçalho de cada coluna
-        marca/desmarca todos os menus daquele usuário; o "Todos" geral (canto superior)
-        marca/desmarca tudo. Admin sempre tem acesso total (coluna travada). As mudanças valem para
-        os usuários após recarregar a página.
+        {MENU_PERMISSIONS.length} menus × {usuarios.length} usuários. O "Todos" no cabeçalho de cada
+        coluna marca/desmarca todos os menus daquele usuário. Admin sempre tem acesso total (coluna
+        travada). As mudanças valem para os usuários após recarregar a página.
       </p>
     </div>
   )
