@@ -288,7 +288,7 @@ export default function PaymentsPage() {
 
       toast({
         title: 'Sincronização Concluída',
-        description: `${res.total_consultados} consultados · ${res.baixas_aplicadas} baixas aplicadas · ${res.ja_estavam_pagos} já pagos · ${res.na_fila_nao_conciliados} na fila.`,
+        description: `${res.total_consultados} consultados · ${res.baixas_aplicadas} baixas aplicadas · ${res.ja_estavam_pagos} já pagos · ${res.na_fila_nao_conciliados} na fila${res.total_erros ? ` · ${res.total_erros} aviso(s) de erro` : ''}.`,
       })
 
       fetchPaymentsList()

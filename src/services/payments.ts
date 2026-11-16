@@ -381,6 +381,8 @@ export interface SyncAsaasResult {
     cliente?: string
   }>
   casos_descartados?: number
+  erros_processamento?: Array<{ asaasPaymentId: string; erro: string }>
+  total_erros?: number
 }
 
 export async function syncAsaasPayments(days = 60): Promise<SyncAsaasResult> {
