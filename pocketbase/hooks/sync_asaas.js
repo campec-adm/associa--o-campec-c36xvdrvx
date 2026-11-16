@@ -277,6 +277,30 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
   let baixasAplicadas = 0
   let jaEstavamPagos = 0
   let naFilaNaoConciliados = 0
+  let casosDescartados = 0
+  // Registry de asaas_payment_id já usados por algum registro payments nesta execução.
+  // Um mesmo id nunca pode baixar (marcar como pago) mais de um registro.
+  const usedAsaasIdMap = {}
+  const descartesDetalhes = []
+
+  // REGRA 2 (endurecimento): busca no banco se este asaas_payment_id JÁ baixou
+  // (status = 'pago') algum registro de mensalidade. Um id que já baixou uma
+  // competência nunca pode baixar outra — caso real: Pix de 05/09/2026 de RITA DE
+  // CACIA DA SILVA casado 2x pelo mesmo pay_gzmtnilzdiz71b5u (ago e nov/2026).
+  const findDbUsedRecord = (idStr) => {
+    if (!idStr) return null
+    try {
+      const usados = $app.findRecordsByFilter(
+        'payments',
+        "asaas_payment_id = '" + String(idStr).replace(/'/g, '') + "' && status = 'pago'",
+        'created',
+        1,
+        0,
+      )
+      if (usados && usados.length > 0) return usados[0]
+    } catch (_) {}
+    return null
+  }
   const details = []
   const operatorName = authRecord.getString('name') || authRecord.email || 'Sincronizador Asaas'
   const multiPaymentsMap = new Map()
@@ -590,7 +614,15 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
           1,
           0,
         )
-        if (found && found.length > 0) {
+        // Só retomar o MESMO registro se ele ainda estiver em aberto (pendente/atrasado).
+        // Registro já pago ou estornado NÃO é retomado: cairia no ramo already_paid
+        // como se fosse baixa nova e remendaria uma baixa que o operador já estornou.
+        if (
+          found &&
+          found.length > 0 &&
+          found[0].getString('status') !== 'pago' &&
+          found[0].getString('status') !== 'estornado'
+        ) {
           matchedPayment = found[0]
         }
       } catch (err) {
@@ -621,6 +653,37 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
     }
 
     // B) Busca por externalReference (ID da mensalidade ou outro identificador)
+    // REGRA 2 (endurecimento): um asaas_payment_id que JÁ baixou outro registro
+    // (status = 'pago') de mensalidade nunca baixa este também.
+    if (matchedPayment && asaasPaymentId) {
+      const donoAtual = findDbUsedRecord(asaasPaymentId)
+      if (donoAtual && donoAtual.id !== matchedPayment.id) {
+        const donoComp = (donoAtual.getString('mes_referencia') || '').substring(0, 7)
+        const candComp = (matchedPayment.getString('mes_referencia') || '').substring(0, 7)
+        const motivo =
+          'DESCARTADO: asaas_payment_id ' +
+          asaasPaymentId +
+          ' já baixou o registro ' +
+          donoAtual.id +
+          ' (competência ' +
+          donoComp +
+          '); não pode baixar também ' +
+          matchedPayment.id +
+          ' (competência ' +
+          candComp +
+          ').'
+        registrarDescarte(
+          motivo,
+          candidateMember ? candidateMember.getString('cpf') : customerCpf,
+          candidateMember ? candidateMember.getString('nome') : customerName,
+          paidValue,
+          asaasPaymentId,
+        )
+        matchedPayment = null
+        ambiguityReason = motivo
+      }
+    }
+
     if (!matchedPayment && externalRef) {
       try {
         const byId = $app.findRecordById('payments', externalRef)
@@ -640,6 +703,53 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
             matchedPayment = found[0]
           }
         } catch (_) {}
+      }
+    }
+
+    // REGRA 2: um asaas_payment_id que já baixou OUTRO registro não pode baixar este também.
+    // Se o casamento atual é um registro DIFERENTE do que já foi pago com esse id, descartar.
+    if (matchedPayment && asaasPaymentId) {
+      let donoAtual = null
+      try {
+        const usados = $app.findRecordsByFilter(
+          'payments',
+          "asaas_payment_id = '" + asaasPaymentId.replace(/'/g, '') + "' && status = 'pago'",
+          'created',
+          5,
+          0,
+        )
+        if (usados && usados.length > 0) {
+          donoAtual = usados[0]
+        }
+      } catch (_) {}
+      if (donoAtual && donoAtual.id !== matchedPayment.id) {
+        const donoComp = (donoAtual.getString('mes_referencia') || '').substring(0, 7)
+        const candidatoComp = (matchedPayment.getString('mes_referencia') || '').substring(0, 7)
+        const motivoDescarte =
+          'DESCARTADO: asaas_payment_id ' +
+          asaasPaymentId +
+          ' já baixou o registro ' +
+          donoAtual.id +
+          ' (competência ' +
+          donoComp +
+          '); não pode baixar também ' +
+          matchedPayment.id +
+          ' (competência ' +
+          candidatoComp +
+          ').'
+        console.log(
+          '[Asaas Sync] DESCARTE (id duplicado):',
+          motivoDescarte,
+          'CPF:',
+          candidateMember ? candidateMember.getString('cpf') : customerCpf,
+          'Nome:',
+          candidateMember ? candidateMember.getString('nome') : customerName,
+          'Valor: R$',
+          paidValue,
+        )
+        casosDescartados++
+        matchedPayment = null
+        ambiguityReason = motivoDescarte
       }
     }
 
@@ -716,8 +826,61 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
         }
       }
 
+      // Helper: marca o id como usado e descarta um candidato que já tenha sido
+      // baixado por outro asaas_payment_id (ou por este). Retorna true se DESCARTOU.
+      const discardIdIfAlreadyUsed = (cand, idStr) => {
+        if (!idStr) return false
+        if (usedAsaasIdMap[idStr]) return true
+        if (!cand) {
+          // Caminho de AUTO-BAIXA (sem candidato): consultar o banco — um id
+          // que já baixou um registro pago nunca pode baixar/criar outro.
+          const dbUsed = findDbUsedRecord(idStr)
+          if (dbUsed) {
+            registrarDescarte(
+              'DESCARTADO: asaas_payment_id ' +
+                idStr +
+                ' já baixou o registro ' +
+                dbUsed.id +
+                ' (competência ' +
+                (dbUsed.getString('mes_referencia') || '').substring(0, 7) +
+                '); auto-baixa não reaproveita o mesmo pagamento.',
+              candidateMember ? candidateMember.getString('cpf') : customerCpf,
+              candidateMember ? candidateMember.getString('nome') : customerName,
+              paidValue,
+              idStr,
+            )
+            return true
+          }
+          return false
+        }
+        if (cand.getString('status') === 'pago') {
+          usedAsaasIdMap[idStr] = true
+          return true
+        }
+        if (usedAsaasIdMap[idStr]) return true
+        return false
+      }
+
+      // REGRA 2 aplicada ao FIFO: se este id Asaas já baixou um registro, não baixar mais nenhum.
+      if (usedAsaasIdMap[asaasPaymentId]) {
+        ambiguityReason =
+          'DESCARTADO: asaas_payment_id ' +
+          asaasPaymentId +
+          ' já foi aplicado a um registro nesta sincronização (um pagamento não pode baixar duas competências).'
+        console.log(
+          '[Asaas Sync] DESCARTE (id duplicado nesta execução):',
+          'CPF:',
+          candidateMember.getString('cpf'),
+          'Nome:',
+          candidateMember.getString('nome'),
+          'Valor: R$',
+          paidValue,
+        )
+        casosDescartados++
+      }
+
       // Se encontramos o associado, aplicar a regra de Casamento Inteligente com valor individual do associado
-      if (candidateMember) {
+      if (candidateMember && !ambiguityReason) {
         const rawMemberVal = candidateMember.getFloat('valormensal')
         const memberValorMensal =
           rawMemberVal !== null &&
@@ -1140,8 +1303,25 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
                 }
 
                 if (fifoMatchedList.length > 0) {
-                  multiMatchedPayments = fifoMatchedList
-                  chosenCandidate = fifoMatchedList[0]
+                  // REGRA 2: se o id Asaas já baixou um registro (ou já foi usado),
+                  // não aplicar a baixa múltipla.
+                  if (discardIdIfAlreadyUsed(fifoMatchedList[0], asaasPaymentId)) {
+                    console.log(
+                      '[Asaas Sync FIFO] DESCARTE: id ' +
+                        asaasPaymentId +
+                        ' já baixou um registro — rateio FIFO não aplicado.',
+                    )
+                    casosDescartados++
+                    ambiguityReason =
+                      'DESCARTADO: asaas_payment_id ' +
+                      asaasPaymentId +
+                      ' já baixou outro registro; rateio FIFO não reaproveita o mesmo pagamento.'
+                    multiMatchedPayments = null
+                    chosenCandidate = null
+                  } else {
+                    multiMatchedPayments = fifoMatchedList
+                    chosenCandidate = fifoMatchedList[0]
+                  }
                 }
               }
             }
@@ -1214,7 +1394,8 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
               isPaidStatus &&
               dueYearMonth &&
               !dueCompPayment &&
-              isCompatibleSingle
+              isCompatibleSingle &&
+              !discardIdIfAlreadyUsed(null, asaasPaymentId)
             ) {
               try {
                 const paymentsCol = $app.findCollectionByNameOrId('payments')
@@ -1311,7 +1492,12 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
             }
 
             // CASO CLARO EXISTENTE: Se a competência da due_date já existe ou não temos due_date futura
-            if (!isManualException && isValorCompativel && isPaidStatus) {
+            if (
+              !isManualException &&
+              isValorCompativel &&
+              isPaidStatus &&
+              !discardIdIfAlreadyUsed(null, asaasPaymentId)
+            ) {
               // Localizar o lançamento pago correspondente (mês exato, da due_date ou mais recente pago)
               let targetPaid =
                 dueCompPayment && dueCompPayment.getString('status') === 'pago'
@@ -1486,6 +1672,59 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
           }
         }
 
+        // REGRA 1: a data de pagamento precisa fazer sentido para a competência candidata.
+        // Janela: início do mês de referência - 2 meses até o fim do mês seguinte
+        // (mensalidade paga adiantadamente credita M em M+1 — nunca uma competência distante).
+        const compWindowStart = (ymStr) => {
+          if (!ymStr) return null
+          const p = ymStr.split('-')
+          if (p.length < 2) return null
+          const dt = new Date(Date.UTC(parseInt(p[0], 10), parseInt(p[1], 10) - 3, 1))
+          return isNaN(dt.getTime()) ? null : dt
+        }
+        const compWindowEnd = (ymStr) => {
+          if (!ymStr) return null
+          const p = ymStr.split('-')
+          if (p.length < 2) return null
+          // mês seguinte, último milissegundo
+          const dt = new Date(Date.UTC(parseInt(p[0], 10), parseInt(p[1], 10) + 1, 1, 0, 0, 0, -1))
+          return isNaN(dt.getTime()) ? null : dt
+        }
+        if (chosenCandidate && !ambiguityReason && finalPaymentDate) {
+          try {
+            const payDt = new Date(finalPaymentDate)
+            const compYm = (chosenCandidate.getString('mes_referencia') || '').substring(0, 7)
+            const wStart = compWindowStart(compYm)
+            const wEnd = compWindowEnd(compYm)
+            if (wStart && wEnd && (payDt < wStart || payDt > wEnd)) {
+              const motivoDescarte =
+                'DESCARTADO: data de pagamento ' +
+                finalPaymentDate.substring(0, 10) +
+                ' fora da janela da competência ' +
+                compYm +
+                ' (janela: ' +
+                wStart.toISOString().substring(0, 10) +
+                ' a ' +
+                wEnd.toISOString().substring(0, 10) +
+                ').'
+              console.log(
+                '[Asaas Sync] DESCARTE (data x competência):',
+                motivoDescarte,
+                'CPF:',
+                candidateMember.getString('cpf'),
+                'Nome:',
+                candidateMember.getString('nome'),
+                'Valor: R$',
+                paidValue,
+              )
+              casosDescartados++
+              ambiguityReason = motivoDescarte
+              chosenCandidate = null
+              multiMatchedPayments = null
+            }
+          } catch (_) {}
+        }
+
         if (chosenCandidate && !ambiguityReason) {
           matchedPayment = chosenCandidate
           // Armazenar lista múltipla no mapa externo para baixa conjunta no passo E
@@ -1634,6 +1873,39 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
     // E) SE HOUVE CASAMENTO: verificar se já está paga (idempotência) ou aplicar baixa
     const currentStatus = matchedPayment.getString('status')
     const currentOrigem = (matchedPayment.getString('origem') || '').toLowerCase().trim()
+
+    // REGRA 2 no ramo already_paid: se o registro já está pago mas com OUTRO asaas_payment_id,
+    // este pagamento já foi usado em outro lugar — não reaproveitar.
+    if (currentStatus === 'pago' && asaasPaymentId) {
+      const existenteId = (matchedPayment.getString('asaas_payment_id') || '').trim()
+      if (existenteId && existenteId !== asaasPaymentId) {
+        jaEstavamPagos++
+        casosDescartados++
+        console.log(
+          '[Asaas Sync] DESCARTE (id duplicado / already_paid): registro',
+          matchedPayment.id,
+          'já pago com outro asaas_payment_id',
+          existenteId,
+          '— id atual',
+          asaasPaymentId,
+          'não reaproveitado. Competência:',
+          (matchedPayment.getString('mes_referencia') || '').substring(0, 7),
+          'Nome:',
+          customerName || customerCpf,
+        )
+        details.push({
+          asaasPaymentId: asaasPaymentId,
+          paymentId: matchedPayment.id,
+          status: 'descartado',
+          motivo:
+            'Registro já pago com outro asaas_payment_id (' +
+            existenteId +
+            '); id não reaproveitado.',
+          cliente: customerName || customerCpf,
+        })
+        continue
+      }
+    }
 
     if (currentStatus === 'pago') {
       jaEstavamPagos++
@@ -1828,6 +2100,29 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
           }
         } catch (_) {}
       }
+
+      // REGRA 2 (endurecimento): id já baixou outro registro nesta execução → descartar
+      if (asaasPaymentId && usedAsaasIdMap[asaasPaymentId]) {
+        console.log(
+          '[Asaas Sync] DESCARTE (id duplicado nesta execução):',
+          asaasPaymentId,
+          'já baixou um registro; competência',
+          (pRecord.getString('mes_referencia') || '').substring(0, 7),
+          'não baixada. CPF:',
+          pRecord.getString('cpf'),
+          'Nome:',
+          pRecord.getString('nome') || memberNomeLog,
+        )
+        casosDescartados++
+        ambiguityReason =
+          'DESCARTADO: asaas_payment_id ' +
+          asaasPaymentId +
+          ' já foi aplicado a um registro nesta sincronização (um pagamento não pode baixar duas competências).'
+        matchedPayment = null
+        multiPaymentsMap.delete(pRecord.id)
+        continue
+      }
+      if (asaasPaymentId) usedAsaasIdMap[asaasPaymentId] = true
 
       $app.save(pRecord)
       baixasAplicadas++
@@ -2408,6 +2703,8 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
     jaEstavamPagos,
     'Fila de não conciliados:',
     naFilaNaoConciliados,
+    'Casos descartados (id duplicado / data fora da janela):',
+    casosDescartados,
     'Cobranças agrupadas criadas:',
     agrupadasCriadas,
     'Boletos antigos cancelados:',
@@ -2420,6 +2717,8 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
     baixas_aplicadas: baixasAplicadas,
     ja_estavam_pagos: jaEstavamPagos,
     na_fila_nao_conciliados: naFilaNaoConciliados,
+    casos_descartados: casosDescartados,
+    avisos_descartes: descartesDetalhes,
     agrupadas_criadas: agrupadasCriadas,
     boletos_cancelados: boletosAntigosCancelados,
     agrupadas_detalhes: agrupadasDetalhes,

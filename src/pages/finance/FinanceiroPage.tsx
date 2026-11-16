@@ -31,12 +31,12 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import {
-  calcularSaldosFinanceiros,
+  calcularSaldosFinanceirosPorPeriodo,
   getFinanceTransactions,
   getExtratoRevisoes,
   getFinanceCategories,
   getFinanceSubcategories,
-  SaldosConsolidados,
+  SaldosPorPeriodo,
 } from '@/services/financeService'
 import {
   FinanceTransaction,
@@ -57,7 +57,7 @@ import { Link } from 'react-router-dom'
 export function FinanceiroPage() {
   const { toast } = useToast()
 
-  const [saldosData, setSaldosData] = useState<SaldosConsolidados | null>(null)
+  const [saldosData, setSaldosData] = useState<SaldosPorPeriodo | null>(null)
   const [transactions, setTransactions] = useState<FinanceTransaction[]>([])
   const [revisoes, setRevisoes] = useState<ExtratoRevisaoItem[]>([])
   const [categories, setCategories] = useState<FinanceCategory[]>([])
@@ -80,11 +80,16 @@ export function FinanceiroPage() {
   const [importModalOpen, setImportModalOpen] = useState<boolean>(false)
   const [balanceteModalOpen, setBalanceteModalOpen] = useState<boolean>(false)
 
+  // Filtro de competência (mês/ano) dos cards de saldo — padrão: mês/ano atual.
+  const now0 = new Date()
+  const [filtroMes, setFiltroMes] = useState<number>(now0.getMonth() + 1)
+  const [filtroAno, setFiltroAno] = useState<number>(now0.getFullYear())
+
   const loadData = async () => {
     try {
       setLoading(true)
       const [saldos, txs, revs, cats, subs] = await Promise.all([
-        calcularSaldosFinanceiros(),
+        calcularSaldosFinanceirosPorPeriodo(filtroMes, filtroAno),
         getFinanceTransactions({
           contaId: contaFiltro !== 'todas' ? contaFiltro : undefined,
           dataInicio: dataInicio || undefined,
@@ -117,7 +122,8 @@ export function FinanceiroPage() {
 
   useEffect(() => {
     loadData()
-  }, [contaFiltro, dataInicio, dataFim, tipoFiltro, origemFiltro])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contaFiltro, dataInicio, dataFim, tipoFiltro, origemFiltro, filtroMes, filtroAno])
 
   const formatCurrency = (val: number) => {
     return new Intl.NumberFormat('pt-BR', {
@@ -248,6 +254,72 @@ export function FinanceiroPage() {
         </Link>
       </div>
 
+      {/* Filtro de Mês/Ano — governa APENAS os cards de saldo/entradas/saídas.
+          Não afeta o Extrato de Movimentações nem a importação de extrato. */}
+      <div className="flex flex-wrap items-end gap-3 border border-slate-200 rounded-xl bg-slate-50/60 p-3">
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            Mês
+          </label>
+          <Select value={String(filtroMes)} onValueChange={(v) => setFiltroMes(parseInt(v, 10))}>
+            <SelectTrigger className="w-[140px] h-9 text-xs">
+              <SelectValue placeholder="Mês" />
+            </SelectTrigger>
+            <SelectContent>
+              {[
+                'Janeiro',
+                'Fevereiro',
+                'Março',
+                'Abril',
+                'Maio',
+                'Junho',
+                'Julho',
+                'Agosto',
+                'Setembro',
+                'Outubro',
+                'Novembro',
+                'Dezembro',
+              ].map((nome, i) => (
+                <SelectItem key={i + 1} value={String(i + 1)}>
+                  {nome}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            Ano
+          </label>
+          <Select value={String(filtroAno)} onValueChange={(v) => setFiltroAno(parseInt(v, 10))}>
+            <SelectTrigger className="w-[100px] h-9 text-xs">
+              <SelectValue placeholder="Ano" />
+            </SelectTrigger>
+            <SelectContent>
+              {Array.from({ length: 6 }, (_, i) => new Date().getFullYear() - 5 + i).map((a) => (
+                <SelectItem key={a} value={String(a)}>
+                  {a}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {saldosData && (
+          <p className="text-xs text-slate-600 ml-1 pb-2">
+            {saldosData.futuro ? (
+              <span className="font-semibold text-amber-600">
+                ⚠ Período futuro — valores de projeção (sem movimentações gravadas ainda).
+              </span>
+            ) : (
+              <span>
+                Período selecionado: <strong>{saldosData.periodoRotulo}</strong> — saldo de
+                fechamento das contas até o último dia do mês.
+              </span>
+            )}
+          </p>
+        )}
+      </div>
+
       {/* Cards de Resumo Consolidado */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {/* Saldo Consolidado */}
@@ -271,7 +343,9 @@ export function FinanceiroPage() {
               </div>
             </div>
             <p className="text-[10px] text-slate-400 mt-2">
-              Soma do saldo inicial e movimentações de todas as contas ativas.
+              {saldosData
+                ? `${saldosData.futuro ? 'Projeção' : 'Fechamento'} das contas ativas — ${saldosData.periodoRotulo}.`
+                : 'Soma do saldo inicial e movimentações de todas as contas ativas.'}
             </p>
           </CardContent>
         </Card>
@@ -282,7 +356,10 @@ export function FinanceiroPage() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Total Entradas (Receitas / Movimentos)
+                  Total Entradas —{' '}
+                  {saldosData?.competencia
+                    ? saldosData.competencia.split('-').reverse().join('/')
+                    : 'mês atual'}
                 </p>
                 <p className="text-2xl font-bold font-mono text-[#2E9E6B] mt-1">
                   {formatCurrency(saldosData?.totalEntradasGeral || 0)}
@@ -293,7 +370,7 @@ export function FinanceiroPage() {
               </div>
             </div>
             <p className="text-[10px] text-slate-400 mt-2">
-              Baixas de mensalidade, conciliações, extratos e transferências recebidas.
+              Movimentações de ENTRADA dentro do mês selecionado.
             </p>
           </CardContent>
         </Card>
@@ -304,7 +381,10 @@ export function FinanceiroPage() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Total Saídas (Despesas / Movimentos)
+                  Total Saídas —{' '}
+                  {saldosData?.competencia
+                    ? saldosData.competencia.split('-').reverse().join('/')
+                    : 'mês atual'}
                 </p>
                 <p className="text-2xl font-bold font-mono text-rose-600 mt-1">
                   {formatCurrency(saldosData?.totalSaidasGeral || 0)}
@@ -315,7 +395,7 @@ export function FinanceiroPage() {
               </div>
             </div>
             <p className="text-[10px] text-slate-400 mt-2">
-              Despesas confirmadas e transferências enviadas.
+              Movimentações de SAÍDA dentro do mês selecionado.
             </p>
           </CardContent>
         </Card>
@@ -326,7 +406,7 @@ export function FinanceiroPage() {
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-[#0F3A4D] uppercase tracking-wider flex items-center gap-1.5">
             <Wallet className="h-4 w-4 text-[#2E9E6B]" />
-            Saldos Atuais por Conta
+            Saldos Atuais por Conta — {saldosData?.periodoRotulo || 'posição atual'}
           </h2>
           <Link
             to="/financeiro/contas"
@@ -358,7 +438,9 @@ export function FinanceiroPage() {
               </div>
 
               <div className="my-1.5">
-                <p className="text-[10px] text-slate-500">Saldo Atual</p>
+                <p className="text-[10px] text-slate-500">
+                  {saldosData?.futuro ? 'Saldo Projetado' : 'Saldo (fechamento)'}
+                </p>
                 <p
                   className={`text-lg font-bold font-mono ${
                     c.saldoAtual >= 0 ? 'text-[#0F3A4D]' : 'text-rose-600'

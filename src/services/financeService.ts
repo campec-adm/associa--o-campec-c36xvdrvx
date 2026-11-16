@@ -334,6 +334,95 @@ export async function calcularSaldosFinanceiros(): Promise<SaldosConsolidados> {
 }
 
 // ==========================================
+// CÁLCULO DE SALDOS POR PERÍODO (MÊS/ANO)
+// ==========================================
+
+export interface SaldosPorPeriodo extends SaldosConsolidados {
+  /** Competência selecionada, formato AAAA-MM */
+  competencia: string
+  /** Último dia do período, formato AAAA-MM-DD */
+  dataFimPeriodo: string
+  /** Texto do período para exibição, ex.: 'posição em 30/11/2026' */
+  periodoRotulo: string
+  /** true se o mês/ano selecionado está no futuro */
+  futuro: boolean
+}
+
+/**
+ * Saldos por conta numa competência (mês/ano) selecionada:
+ * - saldo por conta = SALDO DE FECHAMENTO (saldo inicial + entradas − saídas
+ *   das transações até o ÚLTIMO DIA do mês/ano selecionado);
+ * - Entradas/Saídas = somente movimentações DENTRO do mês selecionado;
+ * - Saldo Consolidado = soma dos fechamentos.
+ * Não altera calcularSaldosFinanceiros (usada por outras telas).
+ */
+export async function calcularSaldosFinanceirosPorPeriodo(
+  mes: number,
+  ano: number,
+): Promise<SaldosPorPeriodo> {
+  const base = await calcularSaldosFinanceiros()
+
+  const mesNum = Math.min(12, Math.max(1, Math.floor(mes)))
+  const anoNum = Math.floor(ano)
+  const ultimoDia = new Date(Date.UTC(anoNum, mesNum, 0)).getUTCDate()
+  const dataFimPeriodo = `${anoNum}-${String(mesNum).padStart(2, '0')}-${String(ultimoDia).padStart(2, '0')}`
+  const dataInicioPeriodo = `${anoNum}-${String(mesNum).padStart(2, '0')}-01`
+
+  const contasFechamento = base.contas.map((c) => ({
+    ...c,
+    totalEntradas: 0,
+    totalSaidas: 0,
+    saldoAtual: c.saldoInicial,
+    quantidadeTransacoes: 0,
+  }))
+
+  const txs = await pb.collection('finance_transactions').getFullList<FinanceTransaction>({
+    filter: `data <= "${dataFimPeriodo} 23:59:59"`,
+  })
+
+  for (const tx of txs) {
+    const conta = contasFechamento.find((c) => c.account.id === tx.conta)
+    if (!conta) continue
+    const val = Number(tx.valor || 0)
+    const txData = (tx.data || '').substring(0, 10)
+    const dentroDoMes = txData >= dataInicioPeriodo && txData <= dataFimPeriodo
+    if (tx.tipo === 'entrada') {
+      conta.saldoAtual += val
+      if (dentroDoMes) conta.totalEntradas += val
+    } else if (tx.tipo === 'saida') {
+      conta.saldoAtual -= val
+      if (dentroDoMes) conta.totalSaidas += val
+    }
+    if (dentroDoMes) conta.quantidadeTransacoes += 1
+  }
+
+  let saldoConsolidado = 0
+  let totalEntradasGeral = 0
+  let totalSaidasGeral = 0
+  for (const c of contasFechamento) {
+    saldoConsolidado += c.saldoAtual
+    totalEntradasGeral += c.totalEntradas
+    totalSaidasGeral += c.totalSaidas
+  }
+
+  const competencia = `${anoNum}-${String(mesNum).padStart(2, '0')}`
+  const hoje = new Date()
+  const competAtual = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}`
+  const futuro = competencia > competAtual
+
+  return {
+    contas: contasFechamento,
+    saldoConsolidado,
+    totalEntradasGeral,
+    totalSaidasGeral,
+    competencia,
+    dataFimPeriodo,
+    periodoRotulo: `posição em ${String(ultimoDia).padStart(2, '0')}/${String(mesNum).padStart(2, '0')}/${anoNum}`,
+    futuro,
+  }
+}
+
+// ==========================================
 // CATEGORIAS E SUBCATEGORIAS
 // ==========================================
 

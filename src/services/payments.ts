@@ -372,7 +372,7 @@ export interface SyncAsaasResult {
   detalhes?: Array<{
     asaasPaymentId: string
     paymentId?: string
-    status: 'baixado' | 'already_paid' | 'unmatched'
+    status: 'baixado' | 'already_paid' | 'unmatched' | 'descartado'
     memberId?: string
     memberNome?: string
     mesReferencia?: string
@@ -380,6 +380,7 @@ export interface SyncAsaasResult {
     motivo?: string
     cliente?: string
   }>
+  casos_descartados?: number
 }
 
 export async function syncAsaasPayments(days = 60): Promise<SyncAsaasResult> {
