@@ -1404,10 +1404,9 @@ export default function MemberDetailPage() {
                             {p.status === 'pago' && canEstornarPagamento && (
                               <button
                                 type="button"
-                                disabled={isPagamentoAsaas(p)}
                                 title={
                                   isPagamentoAsaas(p)
-                                    ? 'Cancelamento deve ser feito no Asaas + sincronização'
+                                    ? 'Estornar baixa do Asaas (confira a cobrança no painel do Asaas)'
                                     : 'Estornar pagamento (exige motivo)'
                                 }
                                 onClick={() => setEstornoPayment(p)}

@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
 import { Payment } from '@/types/association'
-import { estornarPagamento, isPagamentoAsaas } from '@/services/estornoPagamento'
+import { estornarPagamento, temCobrancaAsaas } from '@/services/estornoPagamento'
 
 interface Props {
   open: boolean
@@ -32,11 +32,10 @@ export function EstornarPagamentoModal({ open, onOpenChange, payment, onSuccess 
 
   if (!payment) return null
 
-  const bloqueadoAsaas = isPagamentoAsaas(payment)
+  const temAsaas = temCobrancaAsaas(payment)
   const temRecibo = !!(payment as Payment & { numero_recibo?: string }).numero_recibo
 
   const handleConfirm = async () => {
-    if (bloqueadoAsaas) return
     if (!motivo.trim()) {
       toast({
         title: 'Motivo obrigatório',
@@ -50,7 +49,9 @@ export function EstornarPagamentoModal({ open, onOpenChange, payment, onSuccess 
       await estornarPagamento(payment, motivo)
       toast({
         title: 'Pagamento estornado',
-        description: 'O pagamento foi marcado como estornado.',
+        description: temAsaas
+          ? 'O pagamento foi estornado. Confira no painel do Asaas se a cobrança precisa ser cancelada lá.'
+          : 'O pagamento foi marcado como estornado.',
       })
       onOpenChange(false)
       onSuccess()
@@ -77,12 +78,12 @@ export function EstornarPagamentoModal({ open, onOpenChange, payment, onSuccess 
         </DialogHeader>
 
         <div className="space-y-3 py-2 text-xs">
-          {bloqueadoAsaas && (
-            <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-800">
+          {temAsaas && (
+            <div className="flex gap-2 rounded-lg border-2 border-amber-300 bg-amber-50 p-3 text-amber-900 font-medium">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>
-                Cancelamento deve ser feito no Asaas + sincronização. Este pagamento veio do Asaas e
-                não pode ser estornado manualmente.
+                Atenção: esta cobrança existe no Asaas. Após o estorno, confira no painel do Asaas
+                se a cobrança precisa ser cancelada lá — o Asaas NÃO é alterado por este estorno.
               </span>
             </div>
           )}
@@ -103,8 +104,7 @@ export function EstornarPagamentoModal({ open, onOpenChange, payment, onSuccess 
             <Textarea
               value={motivo}
               onChange={(e) => setMotivo(e.target.value)}
-              placeholder="Ex.: lançado por engano"
-              disabled={bloqueadoAsaas}
+              placeholder="Ex.: baixa inválida do Asaas Sync — pagamento já usado em outra competência"
               className="bg-white"
             />
           </div>
@@ -116,7 +116,7 @@ export function EstornarPagamentoModal({ open, onOpenChange, payment, onSuccess 
           </Button>
           <Button
             onClick={handleConfirm}
-            disabled={saving || bloqueadoAsaas || !motivo.trim()}
+            disabled={saving || !motivo.trim()}
             className="bg-red-600 hover:bg-red-700 text-white"
           >
             {saving ? 'Estornando...' : 'Confirmar Estorno'}
