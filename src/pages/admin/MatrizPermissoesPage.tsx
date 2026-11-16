@@ -245,16 +245,19 @@ export const MatrizPermissoesPage: React.FC = () => {
         </CardHeader>
         <CardContent className="p-0">
           <div className="overflow-auto max-h-[65vh] border-t">
-            <table className="w-full min-w-max text-sm border-collapse">
+            <table className="w-full min-w-max text-sm border-separate border-spacing-0">
               <thead className="sticky top-0 z-20 bg-slate-100 shadow-sm">
                 <tr>
                   <th className="sticky left-0 z-30 bg-slate-100 px-3 py-2 text-left font-semibold text-slate-700 min-w-[220px] border-b border-r">
                     Menu
                   </th>
-                  {usuariosFiltrados.map((u) => (
+                  {usuariosFiltrados.map((u, idx) => (
                     <th
                       key={u.id}
-                      className="px-2 py-2 border-b border-l text-center min-w-[110px] max-w-[130px]"
+                      className={cn(
+                        'px-2 py-2 border-b text-center min-w-[110px] max-w-[130px]',
+                        idx > 0 && 'border-l',
+                      )}
                     >
                       <div className="flex flex-col items-center gap-0.5">
                         <span
@@ -310,10 +313,16 @@ export const MatrizPermissoesPage: React.FC = () => {
                         <td className="sticky left-0 z-10 bg-white px-3 py-1.5 border-b border-r text-sm text-slate-700">
                           {m.label}
                         </td>
-                        {usuariosFiltrados.map((u) => {
+                        {usuariosFiltrados.map((u, idx) => {
                           const isAdmin = u.perfil === 'admin'
                           return (
-                            <td key={u.id} className="px-2 py-1.5 border-b border-l text-center">
+                            <td
+                              key={u.id}
+                              className={cn(
+                                'px-2 py-1.5 border-b text-center',
+                                idx > 0 && 'border-l',
+                              )}
+                            >
                               <Checkbox
                                 checked={Boolean(matrix[u.id]?.[m.key])}
                                 disabled={isAdmin}
