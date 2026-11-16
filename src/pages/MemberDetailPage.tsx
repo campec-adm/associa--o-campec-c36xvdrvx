@@ -77,6 +77,8 @@ import {
 } from '@/types/association'
 import { MemberModal } from '@/components/MemberModal'
 import { RegistrarPagamentoManualModal } from '@/components/RegistrarPagamentoManualModal'
+import { EstornarPagamentoModal } from '@/components/EstornarPagamentoModal'
+import { isPagamentoAsaas } from '@/services/estornoPagamento'
 import { MemberExclusaoEtapasModal } from '@/components/MemberExclusaoEtapasModal'
 import { DependentDetailModal } from '@/components/DependentDetailModal'
 import { DocumentUploadModal } from '@/components/DocumentUploadModal'
@@ -152,6 +154,7 @@ export default function MemberDetailPage() {
   const [reciboBusyId, setReciboBusyId] = useState<string | null>(null)
   const [manualPayOpen, setManualPayOpen] = useState(false)
   const [paymentForManual, setPaymentForManual] = useState<Payment | null>(null)
+  const [estornoPayment, setEstornoPayment] = useState<Payment | null>(null)
 
   const fetchAllDetails = useCallback(async () => {
     if (!id) return
@@ -443,6 +446,9 @@ export default function MemberDetailPage() {
   // (admin, analista e atendente). Conciliação Asaas NÃO entra na ficha.
   const canRegistrarPagamento =
     (perfil === 'admin' || perfil === 'analista' || perfil === 'atendente') && !isExcluido
+
+  // Estorno de mensalidade paga: somente admin/analista (mesma regra da tela Mensalidades)
+  const canEstornarPagamento = (perfil === 'admin' || perfil === 'analista') && !isExcluido
 
   // Caminho PRINCIPAL para abrir documento do backend em nova aba: baixa via fetch
   // autenticado dentro do app e abre via URL de blob local (URL.createObjectURL).
@@ -1320,7 +1326,14 @@ export default function MemberDetailPage() {
                         <td className="p-2.5 font-medium">R$ {p.valor.toFixed(2)}</td>
                         <td className="p-2.5 text-slate-500">R$ {(p.desconto || 0).toFixed(2)}</td>
                         <td className="p-2.5">
-                          {p.status === 'pago' ? (
+                          {p.status === 'estornado' ? (
+                            <Badge
+                              title={p.observacao || 'Pagamento estornado'}
+                              className="bg-slate-200 text-slate-700 hover:bg-slate-200"
+                            >
+                              Estornado
+                            </Badge>
+                          ) : p.status === 'pago' ? (
                             <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100">
                               Pago
                             </Badge>
@@ -1386,6 +1399,22 @@ export default function MemberDetailPage() {
                               >
                                 <CheckCircle className="h-3 w-3" />
                                 Registrar Pagamento
+                              </button>
+                            )}
+                            {p.status === 'pago' && canEstornarPagamento && (
+                              <button
+                                type="button"
+                                disabled={isPagamentoAsaas(p)}
+                                title={
+                                  isPagamentoAsaas(p)
+                                    ? 'Cancelamento deve ser feito no Asaas + sincronização'
+                                    : 'Estornar pagamento (exige motivo)'
+                                }
+                                onClick={() => setEstornoPayment(p)}
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-700 hover:text-red-900 bg-red-50 hover:bg-red-100 px-2 py-1 rounded border border-red-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                              >
+                                <RotateCcw className="h-3 w-3" />
+                                Estornar
                               </button>
                             )}
                             {p.status === 'pago' && canRegistrarPagamento ? (
@@ -1559,6 +1588,20 @@ export default function MemberDetailPage() {
         preSelectedPayment={paymentForManual}
         onSuccess={async () => {
           setPaymentForManual(null)
+          if (id) {
+            const fresh = await getMemberPayments(id).catch(() => [])
+            setPayments(fresh)
+          }
+        }}
+      />
+      {/* Modal de estorno de mensalidade paga (motivo obrigatório) */}
+      <EstornarPagamentoModal
+        open={!!estornoPayment}
+        onOpenChange={(open) => {
+          if (!open) setEstornoPayment(null)
+        }}
+        payment={estornoPayment}
+        onSuccess={async () => {
           if (id) {
             const fresh = await getMemberPayments(id).catch(() => [])
             setPayments(fresh)

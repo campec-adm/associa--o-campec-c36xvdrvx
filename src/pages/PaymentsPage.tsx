@@ -60,6 +60,8 @@ import {
 import { useRealtime } from '@/hooks/use-realtime'
 import { UnmatchedAsaasDetailModal } from '@/components/UnmatchedAsaasDetailModal'
 import { RegistrarPagamentoManualModal } from '@/components/RegistrarPagamentoManualModal'
+import { EstornarPagamentoModal } from '@/components/EstornarPagamentoModal'
+import { isPagamentoAsaas } from '@/services/estornoPagamento'
 import { InadimplenciaPanel } from '@/components/InadimplenciaPanel'
 import { getInadimplenciaStats, InadimplenciaStatsResult } from '@/services/payments'
 import { formatCompetenciaExtenso, formatCompetenciaAbrev } from '@/lib/competencia'
@@ -106,6 +108,7 @@ export default function PaymentsPage() {
   // Modais
   const [generateModalOpen, setGenerateModalOpen] = useState(false)
   const [manualPaymentModalOpen, setManualPaymentModalOpen] = useState(false)
+  const [estornoPayment, setEstornoPayment] = useState<Payment | null>(null)
   const [selectedPaymentForManual, setSelectedPaymentForManual] = useState<Payment | null>(null)
   const [viewDocModalOpen, setViewDocModalOpen] = useState(false)
   const [docType, setDocType] = useState<'holerite' | 'boleto' | 'debito' | 'cartao' | 'dinheiro'>(
@@ -446,6 +449,13 @@ export default function PaymentsPage() {
   }
 
   const getStatusBadge = (st: PaymentStatus) => {
+    if (st === 'estornado') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold bg-slate-200 text-slate-700">
+          <X className="h-3 w-3" /> Estornado
+        </span>
+      )
+    }
     if (st === 'pago') {
       return (
         <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold bg-[#E6F7EF] text-[#2E9E6B]">
@@ -979,6 +989,23 @@ export default function PaymentsPage() {
                             </Button>
                           )}
 
+                          {isGestorConciliacao && p.status === 'pago' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={isPagamentoAsaas(p)}
+                              title={
+                                isPagamentoAsaas(p)
+                                  ? 'Cancelamento deve ser feito no Asaas + sincronização'
+                                  : 'Estornar pagamento'
+                              }
+                              onClick={() => setEstornoPayment(p)}
+                              className="h-7 text-[11px] text-red-700 hover:bg-red-50 border-red-200"
+                            >
+                              Estornar
+                            </Button>
+                          )}
+
                           {/* Botões de Visualização do Layout */}
                           {p.forma_cobranca === 'holerite' && (
                             <Button
@@ -1318,6 +1345,19 @@ export default function PaymentsPage() {
         preSelectedMemberId={
           selectedPaymentForManual?.expand?.member?.id || selectedPaymentForManual?.member
         }
+        onSuccess={() => {
+          fetchPaymentsList()
+          fetchInadimplencia()
+        }}
+      />
+
+      {/* Modal: Estorno de pagamento pago (motivo obrigatório) */}
+      <EstornarPagamentoModal
+        open={!!estornoPayment}
+        onOpenChange={(open) => {
+          if (!open) setEstornoPayment(null)
+        }}
+        payment={estornoPayment}
         onSuccess={() => {
           fetchPaymentsList()
           fetchInadimplencia()
