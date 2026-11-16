@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-15T23:34:15.180Z",
+  "generatedAt": "2026-11-16T12:38:40.062Z",
   "collections": [
     {
       "name": "users",
@@ -572,7 +572,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["pago", "pendente", "atrasado"]
+          "selectValues": ["pago", "pendente", "atrasado", "estornado"]
         },
         {
           "name": "forma_cobranca",
