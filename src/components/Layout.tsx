@@ -336,6 +336,12 @@ export default function Layout() {
           icon: FileSpreadsheet,
           roles: ['admin'],
         },
+        {
+          to: '/admin/permissoes',
+          label: 'Matriz de Permissões',
+          icon: KeyRound,
+          roles: ['admin'],
+        },
       ],
     },
   ]
@@ -416,6 +422,7 @@ export default function Layout() {
     if (path.startsWith('/usuarios')) return 'Administração de Usuários'
     if (path.startsWith('/motivos-exclusao')) return 'Motivos de Exclusão'
     if (path.startsWith('/perfis')) return 'Perfis de Usuário'
+    if (path.startsWith('/admin/permissoes')) return 'Matriz de Permissões'
     if (path.startsWith('/exportacao')) return 'Exportação de Dados & Backup'
     if (path.startsWith('/retaguarda/importacao') || path.startsWith('/importacao'))
       return 'Importação de Dados & Carga de Bases'
@@ -797,7 +804,7 @@ export default function Layout() {
         {/* Footer */}
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.295</span>
+            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.296</span>
             <div className="flex items-center gap-4">
               <span className="text-[#2E9E6B] font-medium">● Base conectada</span>
               <a href="#" className="hover:text-slate-700 hover:underline">
