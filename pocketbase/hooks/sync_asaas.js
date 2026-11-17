@@ -715,6 +715,9 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
               paidValue,
               asaasPaymentId,
             )
+            // Marca o id como usado para o passo C (casamento por valor) não
+            // reaproveitar este pagamento em outra pendência em aberto.
+            if (asaasPaymentId) usedAsaasIdMap[asaasPaymentId] = true
             matchedPayment = null
             ambiguityReason = motivo
           }
@@ -784,6 +787,9 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
               paidValue,
             )
             casosDescartados++
+            // Marca o id como usado para o passo C (casamento por valor) não
+            // reaproveitar este pagamento em outra pendência em aberto.
+            if (asaasPaymentId) usedAsaasIdMap[asaasPaymentId] = true
             matchedPayment = null
             ambiguityReason = motivoDescarte
           }
@@ -1782,6 +1788,87 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
               } catch (_) {}
             }
 
+            // REGRA 3 (endurecimento): ANTES de aplicar qualquer baixa vinda do
+            // casamento por VALOR (1.a exato / 1.b tolerância R$ 5) verificar:
+            // (a) REUSO — o asaas_payment_id já baixou outro registro pago?
+            // (b) JANELA DE VENCIMENTO — o vencimento da cobrança pertence à
+            //     competência do registro alvo (ou a descrição cita essa competência)?
+            // Caso contrário: descartar a baixa e mandar para unmatched (conferência
+            // manual) — nunca baixar "a pendência mais antiga em aberto".
+            if (chosenCandidate && !ambiguityReason && asaasPaymentId) {
+              const dbDono = findDbUsedRecord(asaasPaymentId)
+              if (
+                (usedAsaasIdMap[asaasPaymentId] || dbDono) &&
+                (!dbDono || !chosenCandidate || dbDono.id !== chosenCandidate.id)
+              ) {
+                const motivoReuso =
+                  'DESCARTADO: asaas_payment_id ' +
+                  asaasPaymentId +
+                  ' já baixou o registro ' +
+                  (dbDono
+                    ? dbDono.id +
+                      ' (competência ' +
+                      (dbDono.getString('mes_referencia') || '').substring(0, 7) +
+                      ')'
+                    : 'de outra execução') +
+                  '; não baixa nova competência.'
+                registrarDescarte(
+                  motivoReuso,
+                  candidateMember.getString('cpf'),
+                  candidateMember.getString('nome'),
+                  paidValue,
+                  asaasPaymentId,
+                )
+                casosDescartados++
+                usedAsaasIdMap[asaasPaymentId] = true
+                chosenCandidate = null
+                multiMatchedPayments = null
+                ambiguityReason = motivoReuso
+              }
+            }
+            if (
+              chosenCandidate &&
+              !ambiguityReason &&
+              !isFromDescription &&
+              !isFromListDescription &&
+              !isEmAtrasoSemMes
+            ) {
+              const compYmAlvo = (chosenCandidate.getString('mes_referencia') || '').substring(0, 7)
+              const dueSrc = String(
+                paymentData.dueDate || paymentData.originalDueDate || rawDueDate || '',
+              )
+              const dM = dueSrc.match(/^(\d{4})-(\d{2})/)
+              const dueYm = dM ? dM[1] + '-' + dM[2] : ''
+              let descCitaAlvo = false
+              if (compYmAlvo && descInfo.competencias) {
+                for (let dc = 0; dc < descInfo.competencias.length; dc++) {
+                  if (descInfo.competencias[dc].yearMonth === compYmAlvo) {
+                    descCitaAlvo = true
+                    break
+                  }
+                }
+              }
+              if (compYmAlvo && dueYm && dueYm !== compYmAlvo && !descCitaAlvo) {
+                const motivoJanela =
+                  'DESCARTADO: vencimento da cobrança (' +
+                  dueYm +
+                  ') não pertence à competência ' +
+                  compYmAlvo +
+                  ' e a descrição não cita essa competência — segue para conferência manual.'
+                registrarDescarte(
+                  motivoJanela,
+                  candidateMember.getString('cpf'),
+                  candidateMember.getString('nome'),
+                  paidValue,
+                  asaasPaymentId,
+                )
+                casosDescartados++
+                chosenCandidate = null
+                multiMatchedPayments = null
+                ambiguityReason = motivoJanela
+              }
+            }
+
             if (chosenCandidate && !ambiguityReason) {
               matchedPayment = chosenCandidate
               // Armazenar lista múltipla no mapa externo para baixa conjunta no passo E
@@ -1900,9 +1987,13 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
             record.set('event', paymentData.status || 'RECEIVED')
             if (rawDescription) record.set('description', rawDescription)
 
+            // Reabre na fila registros que antes foram conciliados por engano e
+            // agora voltaram como DESCARTADO (reuso de id / vencimento de outra
+            // competência): precisam aparecer na conferência manual.
             if (
-              record.getString('status') !== 'conciliado' &&
-              record.getString('status') !== 'ignorado'
+              record.getString('status') !== 'ignorado' &&
+              (record.getString('status') !== 'conciliado' ||
+                String(ambiguityReason || '').indexOf('DESCARTADO') === 0)
             ) {
               record.set('status', 'pendente')
             }
