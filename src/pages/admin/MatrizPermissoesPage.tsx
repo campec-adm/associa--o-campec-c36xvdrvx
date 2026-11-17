@@ -246,16 +246,17 @@ export const MatrizPermissoesPage: React.FC = () => {
         <CardContent className="p-0">
           <div className="overflow-auto max-h-[65vh] border-t">
             <table className="w-full min-w-max text-sm border-separate border-spacing-0">
-              <thead className="sticky top-0 z-20 bg-slate-100 shadow-sm">
+              <thead>
                 <tr>
-                  <th className="sticky left-0 z-30 bg-slate-100 px-3 py-2 text-left font-semibold text-slate-700 min-w-[220px] border-b shadow-[inset_-1px_0_0_#e2e8f0,4px_0_8px_-2px_rgba(0,0,0,0.15)]">
+                  {/* Sticky vertical em cada <th>: o Chrome ignora sticky no <thead> inteiro */}
+                  <th className="sticky left-0 top-0 z-40 bg-slate-100 px-3 py-2 text-left font-semibold text-slate-700 min-w-[220px] border-b shadow-[inset_-1px_0_0_#e2e8f0,4px_0_8px_-2px_rgba(0,0,0,0.15)]">
                     Menu
                   </th>
                   {usuariosFiltrados.map((u, idx) => (
                     <th
                       key={u.id}
                       className={cn(
-                        'px-2 py-2 border-b text-center min-w-[110px] max-w-[130px]',
+                        'sticky top-0 z-30 bg-slate-100 px-2 py-2 border-b text-center min-w-[110px] max-w-[130px]',
                         idx > 0 && 'border-l',
                       )}
                     >
@@ -300,7 +301,7 @@ export const MatrizPermissoesPage: React.FC = () => {
                     <tr className="bg-slate-50">
                       <td
                         colSpan={usuariosFiltrados.length + 1}
-                        className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b"
+                        className="relative left-0 sticky z-10 bg-slate-50 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b"
                       >
                         <span className="flex items-center gap-1.5">
                           <UsersIcon className="h-3 w-3" />
