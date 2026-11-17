@@ -205,8 +205,8 @@ export const MatrizPermissoesPage: React.FC = () => {
   }
 
   return (
-    <div className="space-y-4">
-      <Card>
+    <div className="min-w-0 space-y-4">
+      <Card className="min-w-0 overflow-hidden">
         <CardHeader className="pb-3">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2">
@@ -244,7 +244,7 @@ export const MatrizPermissoesPage: React.FC = () => {
           </div>
         </CardHeader>
         <CardContent className="p-0">
-          <div className="overflow-auto max-h-[65vh] border-t">
+          <div className="isolate max-w-full overflow-auto max-h-[65vh] border-t">
             <table className="w-full min-w-max text-sm border-separate border-spacing-0">
               <thead>
                 <tr>
@@ -301,7 +301,7 @@ export const MatrizPermissoesPage: React.FC = () => {
                     <tr className="bg-slate-50">
                       <td
                         colSpan={usuariosFiltrados.length + 1}
-                        className="relative left-0 sticky z-10 bg-slate-50 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b"
+                        className="sticky left-0 z-10 bg-slate-50 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b"
                       >
                         <span className="flex items-center gap-1.5">
                           <UsersIcon className="h-3 w-3" />

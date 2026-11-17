@@ -752,7 +752,7 @@ export default function Layout() {
         </div>
       )}
       {/* Main Content Area */}
-      <div className="flex flex-1 flex-col md:pl-[260px]">
+      <div className="flex min-w-0 flex-1 flex-col md:pl-[260px]">
         {/* Top Header (64px) */}
         <header className="sticky top-0 z-20 flex h-16 w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur shadow-sm sm:px-6">
           <div className="flex items-center gap-3">
@@ -790,7 +790,7 @@ export default function Layout() {
         </header>
 
         {/* Page Content View with smooth animation */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 animate-fade-in">
+        <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8 animate-fade-in">
           <Outlet />
         </main>
 
@@ -804,7 +804,7 @@ export default function Layout() {
         {/* Footer */}
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.306</span>
+            <span>SACCAMPEC — Sistema de Gestão de Associação &bull; Versão 0.0.307</span>
             <div className="flex items-center gap-4">
               <span className="text-[#2E9E6B] font-medium">● Base conectada</span>
               <a href="#" className="hover:text-slate-700 hover:underline">
