@@ -158,6 +158,8 @@ routerAdd('POST', '/backend/v1/portal/identificar', (e) => {
 
   // 4. Retorno seguro e estrito
   // Inclui telefone e email para exibição e edição no agendamento do portal (decisão do usuário)
+  // e valormensal para preservar o "direito adquirido" na Atualização Cadastral
+  // (não é exibido nem editável pelo associado no portal; só flui para a solicitação).
   return e.json(200, {
     success: true,
     member: {
@@ -168,6 +170,7 @@ routerAdd('POST', '/backend/v1/portal/identificar', (e) => {
       adesao: member.getString('adesao') || '',
       telefone: member.getString('telefone') || '',
       email: member.getString('email') || '',
+      valormensal: member.getFloat('valormensal') || 0,
     },
     adimplencia: {
       isAdimplente: isAdimplente,

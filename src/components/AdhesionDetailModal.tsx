@@ -45,6 +45,8 @@ import {
   AdhesionDataUrls,
 } from '@/services/adhesionPdfService'
 import { useAuth } from '@/contexts/AuthContext'
+import { normalizeCpf as normalizeCpfLib } from '@/lib/cpf'
+import pb from '@/lib/pocketbase/client'
 import { toast } from '@/hooks/use-toast'
 import { printDedicatedHtml } from '@/lib/printHelper'
 import { openBackendFileUrl } from '@/lib/publicUrls'
@@ -73,6 +75,14 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
   // Valor mensal da adesão (padrão 105): gravado no cadastro na homologação;
   // editável pelo atendente/diretor no balcão antes de aprovar a ficha.
   const [valorMensal, setValorMensal] = useState('105')
+  // Direito adquirido (recadastramento): valor JÁ gravado no associado em members.
+  // Recadastramento não recalcula valor — preserva o atual, mesmo se a ficha antiga
+  // veio do portal sem valormensal (gravada como 0).
+  const [valorAssociado, setValorAssociado] = useState<number | null>(null)
+  const [buscandoValorAssociado, setBuscandoValorAssociado] = useState(false)
+  const isRecadastramento = request?.modo === 'recadastramento'
+  const [justificativaValor, setJustificativaValor] = useState('')
+  const [valorAlterado, setValorAlterado] = useState(false)
   const [isPrinting, setIsPrinting] = useState(false)
   // Ocupado enquanto anexo é baixado (blob) para abrir em nova aba
   const [attachmentBusy, setAttachmentBusy] = useState<string | null>(null)
@@ -104,8 +114,44 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
   }, [dependentes])
 
   React.useEffect(() => {
-    if (isOpen) setValorMensal(String(request?.valormensal ?? 105))
+    if (isOpen) {
+      setValorMensal(String(request?.valormensal ?? 105))
+      setJustificativaValor('')
+      setValorAlterado(false)
+    }
   }, [isOpen, request])
+
+  // Recadastramento: buscar o valormensal ATUAL do associado em members (por CPF)
+  // e usá-lo como valor do campo, pois é o "direito adquirido" dele — não 0 da ficha
+  // antiga e não o padrão 105.
+  React.useEffect(() => {
+    if (!isOpen || !request || !isRecadastramento) return
+    const cleanCpf = normalizeCpfLib(request.cpf)
+    if (!cleanCpf || cleanCpf.length !== 11) return
+    let cancelled = false
+    setBuscandoValorAssociado(true)
+    pb.collection('members')
+      .getFirstListItem(`cpf ~ '${cleanCpf}'`)
+      .then((m) => {
+        if (cancelled) return
+        const v = Number((m as unknown as { valormensal?: number })?.valormensal ?? 0)
+        setValorAssociado(v > 0 ? v : null)
+        // Preenche o campo com o valor real do associado (não 0, não 105)
+        setValorMensal(v > 0 ? String(v) : String(request.valormensal ?? 105))
+      })
+      .catch(() => {
+        if (cancelled) return
+        // Associado não localizado: mantém comportamento anterior
+        setValorAssociado(null)
+        setValorMensal(String(request.valormensal ?? 105))
+      })
+      .finally(() => {
+        if (!cancelled) setBuscandoValorAssociado(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isOpen, request, isRecadastramento])
 
   if (!request) return null
 
@@ -244,6 +290,17 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
 
   // Ação 3: Admin homologa definitivamente (ÚNICA que grava member, dependentes e gera PDF)
   const handleApprove = async () => {
+    // Direito adquirido (recadastramento): alterar o valor mensal exige justificativa
+    if (isRecadastramento && valorAlterado && !justificativaValor.trim()) {
+      toast({
+        title: 'Justificativa obrigatória',
+        description:
+          'Informe a justificativa da alteração do valor mensal (direito adquirido) antes de homologar.',
+        variant: 'destructive',
+      })
+      return
+    }
+
     if (
       !window.confirm(
         `Confirma a 2ª APROVAÇÃO / HOMOLOGAÇÃO desta ficha para ${request.nome}? Os dados serão salvos definitivamente no sistema (associado, dependentes e arquivamento da ficha).`,
@@ -254,10 +311,15 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
 
     setIsApproving(true)
     try {
+      // Justificativa da alteração do valor vai anexada à observação da homologação (auditoria)
+      const obsHomologacao = [observacaoEtapa, justificativaValor.trim()]
+        .filter((s) => s.trim().length > 0)
+        .map((s) => s.trim())
+        .join(' | ')
       const { archiveResult } = await approveAdhesionRequest(
         request,
         userName,
-        observacaoEtapa,
+        obsHomologacao,
         Number(valorMensal) || 105,
       )
       const archivedMsg =
@@ -600,22 +662,63 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
                 </Badge>
               </div>
 
-              {/* Valor mensal a gravar no cadastro (padrão 105). Editável antes
-                  da homologação; não altera o valor das cobranças geradas. */}
+              {/* Valor mensal a gravar no cadastro. Em recadastramento é o
+                  "direito adquirido" (valor atual do associado em members), preenchido
+                  automaticamente; editável somente com justificativa. Em adesão,
+                  calculado pela ficha (padrão 105). Não altera o valor das cobranças. */}
               {!isFinalizado && (
-                <div>
+                <div className="col-span-2 sm:col-span-3 space-y-1">
                   <Label htmlFor="adhesion-valor-mensal" className="text-slate-500 block">
                     Valor Mensal (cadastro):
+                    {isRecadastramento && (
+                      <span className="ml-1.5 text-[10px] font-semibold text-teal-700 bg-teal-50 border border-teal-200 rounded px-1.5 py-0.5 uppercase tracking-wide">
+                        Direito adquirido
+                      </span>
+                    )}
                   </Label>
-                  <Input
-                    id="adhesion-valor-mensal"
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    className="h-7 text-xs mt-0.5"
-                    value={valorMensal}
-                    onChange={(e) => setValorMensal(e.target.value)}
-                  />
+                  {buscandoValorAssociado ? (
+                    <div className="h-7 flex items-center gap-1.5 text-xs text-slate-400">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Buscando valor atual do associado...
+                    </div>
+                  ) : (
+                    <>
+                      <Input
+                        id="adhesion-valor-mensal"
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        className="h-7 text-xs mt-0.5"
+                        value={valorMensal}
+                        onChange={(e) => {
+                          setValorMensal(e.target.value)
+                          // Em recadastramento, alteração do direito adquirido exige justificativa
+                          if (isRecadastramento) setValorAlterado(true)
+                        }}
+                      />
+                      {isRecadastramento && (
+                        <p className="text-[11px] text-teal-700 bg-teal-50 border border-teal-100 rounded px-2 py-1">
+                          <ShieldCheck className="h-3 w-3 inline mr-1 -mt-0.5" />
+                          Em atualização cadastral o valor mensal é{' '}
+                          <strong>direito adquirido</strong>: o sistema preserva o valor já gravado
+                          no cadastro do associado
+                          {valorAssociado !== null && (
+                            <strong> (R$ {valorAssociado.toFixed(2).replace('.', ',')})</strong>
+                          )}
+                          . Altere somente se houver justificativa aprovada pela Diretoria.
+                        </p>
+                      )}
+                      {isRecadastramento && valorAlterado && (
+                        <Textarea
+                          placeholder="Justificativa da alteração do valor mensal (obrigatória se alterar o direito adquirido)..."
+                          value={justificativaValor}
+                          onChange={(e) => setJustificativaValor(e.target.value)}
+                          rows={2}
+                          className="text-xs bg-white"
+                        />
+                      )}
+                    </>
+                  )}
                 </div>
               )}
 

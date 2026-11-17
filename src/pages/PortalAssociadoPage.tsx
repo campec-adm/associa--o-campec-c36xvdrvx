@@ -28,7 +28,7 @@ import { PortalAgendamentoModal } from '@/components/portal/PortalAgendamentoMod
 import { PortalRequerimentoBeneficioModal } from '@/components/portal/PortalRequerimentoBeneficioModal'
 import { PortalAtualizacaoCadastralModal } from '@/components/portal/PortalAtualizacaoCadastralModal'
 import { PortalSolicitarExclusaoModal } from '@/components/portal/PortalSolicitarExclusaoModal'
-import { BenefitRequestTipo } from '@/types/association'
+import { BenefitRequestTipo, PortalIdentifiedMember } from '@/types/association'
 
 export default function PortalAssociadoPage() {
   // Estado da Identificação
@@ -38,17 +38,10 @@ export default function PortalAssociadoPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   // Estado do Associado Identificado
-  // Contém nome, cpf, categoria, adimplência, e agora telefone/email para edição no agendamento
+  // Contém nome, cpf, categoria, adimplência, telefone/email para edição no agendamento
+  // e valormensal (direito adquirido, usado na Atualização Cadastral).
   const [session, setSession] = useState<{
-    member: {
-      id: string
-      nome: string
-      cpf: string
-      categoria: number
-      adesao?: string
-      telefone?: string
-      email?: string
-    }
+    member: PortalIdentifiedMember
     adimplencia: {
       isAdimplente: boolean
       atrasadosCount: number

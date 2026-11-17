@@ -97,6 +97,7 @@ export interface PortalAtualizacaoCadastralInput {
   telefone?: string
   email?: string
   categoria?: number
+  valormensal?: number
   endereco?: string
   numero?: string
   compl?: string
@@ -453,6 +454,12 @@ export async function submitAtualizacaoCadastralPortal(input: PortalAtualizacaoC
   if (input.cep) formData.append('cep', input.cep.trim())
 
   if (input.formadesconto) formData.append('formadesconto', String(input.formadesconto))
+  // Direito adquirido: preservar o valormensal JÁ gravado no associado em members
+  // (modo recadastramento não recalcula valor). Sem isto, o PocketBase grava o
+  // padrão 0 e a retaguarda vê 0 na conferência da ficha.
+  if (input.valormensal !== undefined) {
+    formData.append('valormensal', String(input.valormensal))
+  }
   if (input.banco) formData.append('banco', input.banco.trim())
   if (input.agencia) formData.append('agencia', input.agencia.trim())
   if (input.dgagen) formData.append('dgagen', input.dgagen.trim())

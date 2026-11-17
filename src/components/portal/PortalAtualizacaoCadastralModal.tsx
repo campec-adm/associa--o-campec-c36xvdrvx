@@ -26,6 +26,7 @@ interface PortalAtualizacaoCadastralModalProps {
     nome: string
     cpf: string
     categoria?: number
+    valormensal?: number
   }
 }
 
@@ -144,6 +145,7 @@ export function PortalAtualizacaoCadastralModal({
         cpf: member.cpf,
         nome: member.nome,
         categoria: member.categoria,
+        valormensal: member.valormensal,
         telefone: telefone.trim(),
         email: email.trim(),
         cep: cep.trim(),

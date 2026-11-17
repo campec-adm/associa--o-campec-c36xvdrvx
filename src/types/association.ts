@@ -470,6 +470,19 @@ export interface UnmatchedAsaasPayment {
   }
 }
 
+/** Sessão do Portal do Associado (dados retornados pelo /portal/identificar) */
+export interface PortalIdentifiedMember {
+  id: string
+  nome: string
+  cpf: string
+  categoria: number
+  adesao?: string
+  telefone?: string
+  email?: string
+  /** Valor mensal vigente (direito adquirido) — usado na Atualização Cadastral */
+  valormensal?: number
+}
+
 export interface AdhesionRequest {
   id: string
   modo: AdhesionModo
