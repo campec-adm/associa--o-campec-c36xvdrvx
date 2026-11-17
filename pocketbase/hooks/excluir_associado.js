@@ -128,6 +128,36 @@ routerAdd('POST', '/backend/v1/members/excluir', (e) => {
         try {
           const solicRec = txApp.findRecordById('solicitacoes_exclusao', rawSolicitacaoId)
           if (solicRec) {
+            // Arquivar o pedido original na ficha do excluído:
+            // copia assinatura/documento da solicitação e grava solicitacao_id
+            try {
+              excluidoRec.set('solicitacao_id', rawSolicitacaoId)
+              const fsys = txApp.newFilesystem()
+              const campos = ['assinatura', 'documento']
+              for (let c = 0; c < campos.length; c++) {
+                const campo = campos[c]
+                const filename = solicRec.getString(campo)
+                if (!filename) continue
+                try {
+                  const sourceKey = solicRec.baseFilesPath() + '/' + filename
+                  const reader = fsys.getReader(sourceKey)
+                  const fileObj = $files.newFileFromReader(reader, filename)
+                  excluidoRec.set(campo, fileObj)
+                } catch (fileErr) {
+                  console.warn(
+                    '[excluir_associado] Falha ao copiar ' + campo + ' da solicitacao:',
+                    fileErr,
+                  )
+                }
+              }
+              txApp.save(excluidoRec)
+            } catch (archErr) {
+              console.warn(
+                '[excluir_associado] Falha ao arquivar pedido na ficha do excluido:',
+                archErr,
+              )
+            }
+
             solicRec.set('status', 'atendida')
             solicRec.set('atendido_por', operadorNome)
             solicRec.set('atendido_em', new Date().toISOString())

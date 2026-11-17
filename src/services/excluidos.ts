@@ -1,6 +1,7 @@
 import pb from '@/lib/pocketbase/client'
-import { Excluido, Member } from '@/types/association'
+import { Excluido, Member, SolicitacaoExclusao } from '@/types/association'
 import { normalizeCpf, normalizeControle } from '@/lib/cpf'
+import { toPublicBackendUrl } from '@/lib/publicUrls'
 
 export interface GetExcluidosParams {
   page?: number
@@ -139,6 +140,32 @@ export async function getExcluidoById(id: string): Promise<Excluido> {
 }
 
 /**
+ * URL pública (backend) do arquivo de assinatura ou documento arquivado na ficha do excluído
+ * (copiado do pedido de exclusão do portal na efetivação).
+ */
+export function getExcluidoFileUrl(record: Excluido, field: 'assinatura' | 'documento'): string {
+  const filename = record[field]
+  if (!filename) return ''
+  return toPublicBackendUrl(pb.files.getURL(record as unknown as Record<string, unknown>, filename))
+}
+
+/**
+ * Carrega o pedido de exclusão original arquivado (solicitacoes_exclusao) de um excluído,
+ * a partir do solicitacao_id gravado na efetivação. Retorna null quando não há pedido vínculado.
+ */
+export async function getSolicitacaoDoExcluido(
+  solicitacaoId: string,
+): Promise<SolicitacaoExclusao | null> {
+  if (!solicitacaoId) return null
+  try {
+    return await pb.collection('solicitacoes_exclusao').getOne<SolicitacaoExclusao>(solicitacaoId)
+  } catch (err) {
+    console.warn('[getSolicitacaoDoExcluido] Pedido não encontrado:', solicitacaoId, err)
+    return null
+  }
+}
+
+/**
  * Busca registro em `excluidos` por CPF exato ou normalizado.
  */
 export async function findExcluidoByCpf(cpf: string): Promise<Excluido | null> {
@@ -233,6 +260,8 @@ export async function createExcluido(data: Partial<Excluido>): Promise<Excluido>
  * 2. Se o endpoint retornar erro de rota ou não estiver disponível, realiza a sequência
  *    create-then-delete segura: cria em `excluidos` e SOMENTE APÓS sucesso remove de `members`.
  *    Se o create falhar, NÃO remove de members e lança o erro.
+ * Os arquivos assinatura/documento do pedido de exclusão são copiados no backend
+ * (endpoint /backend/v1/members/excluir) — ver pocketbase/hooks/excluir_associado.js.
  */
 export async function transferMemberToExcluidos(params: {
   member: Member
@@ -333,6 +362,7 @@ export async function transferMemberToExcluidos(params: {
     usuario_sistema: member.usuario_sistema,
     perfil: member.perfil,
     verificacoes_exclusao: verificacoesExclusao || '',
+    solicitacao_id: solicitacaoId || '',
   }
 
   // ETAPA 1: Criar na coleção excluidos

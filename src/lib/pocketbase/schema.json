@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-17T16:20:33.401Z",
+  "generatedAt": "2026-11-17T17:29:34.669Z",
   "collections": [
     {
       "name": "users",
@@ -2008,6 +2008,24 @@
         },
         {
           "name": "verificacoes_exclusao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "assinatura",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "documento",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "solicitacao_id",
           "type": "text",
           "required": false,
           "system": false

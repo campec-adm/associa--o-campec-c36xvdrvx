@@ -197,6 +197,10 @@ export interface Excluido {
   perfil?: PerfilType
   verificacoes_exclusao?: string
   verificacoes_resumo?: string
+  /** Pedido de exclusão do portal arquivado na ficha (copiado na efetivação) */
+  assinatura?: string
+  documento?: string
+  solicitacao_id?: string
   created: string
   updated: string
 }

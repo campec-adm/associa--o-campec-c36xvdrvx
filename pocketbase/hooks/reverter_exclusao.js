@@ -140,7 +140,23 @@ routerAdd('POST', '/backend/v1/excluidos/reverter', (e) => {
       txApp.save(memberRec)
       restoredMemberId = memberRec.id
 
-      // 3. Remover de excluidos
+      // 3. Se havia pedido de exclusão do portal vínculado, reabrir como aprovada_2
+      //    (antes da efetivação) para que os anexos sigam disponíveis na fila.
+      const solId = excluidoRecord.getString('solicitacao_id')
+      if (solId) {
+        try {
+          const solicRec = txApp.findRecordById('solicitacoes_exclusao', solId)
+          if (solicRec && solicRec.getString('status') === 'atendida') {
+            solicRec.set('status', 'aprovada_2')
+            solicRec.set('excluido_id', '')
+            txApp.save(solicRec)
+          }
+        } catch (solErr) {
+          console.warn('[reverter_exclusao] Falha ao reabrir solicitacao de exclusao:', solErr)
+        }
+      }
+
+      // 4. Remover de excluidos
       txApp.delete(excluidoRecord)
     })
 
