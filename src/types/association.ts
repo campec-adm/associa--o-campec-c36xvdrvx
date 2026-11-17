@@ -83,7 +83,13 @@ export interface Member {
   updated: string
 }
 
-export type SolicitacaoExclusaoStatus = 'pendente' | 'atendida' | 'recusada'
+export type SolicitacaoExclusaoStatus =
+  | 'pendente'
+  | 'atendida'
+  | 'recusada'
+  | 'em_revisao'
+  | 'aprovada_1'
+  | 'aprovada_2'
 
 export interface SolicitacaoExclusao {
   id: string
@@ -124,6 +130,24 @@ export interface SolicitacaoExclusao {
   atendido_em?: string
   motivo_recusa?: string
   excluido_id?: string
+
+  // Estágio 1: Revisão (retaguarda conferência — pendências NÃO bloqueiam)
+  revisado_por?: string
+  data_revisao?: string
+  revisao_observacao?: string
+
+  // Estágio 2: 1ª Aprovação
+  aprovacao1_status?: 'pendente' | 'aprovada' | 'reprovada'
+  aprovacao1_por?: string
+  aprovacao1_data?: string
+  aprovacao1_observacao?: string
+
+  // Estágio 3: 2ª Aprovação (habilita efetivação)
+  aprovacao2_status?: 'pendente' | 'aprovada' | 'reprovada'
+  aprovacao2_por?: string
+  aprovacao2_data?: string
+  aprovacao2_observacao?: string
+
   assinatura?: string
   documento?: string
   created: string

@@ -15,6 +15,10 @@ import {
   PenTool,
   FileText,
   FileCheck,
+  Eye,
+  ThumbsUp,
+  Gavel,
+  History,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -42,6 +46,9 @@ import {
   getSolicitacoesExclusao,
   atualizarStatusSolicitacao,
   getSolicitacaoFileUrl,
+  avancarEstagioSolicitacao,
+  getEstagioAtual,
+  FLUXO_ESTAGIOS,
 } from '@/services/solicitacoesExclusao'
 import { getMemberById } from '@/services/members'
 import { formatCpf } from '@/lib/cpf'
@@ -61,10 +68,18 @@ export function FilaSolicitacoesExclusaoSection({
 
   const [solicitacoes, setSolicitacoes] = useState<SolicitacaoExclusao[]>([])
   const [loading, setLoading] = useState(true)
-  const [statusFilter, setStatusFilter] = useState<'pendente' | 'atendida' | 'recusada' | 'todos'>(
-    'pendente',
-  )
+  const [statusFilter, setStatusFilter] = useState<
+    'ativos' | 'em_revisao' | 'aprovada_1' | 'aprovada_2' | 'atendida' | 'recusada' | 'todos'
+  >('ativos')
   const [search, setSearch] = useState('')
+
+  // Diálogo de avanço de estágio (Revisão / 1ª Aprovação / 2ª Aprovação)
+  const [dialogAvancarOpen, setDialogAvancarOpen] = useState(false)
+  const [solicitacaoParaAvancar, setSolicitacaoParaAvancar] = useState<SolicitacaoExclusao | null>(
+    null,
+  )
+  const [observacaoEstagio, setObservacaoEstagio] = useState('')
+  const [salvandoEstagio, setSalvandoEstagio] = useState(false)
 
   // Modal de Exclusão em Etapas para atender solicitação
   const [modalAtenderOpen, setModalAtenderOpen] = useState(false)
@@ -157,6 +172,48 @@ export function FilaSolicitacoesExclusaoSection({
     setDialogRecusarOpen(true)
   }
 
+  const handleAbrirAvancar = (sol: SolicitacaoExclusao) => {
+    setSolicitacaoParaAvancar(sol)
+    setObservacaoEstagio('')
+    setDialogAvancarOpen(true)
+  }
+
+  const handleConfirmarAvancar = async () => {
+    if (!solicitacaoParaAvancar) return
+    const estagio = getEstagioAtual(solicitacaoParaAvancar.status)
+    if (!estagio || !estagio.proximo) return
+
+    setSalvandoEstagio(true)
+    try {
+      const opNome = user?.nome_completo || user?.name || user?.email || 'Operador'
+      const destino = estagio.proximo as 'em_revisao' | 'aprovada_1' | 'aprovada_2'
+      await avancarEstagioSolicitacao({
+        id: solicitacaoParaAvancar.id,
+        destino,
+        operadorNome: opNome,
+        observacao: observacaoEstagio.trim(),
+      })
+
+      const proximoLabel =
+        FLUXO_ESTAGIOS.find((e) => e.status === estagio.proximo)?.label || estagio.proximo
+      toast({
+        title: `Estágio avançado: ${proximoLabel}`,
+        description: `Pedido de ${solicitacaoParaAvancar.member_nome} registrado em ${proximoLabel}.`,
+      })
+
+      setDialogAvancarOpen(false)
+      fetchSolicitacoes()
+    } catch (err: unknown) {
+      toast({
+        title: 'Erro ao avançar estágio',
+        description: err instanceof Error ? err.message : 'Falha ao registrar o estágio.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSalvandoEstagio(false)
+    }
+  }
+
   const handleConfirmarRecusa = async () => {
     if (!solicitacaoParaRecusar) return
     if (!motivoRecusa.trim()) {
@@ -196,7 +253,9 @@ export function FilaSolicitacoesExclusaoSection({
     }
   }
 
-  const pendentesCount = solicitacoes.filter((s) => s.status === 'pendente').length
+  const emAndamentoCount = solicitacoes.filter((s) =>
+    ['pendente', 'em_revisao', 'aprovada_1', 'aprovada_2'].includes(s.status),
+  ).length
 
   return (
     <div className="space-y-4">
@@ -209,15 +268,15 @@ export function FilaSolicitacoesExclusaoSection({
           <div>
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
               Fila de Solicitações do Portal
-              {pendentesCount > 0 && (
+              {emAndamentoCount > 0 && (
                 <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-xs">
-                  {pendentesCount} pendente(s)
+                  {emAndamentoCount} em andamento
                 </Badge>
               )}
             </h3>
             <p className="text-xs text-slate-500">
-              Pedidos de desfiliação enviados online pelos associados aguardando conferência e
-              efetivação da Diretoria
+              Pedidos de desfiliação enviados online pelos associados — fluxo Revisão → 1ª Aprovação
+              → 2ª Aprovação → Efetivação
             </p>
           </div>
         </div>
@@ -229,11 +288,23 @@ export function FilaSolicitacoesExclusaoSection({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value="ativos" className="text-xs">
+                  Em andamento (todos os estágios)
+                </SelectItem>
                 <SelectItem value="pendente" className="text-xs">
-                  Pendentes
+                  Pedidos Recebidos
+                </SelectItem>
+                <SelectItem value="em_revisao" className="text-xs">
+                  Em Revisão
+                </SelectItem>
+                <SelectItem value="aprovada_1" className="text-xs">
+                  1ª Aprovação
+                </SelectItem>
+                <SelectItem value="aprovada_2" className="text-xs">
+                  2ª Aprovação
                 </SelectItem>
                 <SelectItem value="atendida" className="text-xs">
-                  Atendidas
+                  Atendidas / Efetivadas
                 </SelectItem>
                 <SelectItem value="recusada" className="text-xs">
                   Recusadas
@@ -303,11 +374,17 @@ export function FilaSolicitacoesExclusaoSection({
                       <span className="font-mono text-xs text-slate-500">
                         CPF: {formatCpf(sol.member_cpf)}
                       </span>
-                      {sol.status === 'pendente' && (
-                        <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[11px]">
-                          Pendente
-                        </Badge>
-                      )}
+                      {(() => {
+                        const estagio = getEstagioAtual(sol.status)
+                        if (estagio) {
+                          const badgeCls =
+                            estagio.status === 'aprovada_2'
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300 text-[11px]'
+                              : 'bg-amber-100 text-amber-900 border-amber-300 text-[11px]'
+                          return <Badge className={badgeCls}>{estagio.label}</Badge>
+                        }
+                        return null
+                      })()}
                       {sol.status === 'atendida' && (
                         <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[11px]">
                           Atendida / Efetivada
@@ -322,6 +399,71 @@ export function FilaSolicitacoesExclusaoSection({
                         • Solicitado em {dataCriacaoFmt}
                       </span>
                     </div>
+
+                    {/* Trilha do fluxo: Revisão → 1ª Aprovação → 2ª Aprovação */}
+                    {['pendente', 'em_revisao', 'aprovada_1', 'aprovada_2'].includes(
+                      sol.status,
+                    ) && (
+                      <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
+                        {FLUXO_ESTAGIOS.map((e, i) => {
+                          const idxAtual = FLUXO_ESTAGIOS.findIndex((x) => x.status === sol.status)
+                          const feito = i < idxAtual
+                          const atual = i === idxAtual
+                          return (
+                            <React.Fragment key={e.status}>
+                              {i > 0 && <span className="text-slate-300">→</span>}
+                              <span
+                                className={
+                                  atual
+                                    ? 'px-1.5 py-0.5 rounded font-bold bg-teal-100 text-teal-900 border border-teal-300'
+                                    : feito
+                                      ? 'px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : 'px-1.5 py-0.5 rounded bg-slate-50 text-slate-400 border border-slate-200'
+                                }
+                              >
+                                {e.label}
+                              </span>
+                            </React.Fragment>
+                          )
+                        })}
+                      </div>
+                    )}
+
+                    {/* Histórico de estágios: quem, quando e observação */}
+                    {(sol.revisado_por || sol.aprovacao1_por || sol.aprovacao2_por) && (
+                      <div className="space-y-0.5">
+                        {sol.revisado_por && (
+                          <div className="text-[11px] text-slate-500">
+                            <Eye className="h-3 w-3 inline mr-1 text-teal-700" />
+                            Revisão: <strong>{sol.revisado_por}</strong>
+                            {sol.data_revisao
+                              ? ` em ${new Date(sol.data_revisao).toLocaleDateString('pt-BR')}`
+                              : ''}
+                            {sol.revisao_observacao ? ` — "${sol.revisao_observacao}"` : ''}
+                          </div>
+                        )}
+                        {sol.aprovacao1_por && (
+                          <div className="text-[11px] text-slate-500">
+                            <ThumbsUp className="h-3 w-3 inline mr-1 text-teal-700" />
+                            1ª Aprovação: <strong>{sol.aprovacao1_por}</strong>
+                            {sol.aprovacao1_data
+                              ? ` em ${new Date(sol.aprovacao1_data).toLocaleDateString('pt-BR')}`
+                              : ''}
+                            {sol.aprovacao1_observacao ? ` — "${sol.aprovacao1_observacao}"` : ''}
+                          </div>
+                        )}
+                        {sol.aprovacao2_por && (
+                          <div className="text-[11px] text-slate-500">
+                            <Gavel className="h-3 w-3 inline mr-1 text-teal-700" />
+                            2ª Aprovação: <strong>{sol.aprovacao2_por}</strong>
+                            {sol.aprovacao2_data
+                              ? ` em ${new Date(sol.aprovacao2_data).toLocaleDateString('pt-BR')}`
+                              : ''}
+                            {sol.aprovacao2_observacao ? ` — "${sol.aprovacao2_observacao}"` : ''}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     <div className="text-xs text-slate-700 space-y-1">
                       <div>
@@ -415,27 +557,59 @@ export function FilaSolicitacoesExclusaoSection({
                     </div>
                   </div>
 
-                  {sol.status === 'pendente' && (
-                    <div className="flex sm:flex-col items-center sm:items-end gap-2 shrink-0">
-                      <Button
-                        size="sm"
-                        onClick={() => handleAbrirAtendimento(sol)}
-                        disabled={loadingMember}
-                        className="bg-red-700 hover:bg-red-800 text-white font-semibold text-xs h-8 gap-1.5 shadow-sm"
-                      >
-                        <UserCheck className="h-3.5 w-3.5" />
-                        <span>Abrir Formulário de Exclusão</span>
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleAbrirRecusa(sol)}
-                        className="border-slate-300 text-slate-700 hover:bg-slate-100 text-xs h-8"
-                      >
-                        Recusar Pedido
-                      </Button>
-                    </div>
-                  )}
+                  {(() => {
+                    const estagio = getEstagioAtual(sol.status)
+                    if (!estagio) return null
+                    const ehAdminOuDiretoria =
+                      user?.perfil === 'admin' || user?.perfil === 'diretoria'
+                    const podeEfetivar = sol.status === 'aprovada_2' || ehAdminOuDiretoria
+                    return (
+                      <div className="flex sm:flex-col items-center sm:items-end gap-2 shrink-0">
+                        {/* Avançar UM estágio: Revisão → 1ª → 2ª */}
+                        {estagio.proximo && (
+                          <Button
+                            size="sm"
+                            onClick={() => handleAbrirAvancar(sol)}
+                            disabled={salvandoEstagio}
+                            className="bg-teal-800 hover:bg-teal-900 text-white font-semibold text-xs h-8 gap-1.5 shadow-sm"
+                          >
+                            {estagio.status === 'pendente' ? (
+                              <Search className="h-3.5 w-3.5" />
+                            ) : (
+                              <ThumbsUp className="h-3.5 w-3.5" />
+                            )}
+                            <span>
+                              {estagio.status === 'pendente' && 'Iniciar Revisão'}
+                              {estagio.status === 'em_revisao' && 'Aprovar (1ª Aprovação)'}
+                              {estagio.status === 'aprovada_1' && 'Aprovar (2ª Aprovação)'}
+                            </span>
+                          </Button>
+                        )}
+
+                        {/* Efetivar: só após a 2ª Aprovação (ou admin/diretoria) */}
+                        {podeEfetivar && (
+                          <Button
+                            size="sm"
+                            onClick={() => handleAbrirAtendimento(sol)}
+                            disabled={loadingMember}
+                            className="bg-red-700 hover:bg-red-800 text-white font-semibold text-xs h-8 gap-1.5 shadow-sm"
+                          >
+                            <UserCheck className="h-3.5 w-3.5" />
+                            <span>Efetivar Exclusão</span>
+                          </Button>
+                        )}
+
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleAbrirRecusa(sol)}
+                          className="border-slate-300 text-slate-700 hover:bg-slate-100 text-xs h-8"
+                        >
+                          Recusar Pedido
+                        </Button>
+                      </div>
+                    )
+                  })()}
                 </div>
               )
             })}
@@ -457,6 +631,62 @@ export function FilaSolicitacoesExclusaoSection({
           }}
         />
       )}
+
+      {/* Diálogo de Avanço de Estágio (Revisão / 1ª Aprovação / 2ª Aprovação) */}
+      <Dialog open={dialogAvancarOpen} onOpenChange={setDialogAvancarOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <History className="h-4 w-4 text-teal-700" />
+              {solicitacaoParaAvancar && getEstagioAtual(solicitacaoParaAvancar.status)?.tituloAcao}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Registrar estágio do pedido de exclusão de{' '}
+              <strong>{solicitacaoParaAvancar?.member_nome}</strong> (Controle{' '}
+              {solicitacaoParaAvancar?.member_controle}). A observação é opcional e fica registrada
+              com o nome e a data do operador.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2 py-1">
+            <Label htmlFor="estagio-observacao" className="text-xs font-semibold text-slate-700">
+              Observação do estágio (opcional)
+            </Label>
+            <Textarea
+              id="estagio-observacao"
+              rows={3}
+              value={observacaoEstagio}
+              onChange={(e) => setObservacaoEstagio(e.target.value)}
+              placeholder="Ex.: Conferência dos anexos ok; pendências verificadas — Diretoria decide caso a caso..."
+              className="text-xs"
+            />
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setDialogAvancarOpen(false)}
+              className="text-xs"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleConfirmarAvancar}
+              disabled={salvandoEstagio}
+              className="bg-teal-800 hover:bg-teal-900 text-white text-xs font-semibold"
+            >
+              {salvandoEstagio
+                ? 'Registrando...'
+                : getEstagioAtual(solicitacaoParaAvancar?.status || 'pendente')?.tituloAcao ||
+                  'Confirmar'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Diálogo de Recusa da Solicitação */}
       <Dialog open={dialogRecusarOpen} onOpenChange={setDialogRecusarOpen}>

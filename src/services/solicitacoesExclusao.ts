@@ -115,11 +115,99 @@ export async function createSolicitacaoExclusao(
   return record
 }
 
+export interface AvancarEstagioInput {
+  id: string
+  /** Estágio de destino: 'em_revisao' | 'aprovada_1' | 'aprovada_2' */
+  destino: 'em_revisao' | 'aprovada_1' | 'aprovada_2'
+  operadorNome: string
+  observacao?: string
+}
+
+/**
+ * Ordem do fluxo de estágios do pedido de exclusão (mesmo padrão dos benefícios/adesões):
+ * pendente → em_revisao → aprovada_1 → aprovada_2 → (efetivação) atendida.
+ * Pedidos antigos em 'pendente' continuam válidos e avançam normalmente.
+ */
+export const FLUXO_ESTAGIOS: Array<{
+  status: SolicitacaoExclusaoStatus
+  label: string
+  proximo: SolicitacaoExclusaoStatus | null
+  tituloAcao: string
+}> = [
+  {
+    status: 'pendente',
+    label: 'Pedido Recebido',
+    proximo: 'em_revisao',
+    tituloAcao: 'Iniciar Revisão do Pedido',
+  },
+  {
+    status: 'em_revisao',
+    label: 'Revisão',
+    proximo: 'aprovada_1',
+    tituloAcao: 'Registrar 1ª Aprovação',
+  },
+  {
+    status: 'aprovada_1',
+    label: '1ª Aprovação',
+    proximo: 'aprovada_2',
+    tituloAcao: 'Registrar 2ª Aprovação',
+  },
+  {
+    status: 'aprovada_2',
+    label: '2ª Aprovação',
+    proximo: null,
+    tituloAcao: 'Pedido Aprovado — Efetivar Exclusão',
+  },
+]
+
+export function getEstagioAtual(
+  status: SolicitacaoExclusaoStatus,
+): (typeof FLUXO_ESTAGIOS)[number] | null {
+  return FLUXO_ESTAGIOS.find((e) => e.status === status) || null
+}
+
+/**
+ * Avança o pedido UM estágio no fluxo (Revisão → 1ª Aprovação → 2ª Aprovação),
+ * registrando quem, quando e a observação de cada estágio.
+ */
+export async function avancarEstagioSolicitacao(
+  params: AvancarEstagioInput,
+): Promise<SolicitacaoExclusao> {
+  const operador = params.operadorNome?.trim() || 'Operador'
+  const agora = new Date().toISOString()
+  const obs = params.observacao?.trim() || ''
+
+  const data: Record<string, unknown> = {}
+
+  if (params.destino === 'em_revisao') {
+    data.status = 'em_revisao'
+    data.revisado_por = operador
+    data.data_revisao = agora
+    data.revisao_observacao = obs
+  } else if (params.destino === 'aprovada_1') {
+    data.status = 'aprovada_1'
+    data.aprovacao1_status = 'aprovada'
+    data.aprovacao1_por = operador
+    data.aprovacao1_data = agora
+    data.aprovacao1_observacao = obs
+  } else if (params.destino === 'aprovada_2') {
+    data.status = 'aprovada_2'
+    data.aprovacao2_status = 'aprovada'
+    data.aprovacao2_por = operador
+    data.aprovacao2_data = agora
+    data.aprovacao2_observacao = obs
+  } else {
+    throw new Error('Estágio de destino inválido para avanço no fluxo.')
+  }
+
+  return await pb.collection('solicitacoes_exclusao').update<SolicitacaoExclusao>(params.id, data)
+}
+
 /**
  * Consulta solicitações de exclusão para a retaguarda com filtros de status e busca.
  */
 export async function getSolicitacoesExclusao(params?: {
-  status?: SolicitacaoExclusaoStatus | 'todos'
+  status?: SolicitacaoExclusaoStatus | 'ativos' | 'todos'
   page?: number
   perPage?: number
   search?: string
@@ -137,7 +225,14 @@ export async function getSolicitacoesExclusao(params?: {
 
   const filters: string[] = []
   if (status && status !== 'todos') {
-    filters.push(`status = '${status}'`)
+    if (status === 'ativos') {
+      // Em andamento no fluxo (qualquer estágio antes da efetivação/recusa)
+      filters.push(
+        "(status = 'pendente' || status = 'em_revisao' || status = 'aprovada_1' || status = 'aprovada_2')",
+      )
+    } else {
+      filters.push(`status = '${status}'`)
+    }
   }
   if (search) {
     const cleanCpf = normalizeCpf(search)
@@ -168,12 +263,13 @@ export async function getSolicitacoesExclusao(params?: {
 }
 
 /**
- * Conta quantas solicitações de exclusão estão pendentes na fila.
+ * Conta quantas solicitações de exclusão estão em andamento na fila (qualquer estágio do fluxo).
  */
 export async function countSolicitacoesExclusaoPendentes(): Promise<number> {
   try {
     const res = await pb.collection('solicitacoes_exclusao').getList(1, 1, {
-      filter: "status = 'pendente'",
+      filter:
+        "status = 'pendente' || status = 'em_revisao' || status = 'aprovada_1' || status = 'aprovada_2'",
       fields: 'id',
     })
     return res.totalItems

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-17T12:53:06.682Z",
+  "generatedAt": "2026-11-17T13:46:30.423Z",
   "collections": [
     {
       "name": "users",
@@ -3206,7 +3206,14 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["pendente", "atendida", "recusada"]
+          "selectValues": [
+            "pendente",
+            "atendida",
+            "recusada",
+            "em_revisao",
+            "aprovada_1",
+            "aprovada_2"
+          ]
         },
         {
           "name": "verificacoes_resumo",
@@ -3273,6 +3280,74 @@
         {
           "name": "documento",
           "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "revisado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_revisao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "revisao_observacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao1_status",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["aprovada", "reprovada"]
+        },
+        {
+          "name": "aprovacao1_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao1_data",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao1_observacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao2_status",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["aprovada", "reprovada"]
+        },
+        {
+          "name": "aprovacao2_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao2_data",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovacao2_observacao",
+          "type": "text",
           "required": false,
           "system": false
         }

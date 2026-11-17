@@ -43,7 +43,9 @@ import {
   VerificacaoExclusaoResult,
 } from '@/services/exclusionVerification'
 import { transferMemberToExcluidos } from '@/services/excluidos'
-import { atualizarStatusSolicitacao, getSolicitacaoFileUrl } from '@/services/solicitacoesExclusao'
+import { getSolicitacaoFileUrl } from '@/services/solicitacoesExclusao'
+import { createSystemNotification } from '@/services/notifications'
+import { useAuth } from '@/contexts/AuthContext'
 import { openBackendFileUrl } from '@/lib/publicUrls'
 import { formatCompetenciaExtenso } from '@/lib/competencia'
 import { formatCpf } from '@/lib/cpf'
@@ -69,6 +71,7 @@ export function MemberExclusaoEtapasModal({
   onSuccess,
 }: MemberExclusaoEtapasModalProps) {
   const { toast } = useToast()
+  const { user } = useAuth()
 
   const [etapa, setEtapa] = useState<EtapaExclusao>(1)
   const [loadingVerificacoes, setLoadingVerificacoes] = useState(false)
@@ -198,7 +201,7 @@ export function MemberExclusaoEtapasModal({
         verificacoesTextoGravacao += ` (Origem: Solicitação do Portal do Associado #${solicitacaoOrigem.id})`
       }
 
-      await transferMemberToExcluidos({
+      const res = await transferMemberToExcluidos({
         member,
         motivo: motivoFinal,
         dataExclusao,
@@ -206,6 +209,54 @@ export function MemberExclusaoEtapasModal({
         verificacoesExclusao: verificacoesTextoGravacao,
         solicitacaoId: solicitacaoOrigem?.id,
       })
+
+      // Notificar no sino os perfis atendente e admin: remover a ficha física
+      try {
+        const controleFmt = member.controle ? String(member.controle) : ''
+        await createSystemNotification({
+          tipo: 'system',
+          titulo: 'Remover a Ficha Física',
+          mensagem: `${member.nome.trim().toUpperCase()}${
+            controleFmt ? ` (controle ${controleFmt})` : ''
+          } foi excluído(a) do quadro. Remover a ficha física do arquivo.`,
+          detalhe: `Motivo: ${motivoFinal}. Efetivado por ${operadorNome || 'Operador'}.`,
+          link: '/excluidos',
+          destinatario_perfil: 'atendente',
+          registro_id: res?.excluidoId || '',
+          estagio: 'efetivada',
+          dados_json: {
+            excluidoId: res?.excluidoId || '',
+            memberId: member.id,
+            memberNome: member.nome,
+            memberControle: controleFmt,
+            motivo: motivoFinal,
+          },
+        })
+        await createSystemNotification({
+          tipo: 'system',
+          titulo: 'Remover a Ficha Física',
+          mensagem: `${member.nome.trim().toUpperCase()}${
+            controleFmt ? ` (controle ${controleFmt})` : ''
+          } foi excluído(a) do quadro. Remover a ficha física do arquivo.`,
+          detalhe: `Motivo: ${motivoFinal}. Efetivado por ${operadorNome || 'Operador'}.`,
+          link: '/excluidos',
+          destinatario_perfil: 'admin',
+          registro_id: res?.excluidoId || '',
+          estagio: 'efetivada',
+          dados_json: {
+            excluidoId: res?.excluidoId || '',
+            memberId: member.id,
+            memberNome: member.nome,
+            memberControle: controleFmt,
+            motivo: motivoFinal,
+          },
+        })
+      } catch (notifErr) {
+        console.warn(
+          '[MemberExclusaoEtapasModal] Falha ao criar notificação de ficha física:',
+          notifErr,
+        )
+      }
 
       toast({
         title: 'Exclusão efetivada com sucesso',
