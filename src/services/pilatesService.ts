@@ -145,27 +145,32 @@ async function filtroDestinoPilates(): Promise<string> {
 }
 
 /**
- * Contagem de faltas do mês corrente por matrícula:
- * para cada dia de aula (2ª-6ª) já decorrido do mês, a matrícula ativa sem
- * presença registrada naquele dia/horário conta 1 falta. Presenças consideram
- * pilates_presencas E access_logs (destino Pilates). Faltas antes da matrícula
- * não contam (created da matrícula é o início da contagem).
- * No dia corrente, a falta só conta quando o horário da aula já terminou.
+ * Contagem de faltas/presenças de UM mês de referência (AAAA-MM) por matrícula:
+ * para cada dia de aula (2ª-6ª) do mês, a matrícula sem presença registrada
+ * naquele dia/horário conta 1 falta. Presenças consideram pilates_presencas E
+ * access_logs (destino Pilates). Faltas antes da matrícula não contam (created
+ * da matrícula é o início da contagem).
+ * Regras por data:
+ * - data futura: nada é contado;
+ * - data corrente: falta automática só quando o horário da aula já terminou;
+ * - data passada: a falta automática já conta normalmente (permite recortes
+ *   retroativos, inclusive de meses anteriores ao corrente).
  */
 export function contarFaltas(
   matricula: PilatesMatricula,
   presencas: PilatesPresenca[],
-  hoje = new Date(),
+  ref = new Date(),
 ): { faltas: number; presencas: number } {
-  const mes = mesCorrente(hoje)
+  const mes = mesCorrente(ref)
   const y = Number(mes.slice(0, 4))
   const m = Number(mes.slice(5, 7))
-  const diaHoje = hoje.getDate()
-  const hojeISO = dataLocal(hoje)
-  const agoraMin = hoje.getHours() * 60 + hoje.getMinutes()
+  const hojeISO = dataLocal()
+  const agoraMin = new Date().getHours() * 60 + new Date().getMinutes()
+  const diasNoMes = new Date(y, m, 0).getDate()
+  const ultimoDia = mes === mesCorrente() ? new Date().getDate() : diasNoMes
   let faltas = 0
   let qtPresencas = 0
-  for (let d = 1; d <= diaHoje; d++) {
+  for (let d = 1; d <= ultimoDia; d++) {
     const data = new Date(y, m - 1, d)
     const dow = data.getDay()
     if (dow < 1 || dow > 5) continue
@@ -189,7 +194,8 @@ export function contarFaltas(
       faltas++
       continue
     }
-    // Falta automática: dia de aula já decorrido sem entrada no /acesso
+    // Falta automática: dia de aula já decorrido sem entrada no /acesso.
+    // No dia corrente só conta quando o horário da aula já terminou.
     if (iso === hojeISO) {
       const fim = SLOT_BY_ID[matricula.slot]?.fim || ''
       const [fh, fm] = fim.split(':').map(Number)
@@ -201,6 +207,61 @@ export function contarFaltas(
     faltas++
   }
   return { faltas, presencas: qtPresencas }
+}
+
+/** Lista presenças/faltas manuais do mês de referência (contém fontes acessos). */
+export async function listPresencasDoMesRef(mes: string): Promise<PilatesPresenca[]> {
+  const inicio = `${mes}-01`
+  const fim = `${mes}-31`
+  const out: PilatesPresenca[] = []
+  try {
+    const list = await pb.collection('pilates_presencas').getFullList({
+      filter: `data >= '${inicio}' && data <= '${fim}'`,
+      sort: '-data,-hora',
+      requestKey: null,
+    })
+    out.push(...(list as unknown as PilatesPresenca[]))
+  } catch (err) {
+    console.warn('[pilates] Erro ao listar presenças do mês:', err)
+  }
+  // Fallback access_logs (destino Pilates gravado em access_logs.codigo)
+  try {
+    const destFilter = await filtroDestinoPilates()
+    if (destFilter) {
+      const logs = await pb.collection('access_logs').getFullList({
+        filter: `${destFilter} && dataEntrada >= '${inicio} 00:00:00' && dataEntrada <= '${fim} 23:59:59'`,
+        sort: '-dataEntrada,-horaEntrada',
+        requestKey: null,
+      })
+      for (const log of logs as unknown as Array<{
+        id: string
+        cpf?: string
+        nome?: string
+        dataEntrada?: string
+        horaEntrada?: string
+      }>) {
+        const data = (log.dataEntrada || '').slice(0, 10)
+        if (!data) continue
+        if (out.some((p) => p.access_log === log.id)) continue
+        const slot = slotCorrente(log.horaEntrada)
+        out.push({
+          id: `log-${log.id}`,
+          matricula: '',
+          data,
+          slot: slot?.id || '',
+          origem: 'acesso',
+          access_log: log.id,
+          hora: log.horaEntrada || '',
+          created: '',
+          member_cpf: log.cpf || '',
+          member_nome: log.nome || '',
+        })
+      }
+    }
+  } catch (err) {
+    console.warn('[pilates] Erro no fallback de presenças via access_logs:', err)
+  }
+  return out
 }
 
 /**
@@ -326,7 +387,30 @@ export async function entrarListaEspera(input: {
   return created as unknown as PilatesEspera
 }
 
-/** Promove o próximo da fila de espera quando a vaga abre. */
+/** Promove um sócio da fila de espera (qualquer posição) quando a vaga abre. */
+export async function promoverDaEspera(
+  espera: PilatesEspera,
+  lotacaoAtual: number,
+  capacidade: number,
+): Promise<PilatesEspera | null> {
+  if (lotacaoAtual >= capacidade) return null
+  const res = await matricular({
+    memberId: espera.member,
+    nome: espera.member_nome,
+    cpf: espera.member_cpf,
+    diaSemana: espera.dia_semana,
+    slot: espera.slot,
+    lotacaoAtual,
+    capacidade,
+  })
+  if (res.ok) {
+    await pb.collection('pilates_espera').update(espera.id, { status: 'promovido' })
+    return { ...espera, status: 'promovido' }
+  }
+  return null
+}
+
+/** Promove o próximo (1º) da fila de espera quando a vaga abre. */
 export async function promoverProximoDaEspera(
   diaSemana: number,
   slot: string,
@@ -341,20 +425,12 @@ export async function promoverProximoDaEspera(
   })
   const proximo = fila.items[0] as unknown as PilatesEspera | undefined
   if (!proximo) return null
-  const res = await matricular({
-    memberId: proximo.member,
-    nome: proximo.member_nome,
-    cpf: proximo.member_cpf,
-    diaSemana,
-    slot,
-    lotacaoAtual,
-    capacidade,
-  })
-  if (res.ok) {
-    await pb.collection('pilates_espera').update(proximo.id, { status: 'promovido' })
-    return { ...proximo, status: 'promovido' }
-  }
-  return null
+  return promoverDaEspera(proximo, lotacaoAtual, capacidade)
+}
+
+/** Remove um sócio da lista de espera (status = desistente; sai da fila). */
+export async function removerDaEspera(esperaId: string): Promise<void> {
+  await pb.collection('pilates_espera').update(esperaId, { status: 'desistente' })
 }
 
 /**

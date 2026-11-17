@@ -31,7 +31,7 @@ import type { PilatesMatricula, PilatesPresenca, PilatesEspera } from '@/service
 import {
   listMatriculas,
   listEspera,
-  listPresencasDoMes,
+  listPresencasDoMesRef,
   matricular,
   entrarListaEspera,
   desistir,
@@ -44,8 +44,21 @@ import {
   diaSemana,
   dataLocal,
   mesCorrente,
+  removerDaEspera,
+  promoverDaEspera,
 } from '@/services/pilatesService'
-import { promoverProximoDaEspera } from '@/services/pilatesService'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import type { AdimplenciaStatus } from '@/services/legalCases'
 
 interface PilatesPageProps {
@@ -90,6 +103,14 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
   const [diaAtivo, setDiaAtivo] = useState<number>(hojeDia >= 1 && hojeDia <= 5 ? hojeDia : 1)
   const [matriculasDia, setMatriculasDia] = useState<PilatesMatricula[]>([])
 
+  /** Data do card de presenças manuais (default = hoje). */
+  const [dataPresencas, setDataPresencas] = useState<string>(hojeISO)
+  /** Mês de referência das faltas (derivado da data escolhida no card). */
+  const mesFaltas = dataPresencas.slice(0, 7)
+
+  // Remoção da lista de espera (confirmação)
+  const [removerEspera, setRemoverEspera] = useState<PilatesEspera | null>(null)
+
   // Modal de matrícula
   const [modalMatricula, setModalMatricula] = useState<{
     aberto: boolean
@@ -108,7 +129,7 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
     try {
       const [mats, pres, esp] = await Promise.all([
         listMatriculas(),
-        listPresencasDoMes(),
+        listPresencasDoMesRef(mesFaltas),
         listEspera(),
       ])
       setMatriculas(mats)
@@ -120,6 +141,17 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
       setLoading(false)
     }
   }
+
+  // Recarrega as presenças quando o mês de referência muda (data retroativa)
+  useEffect(() => {
+    let ativo = true
+    listPresencasDoMesRef(mesFaltas).then((p) => {
+      if (ativo) setPresencas(p)
+    })
+    return () => {
+      ativo = false
+    }
+  }, [mesFaltas])
 
   useEffect(() => {
     carregar()
@@ -156,7 +188,7 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
     return alunosDoHorario(slotId).map((a) => {
       const pres = presencas.find(
         (p) =>
-          p.data === hojeISO &&
+          p.data === dataPresencas &&
           p.origem !== 'falta_manual' &&
           (p.matricula === a.matricula.id ||
             (p.member_cpf && a.matricula.member_cpf && p.member_cpf === a.matricula.member_cpf)),
@@ -168,7 +200,7 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
   const faltososDoMes = (): LinhaAluno[] => {
     const out: LinhaAluno[] = []
     for (const m of matriculas) {
-      const { faltas } = contarFaltas(m, presencas)
+      const { faltas } = contarFaltas(m, presencas, new Date(`${mesFaltas}T12:00:00`))
       if (faltas >= FALTAS_ALERTA) {
         out.push({ matricula: m, faltas, presencas: 0, nivel: nivelFalta(faltas) })
       }
@@ -283,13 +315,34 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
     try {
       await registrarPresencaManual({
         matricula: m,
-        data: hojeISO,
+        data: dataPresencas,
         origem: falta ? 'falta_manual' : 'manual',
       })
-      toast({ title: falta ? 'Falta manual registrada.' : 'Presença manual confirmada.' })
+      toast({
+        title: falta ? 'Falta manual registrada.' : 'Presença manual confirmada.',
+        description: `Data do registro: ${dataPresencas.split('-').reverse().join('/')}.`,
+      })
       await carregar()
     } finally {
       setBusy(false)
+    }
+  }
+
+  const handleRemoverDaEspera = async (e: PilatesEspera) => {
+    setBusy(true)
+    try {
+      await removerDaEspera(e.id)
+      toast({ title: `${e.member_nome} removido da lista de espera.` })
+      await carregar()
+    } catch (err) {
+      toast({
+        title: 'Erro ao remover da lista de espera',
+        description: err instanceof Error ? err.message : 'Tente novamente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setBusy(false)
+      setRemoverEspera(null)
     }
   }
 
@@ -444,40 +497,53 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
                         </p>
                         <ul className="mt-1 space-y-1">
                           {fila.map((e, idx) => (
-                            <li key={e.id} className="flex items-center justify-between text-xs">
-                              <span>
+                            <li
+                              key={e.id}
+                              className="flex items-center justify-between gap-1 text-xs"
+                            >
+                              <span className="min-w-0 truncate">
                                 {idx + 1}. {e.member_nome}
                               </span>
-                              {alunos.length < slot.capacidade && (
+                              <span className="flex shrink-0 items-center gap-1">
+                                {alunos.length < slot.capacidade && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-6 px-2 text-[11px]"
+                                    disabled={busy}
+                                    onClick={async () => {
+                                      const promovido = await promoverDaEspera(
+                                        e,
+                                        alunos.length,
+                                        slot.capacidade,
+                                      )
+                                      if (promovido) {
+                                        toast({
+                                          title: `${promovido.member_nome} promovido da lista de espera.`,
+                                        })
+                                        await carregar()
+                                      } else {
+                                        toast({
+                                          title: 'Não foi possível promover',
+                                          description: 'A turma já está cheia.',
+                                          variant: 'destructive',
+                                        })
+                                      }
+                                    }}
+                                  >
+                                    Promover
+                                  </Button>
+                                )}
                                 <Button
                                   size="sm"
-                                  variant="outline"
-                                  className="h-6 px-2 text-[11px]"
+                                  variant="ghost"
+                                  className="h-6 px-2 text-[11px] text-red-600 hover:bg-red-50"
                                   disabled={busy}
-                                  onClick={async () => {
-                                    const promovido = await promoverProximoDaEspera(
-                                      e.dia_semana,
-                                      e.slot,
-                                      alunos.length,
-                                      slot.capacidade,
-                                    )
-                                    if (promovido) {
-                                      toast({
-                                        title: `${promovido.member_nome} promovido da lista de espera.`,
-                                      })
-                                      await carregar()
-                                    } else {
-                                      toast({
-                                        title: 'Não foi possível promover',
-                                        description: 'A turma já está cheia ou a fila está vazia.',
-                                        variant: 'destructive',
-                                      })
-                                    }
-                                  }}
+                                  onClick={() => setRemoverEspera(e)}
                                 >
-                                  Promover
+                                  Remover
                                 </Button>
-                              )}
+                              </span>
                             </li>
                           ))}
                         </ul>
@@ -503,12 +569,36 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
             })}
       </div>
 
-      {/* Presenças do dia */}
+      {/* Presenças por data */}
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
+          <CardTitle className="flex flex-wrap items-center gap-2 text-base">
             <UserCheck className="h-5 w-5 text-teal-600" />
-            Presenças de hoje ({hojeISO}) — {PILATES_DIAS.find((d) => d.valor === diaAtivo)?.label}
+            Presenças de {dataPresencas.split('-').reverse().join('/')} —{' '}
+            {PILATES_DIAS.find((d) => d.valor === diaAtivo)?.label}
+            <span className="ml-auto flex items-center gap-2 text-sm font-normal">
+              <Label htmlFor="pilates-data" className="text-xs font-medium text-slate-600">
+                Data:
+              </Label>
+              <Input
+                id="pilates-data"
+                type="date"
+                value={dataPresencas}
+                max={hojeISO}
+                className="h-8 w-40 text-sm"
+                onChange={(e) => setDataPresencas(e.target.value || hojeISO)}
+              />
+              {dataPresencas !== hojeISO && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-8 px-2 text-xs"
+                  onClick={() => setDataPresencas(hojeISO)}
+                >
+                  Voltar para hoje
+                </Button>
+              )}
+            </span>
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -578,13 +668,24 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
             <AlertTriangle className="h-5 w-5 text-amber-600" />
-            Faltas do mês ({mesCorrente()}) — alerta a partir da {FALTAS_ALERTA}ª falta, perda acima
-            de {FALTAS_PERDA}
+            Faltas do mês ({mesFaltas}) — alerta a partir da {FALTAS_ALERTA}ª falta, perda acima de{' '}
+            {FALTAS_PERDA}
           </CardTitle>
         </CardHeader>
         <CardContent>
+          {mesFaltas !== mesCorrente() && (
+            <p className="mb-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-600">
+              Exibindo o mês <b>{mesFaltas}</b> (retroativo, conforme a data do card de presenças).{' '}
+              <button
+                className="font-medium text-teal-700 underline"
+                onClick={() => setDataPresencas(hojeISO)}
+              >
+                Voltar ao mês corrente
+              </button>
+            </p>
+          )}
           {faltosos.length === 0 && (
-            <p className="text-sm text-slate-400">Nenhum aluno com 3+ faltas neste mês.</p>
+            <p className="text-sm text-slate-400">Nenhum aluno com 3+ faltas em {mesFaltas}.</p>
           )}
           <div className="space-y-2">
             {faltosos.map((f) => (
@@ -647,14 +748,60 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
                 <div key={d.valor}>
                   <p className="mb-1 text-xs font-semibold uppercase text-slate-500">{d.label}</p>
                   <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-                    {doDia.map((e) => (
-                      <div key={e.id} className="rounded-lg border px-3 py-2 text-sm">
-                        <p className="font-medium text-slate-800">{e.member_nome}</p>
-                        <p className="text-xs text-slate-500">
-                          {SLOT_BY_ID[e.slot]?.inicio}-{SLOT_BY_ID[e.slot]?.fim}
-                        </p>
-                      </div>
-                    ))}
+                    {doDia.map((e) => {
+                      const cap = SLOT_BY_ID[e.slot]?.capacidade || 0
+                      const lot = matriculas.filter(
+                        (m) => m.dia_semana === e.dia_semana && m.slot === e.slot,
+                      ).length
+                      return (
+                        <div key={e.id} className="rounded-lg border px-3 py-2 text-sm">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="truncate font-medium text-slate-800">{e.member_nome}</p>
+                              <p className="text-xs text-slate-500">
+                                {SLOT_BY_ID[e.slot]?.inicio}-{SLOT_BY_ID[e.slot]?.fim} • {lot}/{cap}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              {lot < cap && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-6 px-2 text-[11px]"
+                                  disabled={busy}
+                                  onClick={async () => {
+                                    const promovido = await promoverDaEspera(e, lot, cap)
+                                    if (promovido) {
+                                      toast({
+                                        title: `${promovido.member_nome} promovido da lista de espera.`,
+                                      })
+                                      await carregar()
+                                    } else {
+                                      toast({
+                                        title: 'Não foi possível promover',
+                                        description: 'A turma já está cheia.',
+                                        variant: 'destructive',
+                                      })
+                                    }
+                                  }}
+                                >
+                                  Promover
+                                </Button>
+                              )}
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-6 px-2 text-[11px] text-red-600 hover:bg-red-50"
+                                disabled={busy}
+                                onClick={() => setRemoverEspera(e)}
+                              >
+                                Remover
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    })}
                   </div>
                 </div>
               )
@@ -731,20 +878,54 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
               <Button onClick={handleMatricular} disabled={!selecionado || busy}>
                 Confirmar matrícula
               </Button>
-              {alunosDoHorario(modalMatricula.slot).length >=
-                (SLOT_BY_ID[modalMatricula.slot]?.capacidade || 0) && (
-                <Button
-                  variant="secondary"
-                  onClick={() => handleColocarNaEspera(modalMatricula.dia, modalMatricula.slot)}
-                  disabled={!selecionado || busy}
-                >
-                  Colocar na lista de espera
-                </Button>
-              )}
+              <Button
+                variant="secondary"
+                onClick={() => handleColocarNaEspera(modalMatricula.dia, modalMatricula.slot)}
+                disabled={!selecionado || busy}
+              >
+                Colocar na lista de espera
+              </Button>
             </div>
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Confirmação de remoção da lista de espera */}
+      <AlertDialog
+        open={removerEspera !== null}
+        onOpenChange={(o) => {
+          if (!o) setRemoverEspera(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remover da lista de espera?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {removerEspera && (
+                <>
+                  Remover <b>{removerEspera.member_nome}</b> da fila de espera do horário{' '}
+                  {SLOT_BY_ID[removerEspera.slot]?.inicio}-{SLOT_BY_ID[removerEspera.slot]?.fim} de{' '}
+                  {PILATES_DIAS.find((d) => d.valor === removerEspera.dia_semana)?.label}? Ele sai
+                  da fila e será mantido no histórico como desistente.
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-red-600 text-white hover:bg-red-700"
+              disabled={busy}
+              onClick={(ev) => {
+                ev.preventDefault()
+                if (removerEspera) handleRemoverDaEspera(removerEspera)
+              }}
+            >
+              Remover da fila
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
