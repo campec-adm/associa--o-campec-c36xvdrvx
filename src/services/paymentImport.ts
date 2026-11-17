@@ -58,6 +58,7 @@ export interface PaymentMatchCandidate {
   cpf: string
   nomeAssociado: string
   memberId?: string
+  isento?: boolean // associado com valormensal = 0: lançamento gravado com valor 0
   isExcluido?: boolean
   detalheExclusao?: {
     motivo?: string
@@ -491,7 +492,11 @@ export async function previewPaymentFile(params: {
           id: rec.id,
           cpf: cClean,
           nome: rec.nome || '',
-          valormensal: Number(rec.valormensal) || 105.0,
+          // valormensal 0 é válido (isento): não cair no fallback de 105
+          valormensal:
+            rec.valormensal === null || rec.valormensal === undefined || rec.valormensal === ''
+              ? 105.0
+              : Number(rec.valormensal),
           vinculo: rec.vinculo || 'associado',
           motivo_exclusao: rec.motivo_exclusao || '',
         })
@@ -718,6 +723,36 @@ export async function previewPaymentFile(params: {
       (p) => (p.status === 'pendente' || p.status === 'atrasado') && !matchedPaymentIds.has(p.id),
     )
 
+    // Isento (valormensal = 0): o lançamento é gravado com valor 0 e status 'pago',
+    // mantendo o histórico de "em dia" sem contar valor recebido.
+    const isentoMember = member.valormensal === 0
+    if (isentoMember && (pendingPayment || exactMonthPayments.length === 0)) {
+      if (pendingPayment) matchedPaymentIds.add(pendingPayment.id)
+      linhasValidasParaBaixa.push({
+        lineIndex: row.lineIndex,
+        cpf: row.cpfClean,
+        nomeAssociado: member.nome,
+        memberId: member.id,
+        isento: true,
+        mesReferencia: row.mesReferenciaAnoMes,
+        mesReferenciaIso: row.mesReferenciaIso,
+        paymentId: pendingPayment?.id,
+        valorEsperado: 0,
+        valorPago: row.valorPago,
+        diferenca: 0,
+        temDiferencaTolerada: false,
+        codigo: row.codigoRaw,
+        formaCobranca: row.formaCobranca,
+        formaCobrancaLabel: row.formaCobrancaLabel,
+        origemUnificada: row.origemUnificada,
+        dataPagamentoIso: row.dataPagamentoIso,
+        dataPagamentoCompact: row.dataPagamentoCompact,
+        observacaoGerada: `Isento (valormensal 0) — lançamento gravado com valor zero [COD ${row.codigoRaw} - ${row.origemUnificada}] - Arquivo: ${fileName}`,
+        rawRow: row.rawRow,
+      })
+      return
+    }
+
     if (!pendingPayment) {
       const alreadyPaid = exactMonthPayments.some((p) => p.status === 'pago')
       const motivo = alreadyPaid
@@ -907,8 +942,9 @@ export async function executePaymentFileBatch(
   })
 
   const itemsToProcess: Array<{
-    action: 'create_excluido' | 'update_payment'
+    action: 'create_excluido' | 'update_payment' | 'create_isento'
     paymentId?: string
+    memberId?: string
     mesReferenciaIso?: string
     valor: number
     dataPagamento: string
@@ -964,6 +1000,25 @@ export async function executePaymentFileBatch(
         duplicado: true,
       })
       duplicadosNoLote.push(duplicadoExceptionOf(item))
+      return
+    }
+    if (item.isento) {
+      // Isento: valor sempre 0 (status 'pago' mantido para o histórico "em dia")
+      itemsToProcess.push({
+        action: item.paymentId ? 'update_payment' : 'create_isento',
+        paymentId: item.paymentId,
+        memberId: item.memberId,
+        mesReferenciaIso: item.mesReferenciaIso,
+        valor: 0,
+        dataPagamento: item.dataPagamentoIso,
+        formaCobranca: item.formaCobranca,
+        origem: item.origemUnificada,
+        observacao: obsComOperador,
+        lineIndex: item.lineIndex,
+        isDivergencia: false,
+        cpf: item.cpf,
+        nome: item.nomeAssociado,
+      })
       return
     }
     if (item.isExcluido || !item.paymentId) {
@@ -1066,6 +1121,23 @@ export async function executePaymentFileBatch(
                 nome: item.nome,
                 operador: operadorNome,
                 duplicado: item.duplicado === true,
+              },
+              { requestKey: null },
+            )
+          } else if (item.action === 'create_isento') {
+            await pb.collection('payments').create(
+              {
+                member: item.memberId,
+                status: 'pago',
+                valor: 0,
+                data_pagamento: item.dataPagamento,
+                forma_cobranca: item.formaCobranca,
+                origem: item.origem,
+                observacao: item.observacao,
+                mes_referencia: item.mesReferenciaIso || new Date().toISOString(),
+                cpf: item.cpf,
+                nome: item.nome,
+                operador: operadorNome,
               },
               { requestKey: null },
             )
