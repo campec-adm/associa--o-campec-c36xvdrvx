@@ -16,6 +16,7 @@ import {
   Search,
   Banknote,
   X,
+  CopyX,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -531,6 +532,18 @@ export default function PaymentsPage() {
             >
               <Sparkles className="h-4 w-4 text-emerald-600" />
               Gerar Mensalidades
+            </Button>
+          )}
+
+          {isGestorConciliacao && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => navigate('/mensalidades/duplicados')}
+              className="h-10 text-xs font-semibold bg-white text-amber-700 border-amber-300 hover:bg-amber-50 shadow-xs gap-2"
+            >
+              <CopyX className="h-4 w-4 text-amber-600" />
+              Conferência de Duplicados
             </Button>
           )}
         </div>

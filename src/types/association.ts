@@ -227,6 +227,9 @@ export interface Payment {
   stripe_customer_id?: string
   origem?: string
   duplicado?: boolean
+  /** Conferência de duplicados: quem e quando agiu (migration 0157) */
+  duplicado_conferido_por?: string
+  duplicado_conferido_em?: string
   /** Número sequencial do recibo emitido na baixa manual (ex.: RC-0001) */
   numero_recibo?: string
   created: string

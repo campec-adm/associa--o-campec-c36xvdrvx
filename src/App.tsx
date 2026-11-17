@@ -22,6 +22,7 @@ import EmployeesPage from '@/pages/EmployeesPage'
 import DependentsPage from '@/pages/DependentsPage'
 import DocumentsPage from '@/pages/DocumentsPage'
 import PaymentsPage from '@/pages/PaymentsPage'
+import PagamentosDuplicadosPage from '@/pages/PagamentosDuplicadosPage'
 import { FinanceiroPage } from '@/pages/finance/FinanceiroPage'
 import { BanksPage } from '@/pages/finance/BanksPage'
 import { AccountsPage } from '@/pages/finance/AccountsPage'
@@ -237,6 +238,21 @@ const App = () => (
                   <MenuGuard menuKey="mensalidades">
                     <ProtectedRoute allowedPerfis={['admin', 'analista', 'atendente']}>
                       <PaymentsPage />
+                    </ProtectedRoute>
+                  </MenuGuard>
+                }
+              />
+              {/* Conferência de Mensalidades Duplicadas: admin e analista apenas */}
+              <Route
+                path="/mensalidades/duplicados"
+                element={
+                  <MenuGuard menuKey="mensalidades">
+                    <ProtectedRoute
+                      allowedPerfis={['admin', 'analista']}
+                      redirectTo="/mensalidades"
+                      deniedMessage="Acesso restrito: a conferência de mensalidades duplicadas é exclusiva de administradores e analistas."
+                    >
+                      <PagamentosDuplicadosPage />
                     </ProtectedRoute>
                   </MenuGuard>
                 }
