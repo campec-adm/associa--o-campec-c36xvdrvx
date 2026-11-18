@@ -205,6 +205,7 @@ export interface Excluido {
   ficha_pdf?: string
   ficha_pdf_descricao?: string
   ficha_pdf_gerada_em?: string
+  ficha_pdf_gerada?: boolean
   created: string
   updated: string
 }

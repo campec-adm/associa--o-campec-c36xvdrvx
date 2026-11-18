@@ -38,7 +38,16 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
+import { FileText } from 'lucide-react'
 import {
   getExcluidos,
   getExcluidosSummary,
@@ -50,6 +59,10 @@ import { Excluido, ExclusionReason } from '@/types/association'
 import { FilaSolicitacoesExclusaoSection } from '@/components/FilaSolicitacoesExclusaoSection'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAuth } from '@/contexts/AuthContext'
+import {
+  runRetroactiveExcluidoPdfArchive,
+  RetroFichaPdfProgress,
+} from '@/services/excluidoRetroPdfArchive'
 import { getCategoriaLabel } from '@/lib/constants/categories'
 import { formatMotivoExclusao } from '@/lib/constants/exclusions'
 import { formatCpf } from '@/lib/cpf'
@@ -90,6 +103,47 @@ export default function ExcluidosPage() {
   // Diálogo de Reversão
   const [excluidoToRevert, setExcluidoToRevert] = useState<Excluido | null>(null)
   const [reverting, setReverting] = useState(false)
+
+  // Rotina retroativa de arquivamento da Ficha de Pedido de Exclusão em PDF (v0.0.326)
+  const [retroRunning, setRetroRunning] = useState(false)
+  const [retroProgress, setRetroProgress] = useState<RetroFichaPdfProgress | null>(null)
+  const [retroResult, setRetroResult] = useState<Awaited<
+    ReturnType<typeof runRetroactiveExcluidoPdfArchive>
+  > | null>(null)
+  const [retroModalOpen, setRetroModalOpen] = useState(false)
+
+  const handleRunRetroFichaPdf = async () => {
+    if (
+      !window.confirm(
+        'Deseja gerar e arquivar a Ficha de Pedido de Exclusão em PDF de TODOS os excluídos que ainda não possuem o documento? Operação segura e idempotente (regenerar substitui, sem duplicar).',
+      )
+    ) {
+      return
+    }
+
+    setRetroRunning(true)
+    setRetroProgress(null)
+    try {
+      const res = await runRetroactiveExcluidoPdfArchive((p) => setRetroProgress(p))
+      setRetroResult(res)
+      setRetroModalOpen(true)
+      toast({
+        title: res.sucesso ? 'Arquivamento Retroativo Concluído' : 'Rotina interrompida',
+        description: res.message,
+        variant: res.sucesso ? 'default' : 'destructive',
+      })
+      fetchExcluidos()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Falha ao executar rotina retroativa.'
+      toast({
+        title: 'Erro na rotina retroativa',
+        description: msg,
+        variant: 'destructive',
+      })
+    } finally {
+      setRetroRunning(false)
+    }
+  }
 
   // Carregar motivos oficiais
   useEffect(() => {
@@ -335,6 +389,17 @@ export default function ExcluidosPage() {
 
         <div className="flex items-center gap-2">
           <Button
+            onClick={handleRunRetroFichaPdf}
+            disabled={retroRunning}
+            variant="outline"
+            size="sm"
+            title="Gera e arquiva retroativamente a Ficha de Pedido de Exclusão em PDF de todos os excluídos sem documento (idempotente)"
+            className="text-xs gap-1.5 h-10 border-rose-300 text-rose-800 hover:bg-rose-50 shadow-sm"
+          >
+            <FileText className={`h-3.5 w-3.5 ${retroRunning ? 'animate-pulse' : ''}`} />
+            {retroRunning ? 'Arquivando fichas...' : 'Arquivar fichas em PDF (retroativo)'}
+          </Button>
+          <Button
             onClick={() => navigate('/associados')}
             variant="outline"
             className="border-slate-300 text-slate-700 hover:bg-slate-50 gap-2 h-10 shadow-sm text-xs"
@@ -344,6 +409,19 @@ export default function ExcluidosPage() {
           </Button>
         </div>
       </div>
+
+      {/* Progresso da rotina retroativa (enquanto roda) */}
+      {retroRunning && retroProgress && (
+        <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm text-xs text-slate-600 flex items-center gap-2">
+          <FileText className="h-4 w-4 text-rose-600 animate-pulse shrink-0" />
+          <span>
+            Processando fichas... <strong>{retroProgress.processados}</strong> processada(s),{' '}
+            <strong className="text-emerald-700">{retroProgress.ok}</strong> arquivada(s),{' '}
+            <strong className="text-rose-700">{retroProgress.falhas}</strong> falha(s)
+            {retroProgress.ultimaFicha ? ` — última: ${retroProgress.ultimaFicha}` : ''}
+          </span>
+        </div>
+      )}
 
       {/* Abas: Base de Excluídos vs Fila de Solicitações do Portal */}
       <Tabs defaultValue="base" className="w-full">
@@ -960,6 +1038,57 @@ export default function ExcluidosPage() {
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
+
+          {/* Modal de Resultado do Arquivamento Retroativo de Fichas em PDF */}
+          <Dialog open={retroModalOpen} onOpenChange={(open) => !open && setRetroModalOpen(false)}>
+            <DialogContent className="max-w-md">
+              <DialogHeader>
+                <DialogTitle className="text-base font-bold text-slate-800 flex items-center gap-2">
+                  <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                  Resultado do Arquivamento Retroativo
+                </DialogTitle>
+                <DialogDescription className="text-xs text-slate-500">
+                  Ficha de Pedido de Exclusão em PDF gerada e arquivada na própria ficha do excluído
+                  (campo ficha_pdf), sem duplicar registros.
+                </DialogDescription>
+              </DialogHeader>
+
+              {retroResult && (
+                <div className="space-y-4 py-2 text-xs">
+                  <div className="grid grid-cols-3 gap-3">
+                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-center">
+                      <span className="text-[11px] text-slate-500 block">Processadas</span>
+                      <span className="text-lg font-bold text-slate-800">
+                        {retroResult.processados}
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-center">
+                      <span className="text-[11px] text-emerald-700 block">Arquivadas</span>
+                      <span className="text-lg font-bold text-emerald-800">{retroResult.ok}</span>
+                    </div>
+                    <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-center">
+                      <span className="text-[11px] text-rose-700 block">Falhas</span>
+                      <span className="text-lg font-bold text-rose-800">{retroResult.falhas}</span>
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-slate-700">
+                    {retroResult.message}
+                  </div>
+                </div>
+              )}
+
+              <DialogFooter>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setRetroModalOpen(false)}
+                  className="text-xs"
+                >
+                  Fechar
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </TabsContent>
       </Tabs>
     </div>
