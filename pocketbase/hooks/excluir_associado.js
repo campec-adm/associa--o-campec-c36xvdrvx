@@ -141,7 +141,10 @@ routerAdd('POST', '/backend/v1/members/excluir', (e) => {
                 try {
                   const sourceKey = solicRec.baseFilesPath() + '/' + filename
                   const reader = fsys.getReader(sourceKey)
-                  const fileObj = $files.newFileFromReader(reader, filename)
+                  const content = toString(reader)
+                  const fileObj = $filesystem.fileFromBytes(content, filename)
+                  fileObj.name = filename
+                  fileObj.originalName = filename
                   excluidoRec.set(campo, fileObj)
                 } catch (fileErr) {
                   console.warn(
