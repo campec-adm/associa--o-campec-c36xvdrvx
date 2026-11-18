@@ -5,11 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Download, FileText } from 'lucide-react'
-import {
-  archiveExcluidoFichaPdf,
-  generateExcluidoFichaPdfBlob,
-  getExcluidoFichaFileName,
-} from '@/services/excluidoPdfService'
+import { downloadExcluidoFichaPdf, parsePbDate } from '@/services/excluidoPdfService'
 import { getSolicitacaoDoExcluido } from '@/services/excluidos'
 import { useToast } from '@/hooks/use-toast'
 
@@ -18,23 +14,25 @@ interface ExcluidoPedidoExclusaoSectionProps {
   /** Opcional: quando ausente, é buscada via solicitacao_id (getSolicitacaoDoExcluido). */
   solicitacao?: SolicitacaoExclusao | null
   loading?: boolean
-  /** Recarrega a ficha do excluído após arquivar a ficha em PDF (botão/rotina). */
-  onChanged?: () => void
 }
 
-type PdfAction = 'arquivar' | 'baixar'
-
+/**
+ * Seção "Pedido de Exclusão" da ficha do excluído (v0.0.335):
+ * o snapshot PDF da ficha nasce server-side no ENVIO do pedido (hook
+ * ficha_exclusao_pdf.js) e fica arquivado no campo ficha_pdf — aqui só há
+ * DOWNLOAD do arquivado. NÃO existe mais "Gerar/Arquivar ficha em PDF"
+ * nem rotina retroativa (regeração sob demanda é indício de fraude).
+ */
 export function ExcluidoPedidoExclusaoSection({
   excluido,
   solicitacao,
   loading = false,
-  onChanged,
 }: ExcluidoPedidoExclusaoSectionProps) {
   const { toast } = useToast()
 
   // Sem a prop `solicitacao` (ex.: ficha do excluído em /excluidos), busca o
-  // pedido via solicitacao_id da própria ficha — mesmo comportamento da rotina
-  // retroativa. Com a prop definida (mesmo null), usa a prop.
+  // pedido via solicitacao_id da própria ficha. Com a prop definida (mesmo
+  // null), usa a prop.
   const propFornecida = solicitacao !== undefined
   const [solicitacaoBuscada, setSolicitacaoBuscada] = useState<SolicitacaoExclusao | null>(null)
   const [buscandoSolicitacao, setBuscandoSolicitacao] = useState(false)
@@ -63,8 +61,6 @@ export function ExcluidoPedidoExclusaoSection({
     }
   }, [propFornecida, excluido.solicitacao_id])
 
-  // Durante a busca, trata como "sem pedido" apenas na exibição; a ficha em PDF
-  // usa a solicitação encontrada (solicitacaoEfetiva) nos handlers.
   const solicitacaoEfetiva = propFornecida ? solicitacao! : solicitacaoBuscada
 
   const temPedido = !!solicitacaoEfetiva
@@ -125,72 +121,24 @@ export function ExcluidoPedidoExclusaoSection({
     return isNaN(d.getTime()) ? null : d.toLocaleString('pt-BR')
   }, [solicitacaoEfetiva])
 
-  const [pdfBusy, setPdfBusy] = useState<PdfAction | null>(null)
+  const [baixando, setBaixando] = useState(false)
 
-  const isBusy = pdfBusy !== null || buscandoSolicitacao
-
-  const handleArquivar = async () => {
-    setPdfBusy('arquivar')
+  const handleBaixar = async () => {
+    setBaixando(true)
     try {
-      const result = await archiveExcluidoFichaPdf(excluido, solicitacaoEfetiva, excluido.id)
+      const result = await downloadExcluidoFichaPdf(excluido)
       if (result.ok) {
-        toast({
-          title: 'Ficha em PDF arquivada',
-          description: result.message,
-        })
-        onChanged?.()
+        toast({ title: 'Ficha em PDF baixada', description: result.message })
       } else {
         toast({
-          title: 'Falha ao arquivar ficha em PDF',
+          title: 'Falha ao baixar ficha em PDF',
           description: result.message,
           variant: 'destructive',
         })
       }
-      return result.ok
-    } catch (err) {
-      console.error('[ExcluidoPedidoExclusaoSection] Erro ao arquivar ficha em PDF:', err)
-      toast({
-        title: 'Falha ao arquivar ficha em PDF',
-        description: err instanceof Error ? err.message : String(err),
-        variant: 'destructive',
-      })
-      return false
     } finally {
-      setPdfBusy(null)
+      setBaixando(false)
     }
-  }
-
-  const handleBaixar = async () => {
-    setPdfBusy('baixar')
-    try {
-      const blob = await generateExcluidoFichaPdfBlob(excluido, solicitacaoEfetiva)
-      const fileName = getExcluidoFichaFileName(excluido)
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = fileName
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
-      toast({ title: 'Ficha em PDF baixada', description: fileName })
-      return true
-    } catch (err) {
-      console.error('[ExcluidoPedidoExclusaoSection] Erro ao baixar ficha em PDF:', err)
-      toast({
-        title: 'Falha ao baixar ficha em PDF',
-        description: err instanceof Error ? err.message : String(err),
-        variant: 'destructive',
-      })
-      return false
-    } finally {
-      setPdfBusy(null)
-    }
-  }
-
-  const handlePdfAction = async (action: PdfAction) => {
-    if (action === 'arquivar') return handleArquivar()
-    return handleBaixar()
   }
 
   if (loading) {
@@ -216,41 +164,32 @@ export function ExcluidoPedidoExclusaoSection({
           Pedido de Exclusão
         </CardTitle>
         <div className="flex items-center gap-2">
-          {arquivoPdf && (
+          {arquivoPdf ? (
             <Badge variant="default" className="bg-emerald-600">
-              Ficha em PDF arquivada
+              Ficha arquivada no envio (snapshot imutável)
             </Badge>
+          ) : (
+            <Badge variant="outline">Sem snapshot arquivado</Badge>
           )}
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={isBusy}
-            onClick={() => handlePdfAction('arquivar')}
-            className="gap-1.5"
-            title="Gera o formulário A4 completo e arquiva na ficha (idempotente: regerar substitui)"
-          >
-            <FileText className="h-4 w-4" />
-            {pdfBusy === 'arquivar' ? 'Arquivando…' : 'Gerar/Arquivar ficha em PDF'}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={isBusy}
-            onClick={() => handlePdfAction('baixar')}
-            className="gap-1.5"
-            title="Baixa o formulário A4 completo sem arquivar"
-          >
-            <Download className="h-4 w-4" />
-            {pdfBusy === 'baixar' ? 'Gerando…' : 'Baixar PDF'}
-          </Button>
+          {arquivoPdf && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={baixando}
+              onClick={handleBaixar}
+              className="gap-1.5"
+              title="Baixa o snapshot arquivado no momento do envio do pedido"
+            >
+              <Download className="h-4 w-4" />
+              {baixando ? 'Baixando…' : 'Baixar PDF'}
+            </Button>
+          )}
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
         {!temPedido && !buscandoSolicitacao && (
           <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-            Exclusão efetivada diretamente pela retaguarda, sem pedido na fila — a ficha em PDF usa
-            os dados e anexos da própria ficha do excluído e traz o status "Efetivada pela
-            retaguarda".
+            Exclusão efetivada diretamente pela retaguarda, sem pedido na fila.
           </div>
         )}
         {buscandoSolicitacao && (

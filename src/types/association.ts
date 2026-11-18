@@ -150,6 +150,10 @@ export interface SolicitacaoExclusao {
 
   assinatura?: string
   documento?: string
+  /** Snapshot PDF da ficha gerado no ENVIO do pedido (hook ficha_exclusao_pdf.js, v0.0.335) */
+  ficha_pdf?: string
+  ficha_pdf_descricao?: string
+  ficha_pdf_gerada_em?: string
   created: string
   updated: string
   expand?: {
@@ -201,7 +205,7 @@ export interface Excluido {
   assinatura?: string
   documento?: string
   solicitacao_id?: string
-  /** Ficha de Pedido de Exclusão em PDF arquivada (update idempotente, v0.0.326) */
+  /** Ficha de Pedido de Exclusão em PDF arquivada — snapshot imutável gerado no ENVIO do pedido (hook ficha_exclusao_pdf.js, v0.0.335) */
   ficha_pdf?: string
   ficha_pdf_descricao?: string
   ficha_pdf_gerada_em?: string
