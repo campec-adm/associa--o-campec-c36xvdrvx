@@ -36,7 +36,7 @@ import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { getMemberById, getMemberAuditLogs } from '@/services/members'
 import { getExcluidoById, transferMemberToExcluidos, revertExclusao } from '@/services/excluidos'
-import { RotateCcw } from 'lucide-react'
+import { RotateCcw, Undo2 } from 'lucide-react'
 import { getAllExclusionReasons } from '@/services/exclusionReasons'
 import { Label } from '@/components/ui/label'
 import {
@@ -78,6 +78,7 @@ import {
 import { MemberModal } from '@/components/MemberModal'
 import { RegistrarPagamentoManualModal } from '@/components/RegistrarPagamentoManualModal'
 import { EstornarPagamentoModal } from '@/components/EstornarPagamentoModal'
+import { DesfazerEstornoModal } from '@/components/DesfazerEstornoModal'
 import { isPagamentoAsaas } from '@/services/estornoPagamento'
 import { MemberExclusaoEtapasModal } from '@/components/MemberExclusaoEtapasModal'
 import { DependentDetailModal } from '@/components/DependentDetailModal'
@@ -155,6 +156,7 @@ export default function MemberDetailPage() {
   const [manualPayOpen, setManualPayOpen] = useState(false)
   const [paymentForManual, setPaymentForManual] = useState<Payment | null>(null)
   const [estornoPayment, setEstornoPayment] = useState<Payment | null>(null)
+  const [desfazerEstornoPayment, setDesfazerEstornoPayment] = useState<Payment | null>(null)
 
   const fetchAllDetails = useCallback(async () => {
     if (!id) return
@@ -449,6 +451,8 @@ export default function MemberDetailPage() {
 
   // Estorno de mensalidade paga: somente admin/analista (mesma regra da tela Mensalidades)
   const canEstornarPagamento = (perfil === 'admin' || perfil === 'analista') && !isExcluido
+  // Desfazer estorno: mesma permissão (admin/analista)
+  const canDesfazerEstorno = canEstornarPagamento
 
   // Caminho PRINCIPAL para abrir documento do backend em nova aba: baixa via fetch
   // autenticado dentro do app e abre via URL de blob local (URL.createObjectURL).
@@ -1416,6 +1420,17 @@ export default function MemberDetailPage() {
                                 Estornar
                               </button>
                             )}
+                            {p.status === 'estornado' && canDesfazerEstorno && (
+                              <button
+                                type="button"
+                                title="Desfazer estorno (restaura status, data e valor anteriores)"
+                                onClick={() => setDesfazerEstornoPayment(p)}
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-2 py-1 rounded border border-blue-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                              >
+                                <Undo2 className="h-3 w-3" />
+                                Desfazer estorno
+                              </button>
+                            )}
                             {p.status === 'pago' && canRegistrarPagamento ? (
                               <button
                                 type="button"
@@ -1601,6 +1616,20 @@ export default function MemberDetailPage() {
         }}
         payment={estornoPayment}
         onSuccess={async () => {
+          if (id) {
+            const fresh = await getMemberPayments(id).catch(() => [])
+            setPayments(fresh)
+          }
+        }}
+      />
+      {/* Modal de desfazer estorno (admin/analista; restaura snapshot do estorno) */}
+      <DesfazerEstornoModal
+        payment={desfazerEstornoPayment}
+        usuarioNome={user?.nome_completo?.trim() || user?.name?.trim() || user?.email || 'usuário'}
+        open={!!desfazerEstornoPayment}
+        onClose={() => setDesfazerEstornoPayment(null)}
+        onSucesso={async () => {
+          setDesfazerEstornoPayment(null)
           if (id) {
             const fresh = await getMemberPayments(id).catch(() => [])
             setPayments(fresh)

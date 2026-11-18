@@ -17,6 +17,7 @@ import {
   Banknote,
   X,
   CopyX,
+  Undo2,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -982,7 +983,22 @@ export default function PaymentsPage() {
                           </div>
                         ) : null}
                       </td>
-                      <td className="px-3 py-3 whitespace-nowrap">{getStatusBadge(p.status)}</td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          {getStatusBadge(p.status)}
+                          {isGestorConciliacao && p.status === 'estornado' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              title="Desfazer estorno (restaura status, data e valor anteriores)"
+                              onClick={() => setDesfazerEstornoPayment(p)}
+                              className="h-6 px-2 text-[10px] font-semibold text-blue-700 hover:bg-blue-50 border-blue-200"
+                            >
+                              <Undo2 className="h-3 w-3 mr-0.5" /> Desfazer estorno
+                            </Button>
+                          )}
+                        </div>
+                      </td>
                       <td className="px-3 py-3 text-slate-500 whitespace-nowrap">
                         {p.data_pagamento
                           ? new Date(p.data_pagamento).toLocaleDateString('pt-BR')
@@ -1374,6 +1390,18 @@ export default function PaymentsPage() {
         }}
         payment={estornoPayment}
         onSuccess={() => {
+          fetchPaymentsList()
+          fetchInadimplencia()
+        }}
+      />
+
+      {/* Modal: Desfazer estorno (admin/analista; restaura snapshot do estorno) */}
+      <DesfazerEstornoModal
+        payment={desfazerEstornoPayment}
+        usuarioNome={usuarioNome}
+        open={!!desfazerEstornoPayment}
+        onClose={() => setDesfazerEstornoPayment(null)}
+        onSucesso={() => {
           fetchPaymentsList()
           fetchInadimplencia()
         }}
