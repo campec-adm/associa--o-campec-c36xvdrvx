@@ -14,8 +14,11 @@ export function normalizeText(value: string): string {
     .trim()
 }
 
-/** Quantos caracteres iniciais da 1ª palavra entram no filtro do servidor. */
+/** Quantos caracteres iniciais de cada palavra entram no filtro do servidor. */
 const PREFIX_LEN = 3
+
+/** Quantas palavras do termo entram no filtro do servidor (AND entre elas). */
+const MAX_WORDS = 3
 
 const ACCENT_VARIANTS: Record<string, string> = {
   a: 'aáàâãä',
@@ -47,16 +50,14 @@ function prefixVariants(chars: string[]): string[] {
 }
 
 /**
- * Filtro do servidor por prefixo: o PocketBase não remove acentos, então o prefixo
- * (3 primeiros caracteres da 1ª palavra) é expandido nas variantes acentuadas das
- * vogais, em minúsculas e maiúsculas. Quando o número de combinações passa do limite,
- * o prefixo é encurtado (3 → 2 → 1 caracteres) até caber. A comparação final, sem
- * acento e sem limite de prefixo, é feita no cliente por nameMatches.
+ * Variantes de UMA palavra para o filtro do servidor: o prefixo (até 3 primeiros
+ * caracteres) é expandido nas variantes acentuadas das vogais, em minúsculas e
+ * maiúsculas. Quando o número de combinações passa do limite, o prefixo é
+ * encurtado (3 → 2 → 1 caracteres) até caber. Retorna null quando a palavra é vazia.
  */
-export function nameServerFilter(term: string, field = 'nome'): string {
-  const norm = normalizeText(term).split(' ')[0] || ''
-  const raw = term.trim().split(/\s+/)[0] || ''
-  const chars = [...norm]
+function wordServerGroup(normWord: string, rawWord: string, field: string): string | null {
+  const chars = [...normWord]
+  if (chars.length === 0) return null
   let len = Math.min(PREFIX_LEN, chars.length)
   let variants: string[] = []
   while (len > 0) {
@@ -64,14 +65,41 @@ export function nameServerFilter(term: string, field = 'nome'): string {
     if (variants.length <= MAX_VARIANTS) break
     len--
   }
-  const all = [...new Set([...variants, raw.slice(0, len || 1)])].filter(Boolean)
-  if (all.length === 0) return `id != ''`
+  const all = [...new Set([...variants, rawWord.slice(0, len || 1)])].filter(Boolean)
+  if (all.length === 0) return null
   return `(${all.map((p) => `${field} ~ '${p.replace(/'/g, "\\'")}'`).join(' || ')})`
 }
 
-/** Verdadeiro quando o nome contém o termo, ignorando acentos e maiúsculas. */
+/**
+ * Filtro do servidor por nome com MULTI-PALAVRA: cada palavra do termo (até 3,
+ * para conter o custo) gera seu próprio grupo de variantes acentuadas (lower/upper)
+ * com encurtamento de prefixo, e os grupos são combinados com AND — "marco aurelio"
+ * vira (nome ~ 'marc…' && nome ~ 'aure…'), achando MARCO AURELIO mesmo quando
+ * dezenas de MARCO ANTONIO preenchem a página. A comparação final, sem acento e
+ * sem limite de prefixo, é feita no cliente por nameMatches.
+ */
+export function nameServerFilter(term: string, field = 'nome'): string {
+  const normWords = normalizeText(term).split(' ').filter(Boolean).slice(0, MAX_WORDS)
+  const rawWords = term.trim().split(/\s+/).slice(0, MAX_WORDS)
+  const groups = normWords
+    .map((w, i) => wordServerGroup(w, rawWords[i] || w, field))
+    .filter((g): g is string => !!g)
+  if (groups.length === 0) return `id != ''`
+  if (groups.length === 1) return groups[0]
+  return `(${groups.join(' && ')})`
+}
+
+/**
+ * Verdadeiro quando TODAS as palavras do termo estão no nome, ignorando acentos
+ * e maiúsculas ("marco aurelio" casa com "MARCO AURELIO COSTA DE SOUZA").
+ * Termo vazio casa com qualquer nome (mantém o comportamento anterior).
+ */
 export function nameMatches(nome: string | undefined, term: string): boolean {
-  return normalizeText(nome || '').includes(normalizeText(term))
+  const normName = normalizeText(nome || '')
+  return normalizeText(term)
+    .split(' ')
+    .filter(Boolean)
+    .every((w) => normName.includes(w))
 }
 
 export interface NameSuggestion {
@@ -81,7 +109,7 @@ export interface NameSuggestion {
   origem: 'Sócio' | 'Histórico'
 }
 
-const SUGGEST_FETCH_LIMIT = 40
+const SUGGEST_FETCH_LIMIT = 500
 const SUGGEST_MAX = 8
 
 /** Sugestões de nomes (sócios e histórico de acesso) para termos com 3+ letras. */

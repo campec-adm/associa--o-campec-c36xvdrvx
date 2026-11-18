@@ -104,7 +104,7 @@ export async function listAccessHistory(filters: AccessLogFilters): Promise<Acce
 }
 
 /** Candidatos por fonte (limite do servidor; a lista final é filtrada no cliente). */
-const SEARCH_LIMIT = 40
+const SEARCH_LIMIT = 500
 
 function itemsOf<T>(r: PromiseSettledResult<{ items: unknown[] }>, label: string): T[] {
   if (r.status === 'fulfilled') return r.value.items as T[]
