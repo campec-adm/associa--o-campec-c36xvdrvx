@@ -55,6 +55,12 @@ import {
   ExcluidosSummary,
 } from '@/services/excluidos'
 import { getAllExclusionReasons } from '@/services/exclusionReasons'
+import {
+  listarExclusoesDoMes,
+  imprimirRelatorioMensalExclusoes,
+  competenciaRelatorio,
+  MESES_RELATORIO,
+} from '@/services/excluidoRelatorioMensal'
 import { Excluido, ExclusionReason } from '@/types/association'
 import { FilaSolicitacoesExclusaoSection } from '@/components/FilaSolicitacoesExclusaoSection'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -66,12 +72,26 @@ import {
 import { getCategoriaLabel } from '@/lib/constants/categories'
 import { formatMotivoExclusao } from '@/lib/constants/exclusions'
 import { formatCpf } from '@/lib/cpf'
+import { parsePbDate } from '@/services/excluidoPdfService'
+import { usePermissoes } from '@/hooks/usePermissoes'
+import { perfisDefault } from '@/lib/menuPermissions'
 
 export default function ExcluidosPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const { toast } = useToast()
-  const { user } = useAuth()
+  const { user, perfil } = useAuth()
+
+  // Matriz de Permissões: Relatório Mensal restrito a admin/analista (v0.0.331)
+  const { menusPermitidos, temRegistro, isDiretoria } = usePermissoes()
+  const podeVerRelatorioMensal = useMemo(() => {
+    if (!user) return false
+    if (perfil === 'admin') return true
+    if (perfil !== 'admin' && perfil !== 'analista') return false
+    if (menusPermitidos) return menusPermitidos.includes('excluidos')
+    if (temRegistro) return false
+    return perfisDefault(perfil, isDiretoria).includes('excluidos')
+  }, [user, perfil, menusPermitidos, temRegistro, isDiretoria])
 
   // Lista e Paginação
   const [excluidos, setExcluidos] = useState<Excluido[]>([])
@@ -90,6 +110,64 @@ export default function ExcluidosPage() {
 
   // Motivos oficiais cadastrados no sistema
   const [officialReasons, setOfficialReasons] = useState<ExclusionReason[]>([])
+
+  // Relatório Mensal de Exclusões (gestão/DIRETORIA — v0.0.331)
+  const agoraRel = new Date()
+  const [relAno, setRelAno] = useState<number>(agoraRel.getFullYear())
+  const [relMes, setRelMes] = useState<number>(agoraRel.getMonth() + 1)
+  const [relExclusoes, setRelExclusoes] = useState<Excluido[]>([])
+  const [relLoading, setRelLoading] = useState(false)
+  const [relLoadingGeracao, setRelLoadingGeracao] = useState(false)
+  const [relCarregado, setRelCarregado] = useState(false)
+
+  const carregarRelatorioMensal = useCallback(
+    async (ano: number, mes: number) => {
+      setRelLoading(true)
+      try {
+        const lista = await listarExclusoesDoMes(ano, mes)
+        setRelExclusoes(lista)
+        setRelCarregado(true)
+      } catch (err) {
+        console.error('Erro ao carregar exclusões do mês para o relatório:', err)
+        toast({
+          title: 'Erro ao carregar relatório',
+          description: 'Não foi possível buscar as exclusões efetivadas no mês escolhido.',
+          variant: 'destructive',
+        })
+        setRelExclusoes([])
+        setRelCarregado(true)
+      } finally {
+        setRelLoading(false)
+      }
+    },
+    [toast],
+  )
+
+  const handleGerarPdfRelatorioMensal = async () => {
+    if (relExclusoes.length === 0) return
+    setRelLoadingGeracao(true)
+    try {
+      await imprimirRelatorioMensalExclusoes({
+        ano: relAno,
+        mes: relMes,
+        exclusoes: relExclusoes,
+        responsavel: user?.nome_completo || user?.name || user?.email || 'Usuário Autenticado',
+      })
+      toast({
+        title: 'Relatório gerado',
+        description: 'O Relatório Mensal de Exclusões foi aberto para impressão/PDF.',
+      })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Falha ao gerar o relatório.'
+      toast({
+        title: 'Erro ao gerar relatório',
+        description: msg,
+        variant: 'destructive',
+      })
+    } finally {
+      setRelLoadingGeracao(false)
+    }
+  }
 
   // Resumo Estatístico dos Cards
   const [summary, setSummary] = useState<ExcluidosSummary>({
@@ -317,6 +395,12 @@ export default function ExcluidosPage() {
   ]
   const currentMonthName = monthNames[new Date().getMonth()]
 
+  // Relatório Mensal: anos disponíveis (do atual até 5 anos atrás) — v0.0.331
+  const REL_ANOS_DISPONIVEIS = useMemo(() => {
+    const anoAtualRel = new Date().getFullYear()
+    return Array.from({ length: 6 }, (_, i) => anoAtualRel - i)
+  }, [])
+
   // Cruzar motivos oficiais com os counts de resumo para exibir todos os motivos cadastrados
   const combinedMotivos = useMemo(() => {
     const countMap = new Map<string, number>()
@@ -501,6 +585,157 @@ export default function ExcluidosPage() {
                 <TrendingDown className="h-6 w-6" />
               </div>
             </div>
+          </div>
+
+          {/* Relatório Mensal de Exclusões (gestão/DIRETORIA — v0.0.331) */}
+          <div
+            className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3"
+            data-permissao={podeVerRelatorioMensal ? 'ok' : 'oculto'}
+            style={podeVerRelatorioMensal ? undefined : { display: 'none' }}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-[#0F3A4D] flex items-center gap-2">
+                  <FileText className="h-4 w-4 text-[#0F3A4D]" />
+                  Relatório Mensal de Exclusões
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Exclusões efetivadas no mês escolhido (por data de exclusão), para a Diretoria.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-end gap-2">
+              <div className="sm:w-40">
+                <label className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block mb-1">
+                  Mês
+                </label>
+                <Select value={String(relMes)} onValueChange={(val) => setRelMes(Number(val))}>
+                  <SelectTrigger className="h-10 text-xs bg-slate-50/70">
+                    <SelectValue placeholder="Mês" />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-60">
+                    {MESES_RELATORIO.map((nome, idx) => (
+                      <SelectItem key={idx + 1} value={String(idx + 1)}>
+                        {nome}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="sm:w-32">
+                <label className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block mb-1">
+                  Ano
+                </label>
+                <Select value={String(relAno)} onValueChange={(val) => setRelAno(Number(val))}>
+                  <SelectTrigger className="h-10 text-xs bg-slate-50/70">
+                    <SelectValue placeholder="Ano" />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-60">
+                    {REL_ANOS_DISPONIVEIS.map((a) => (
+                      <SelectItem key={a} value={String(a)}>
+                        {a}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  onClick={() => carregarRelatorioMensal(relAno, relMes)}
+                  disabled={relLoading}
+                  variant="outline"
+                  size="sm"
+                  className="text-xs gap-1.5 h-10 border-slate-300 text-slate-700 hover:bg-slate-50 shadow-sm"
+                >
+                  <CalendarDays className={`h-3.5 w-3.5 ${relLoading ? 'animate-pulse' : ''}`} />
+                  {relLoading ? 'Carregando...' : 'Consultar'}
+                </Button>
+                <Button
+                  onClick={handleGerarPdfRelatorioMensal}
+                  disabled={relLoadingGeracao || relLoading || relExclusoes.length === 0}
+                  size="sm"
+                  title={
+                    relExclusoes.length === 0
+                      ? 'Nenhuma exclusão efetivada neste mês'
+                      : 'Gera o PDF A4 do Relatório Mensal de Exclusões'
+                  }
+                  className="text-xs gap-1.5 h-10 bg-[#0F3A4D] hover:bg-[#0F3A4D]/90 text-white shadow-sm"
+                >
+                  <FileText className={`h-3.5 w-3.5 ${relLoadingGeracao ? 'animate-pulse' : ''}`} />
+                  {relLoadingGeracao ? 'Gerando PDF...' : 'Gerar PDF'}
+                </Button>
+              </div>
+            </div>
+
+            {/* Resultado da consulta do mês */}
+            {relLoading ? (
+              <div className="py-5 text-center text-xs text-slate-400">
+                Buscando exclusões do mês...
+              </div>
+            ) : relCarregado && relExclusoes.length === 0 ? (
+              <div className="py-5 text-center text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg">
+                Nenhuma exclusão efetivada neste mês.
+              </div>
+            ) : relExclusoes.length > 0 ? (
+              <div className="overflow-x-auto max-h-80 overflow-y-auto rounded-lg border border-slate-200">
+                <table className="w-full text-xs border-separate border-spacing-0">
+                  <thead>
+                    <tr className="bg-slate-100">
+                      <th className="px-2.5 py-2 text-left font-semibold text-slate-600 border-b border-slate-200 text-[11px] uppercase tracking-wide">
+                        Controle
+                      </th>
+                      <th className="px-2.5 py-2 text-left font-semibold text-slate-600 border-b border-slate-200 text-[11px] uppercase tracking-wide">
+                        Nome
+                      </th>
+                      <th className="px-2.5 py-2 text-left font-semibold text-slate-600 border-b border-slate-200 text-[11px] uppercase tracking-wide">
+                        CPF
+                      </th>
+                      <th className="px-2.5 py-2 text-left font-semibold text-slate-600 border-b border-slate-200 text-[11px] uppercase tracking-wide">
+                        Motivo
+                      </th>
+                      <th className="px-2.5 py-2 text-left font-semibold text-slate-600 border-b border-slate-200 text-[11px] uppercase tracking-wide">
+                        Data
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {relExclusoes.map((exc) => (
+                      <tr key={exc.id} className="hover:bg-slate-50/70">
+                        <td className="px-2.5 py-1.5 border-b border-slate-100 font-mono">
+                          {exc.controle ?? '—'}
+                        </td>
+                        <td className="px-2.5 py-1.5 border-b border-slate-100">{exc.nome}</td>
+                        <td className="px-2.5 py-1.5 border-b border-slate-100 font-mono">
+                          {exc.cpf ? formatCpf(exc.cpf) : '—'}
+                        </td>
+                        <td className="px-2.5 py-1.5 border-b border-slate-100">
+                          {formatMotivoExclusao(exc.motivo, { fallback: 'não informado' })}
+                        </td>
+                        <td className="px-2.5 py-1.5 border-b border-slate-100 whitespace-nowrap">
+                          {(() => {
+                            const d = parsePbDate(exc.data_exclusao)
+                            return d ? d.toLocaleDateString('pt-BR') : exc.data_exclusao || '—'
+                          })()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="py-5 text-center text-xs text-slate-400">
+                Escolha o mês/ano e clique em Consultar.
+              </div>
+            )}
+
+            {relExclusoes.length > 0 && (
+              <p className="text-xs text-slate-500">
+                Total de exclusões no mês:{' '}
+                <strong className="text-[#0F3A4D]">{relExclusoes.length}</strong> — competência{' '}
+                <strong>{competenciaRelatorio(relAno, relMes)}</strong>
+              </p>
+            )}
           </div>
 
           {/* Painel "Exclusões por Motivo" (Cards / Barras Proporcionais Clicáveis) */}
