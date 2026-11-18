@@ -28,26 +28,74 @@ async function blobToDataUrl(blob: Blob): Promise<string> {
  * Baixa um anexo do pedido autenticadamente via fetchBackendFileBlob
  * e converte para data-URL base64. Devolve string vazia em caso de falha ou ausência.
  */
+export const ADHESION_PDF_RETRY_ATTEMPTS = 3
+const ATTACHMENT_RETRY_DELAY_MS = 500
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+export interface AdhesionAttachmentFetch {
+  dataUrl: string
+  /** true quando o arquivo EXISTE no pedido mas o download falhou mesmo após retentativas */
+  failed: boolean
+}
+
+/**
+ * Baixa um anexo do pedido autenticadamente (fetchBackendFileBlob) COM RETENTATIVAS:
+ * na aprovação o PDF é montado no mesmo segundo em que os arquivos (assinatura,
+ * documento, selfie) são anexados ao registro, e o download pode falhar nesse intervalo.
+ * Devolve { dataUrl, failed } — failed=true somente quando o arquivo existia e o
+ * download falhou; ausência de anexo (filename vazio) não é falha.
+ */
+async function fetchAttachmentWithRetry(
+  request: AdhesionRequest,
+  filename?: string,
+): Promise<AdhesionAttachmentFetch> {
+  if (!filename) return { dataUrl: '', failed: false }
+  let lastErr: unknown = null
+  for (let attempt = 1; attempt <= ADHESION_PDF_RETRY_ATTEMPTS; attempt++) {
+    try {
+      const fileUrl = getAdhesionFileUrl(request, filename)
+      if (!fileUrl) return { dataUrl: '', failed: false }
+      const blob = await fetchBackendFileBlob(fileUrl)
+      if (blob.size <= 0) throw new Error('Arquivo vazio retornado pelo backend')
+      const dataUrl = await blobToDataUrl(blob)
+      if (!dataUrl || !dataUrl.startsWith('data:')) {
+        throw new Error('Conteúdo baixado não é um arquivo válido')
+      }
+      return { dataUrl, failed: false }
+    } catch (err) {
+      lastErr = err
+      console.warn(
+        `[adhesionPdfService] Tentativa ${attempt}/${ADHESION_PDF_RETRY_ATTEMPTS} falhou para ${filename}:`,
+        err,
+      )
+      if (attempt < ADHESION_PDF_RETRY_ATTEMPTS) await sleep(ATTACHMENT_RETRY_DELAY_MS * attempt)
+    }
+  }
+  console.error(
+    `[adhesionPdfService] Anexo ${filename} não carregou após ${ADHESION_PDF_RETRY_ATTEMPTS} tentativas.`,
+    lastErr,
+  )
+  return { dataUrl: '', failed: true }
+}
+
 export async function fetchAdhesionAttachmentDataUrl(
   request: AdhesionRequest,
   filename?: string,
 ): Promise<string> {
-  if (!filename) return ''
-  try {
-    const fileUrl = getAdhesionFileUrl(request, filename)
-    if (!fileUrl) return ''
-    const blob = await fetchBackendFileBlob(fileUrl)
-    return await blobToDataUrl(blob)
-  } catch (err) {
-    console.warn(`[adhesionPdfService] Falha ao baixar anexo ${filename} para data-URL:`, err)
-    return ''
-  }
+  return (await fetchAttachmentWithRetry(request, filename)).dataUrl
 }
 
 export interface AdhesionDataUrls {
   assinaturaDataUrl?: string
   documentoFotoDataUrl?: string
   selfieDocumentoDataUrl?: string
+  /** Avisos visíveis: o arquivo existe no pedido mas não pôde ser baixado para embutir */
+  assinaturaIndisponivel?: boolean
+  documentoFotoIndisponivel?: boolean
+  selfieDocumentoIndisponivel?: boolean
 }
 
 /**
@@ -163,6 +211,13 @@ export function getAdhesionFormHtml(request: AdhesionRequest, dataUrls?: Adhesio
     dataUrls?.selfieDocumentoDataUrl ||
     (request.selfie_documento ? getAdhesionFileUrl(request, request.selfie_documento) : '')
 
+  // Avisos VISÍVEIS no PDF: o arquivo existe no pedido mas não pôde ser baixado para
+  // embutir (em vez de sair em silêncio em branco). Regenere a ficha para tentar de novo.
+  const assinaturaIndisponivel = !!dataUrls?.assinaturaIndisponivel
+  const documentoFotoIndisponivel = !!dataUrls?.documentoFotoIndisponivel
+  const selfieDocumentoIndisponivel = !!dataUrls?.selfieDocumentoIndisponivel
+  const avisoIndisponivel = 'Arquivo não disponível — regenere a ficha'
+
   // O bloco "Documentos Apresentados" é sempre exibido na ficha impressa:
   // quando não há imagem anexada (ou o download falha), imprime "Não anexado"
   // no lugar da imagem, em vez de omitir a seção.
@@ -271,8 +326,19 @@ export function getAdhesionFormHtml(request: AdhesionRequest, dataUrls?: Adhesio
           <div>✓ Declara ter conhecimento do Estatuto Social e Regimento Interno, acatando todos os termos.</div>
         </div>
         ${
-          assinaturaSrc
+          assinaturaIndisponivel
             ? `
+          <div style="text-align: center; margin-top: 6px;">
+            <div style="display: inline-block; border: 1.5px dashed #dc2626; background: #fef2f2; color: #b91c1c; font-size: 8pt; font-weight: 700; padding: 14px 18px; border-radius: 4px;">
+              ${escapeHtml(avisoIndisponivel)}
+            </div>
+            <div style="border-top: 1px solid #64748b; width: 220px; margin: 8px auto 0; font-size: 7.5pt; font-weight: bold; color: #0f172a;">
+              ${escapeHtml(request.nome)}
+            </div>
+          </div>
+        `
+            : assinaturaSrc
+              ? `
           <div style="text-align: center; margin-top: 6px;">
             <img src="${assinaturaSrc}" alt="Assinatura Virtual" style="max-height: 48px; max-width: 180px; object-fit: contain; display: inline-block;" />
             <div style="border-top: 1px solid #64748b; width: 220px; margin: 2px auto 0; font-size: 7.5pt; font-weight: bold; color: #0f172a;">
@@ -281,7 +347,7 @@ export function getAdhesionFormHtml(request: AdhesionRequest, dataUrls?: Adhesio
             <div style="font-size: 6.8pt; color: #64748b;">Assinatura Virtual Registrada no Formulário</div>
           </div>
         `
-            : `
+              : `
           <div style="text-align: center; margin-top: 6px;">
             <div style="border-top: 1px solid #64748b; width: 220px; margin: 20px auto 0; font-size: 7.5pt; font-weight: bold; color: #0f172a;">
               ${escapeHtml(request.nome)}
@@ -303,15 +369,25 @@ export function getAdhesionFormHtml(request: AdhesionRequest, dataUrls?: Adhesio
         </div>
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; text-align: center;">
           ${
-            documentoFotoSrc
+            documentoFotoIndisponivel
               ? `
+            <div style="background: #ffffff; border: 1px dashed #dc2626; border-radius: 4px; padding: 6px;">
+              <div style="font-size: 7.2pt; font-weight: 700; color: #0f3a4d; text-transform: uppercase; margin-bottom: 4px;">Foto do Documento Oficial</div>
+              <div style="border: 1px dashed #dc2626; border-radius: 3px; padding: 56px 12px; font-size: 8pt; font-weight: 700; color: #b91c1c; background: #fef2f2;">
+                ${escapeHtml(avisoIndisponivel)}
+              </div>
+              <div style="font-size: 6.5pt; color: #64748b; margin-top: 3px;">Documento de Identificação apresentado</div>
+            </div>
+          `
+              : documentoFotoSrc
+                ? `
             <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 4px; padding: 6px;">
               <div style="font-size: 7.2pt; font-weight: 700; color: #0f3a4d; text-transform: uppercase; margin-bottom: 4px;">Foto do Documento Oficial</div>
               <img src="${documentoFotoSrc}" alt="Documento Oficial" style="max-height: 140px; max-width: 100%; object-fit: contain; border-radius: 3px; display: inline-block;" />
               <div style="font-size: 6.5pt; color: #64748b; margin-top: 3px;">Documento de Identificação apresentado</div>
             </div>
           `
-              : `
+                : `
             <div style="background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 4px; padding: 6px;">
               <div style="font-size: 7.2pt; font-weight: 700; color: #0f3a4d; text-transform: uppercase; margin-bottom: 4px;">Foto do Documento Oficial</div>
               <div style="border: 1px dashed #cbd5e1; border-radius: 3px; padding: 56px 12px; font-size: 8pt; font-weight: 600; color: #94a3b8;">
@@ -322,15 +398,25 @@ export function getAdhesionFormHtml(request: AdhesionRequest, dataUrls?: Adhesio
           `
           }
           ${
-            selfieDocumentoSrc
+            selfieDocumentoIndisponivel
               ? `
+            <div style="background: #ffffff; border: 1px dashed #dc2626; border-radius: 4px; padding: 6px;">
+              <div style="font-size: 7.2pt; font-weight: 700; color: #0f3a4d; text-transform: uppercase; margin-bottom: 4px;">Selfie Segurando Documento</div>
+              <div style="border: 1px dashed #dc2626; border-radius: 3px; padding: 56px 12px; font-size: 8pt; font-weight: 700; color: #b91c1c; background: #fef2f2;">
+                ${escapeHtml(avisoIndisponivel)}
+              </div>
+              <div style="font-size: 6.5pt; color: #64748b; margin-top: 3px;">Validação biométrica com marca d'água</div>
+            </div>
+          `
+              : selfieDocumentoSrc
+                ? `
             <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 4px; padding: 6px;">
               <div style="font-size: 7.2pt; font-weight: 700; color: #0f3a4d; text-transform: uppercase; margin-bottom: 4px;">Selfie Segurando Documento</div>
               <img src="${selfieDocumentoSrc}" alt="Selfie com Documento" style="max-height: 140px; max-width: 100%; object-fit: contain; border-radius: 3px; display: inline-block;" />
               <div style="font-size: 6.5pt; color: #64748b; margin-top: 3px;">Validação biométrica com marca d'água</div>
             </div>
           `
-              : `
+                : `
             <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 4px; padding: 6px;">
               <div style="font-size: 7.2pt; font-weight: 700; color: #0f3a4d; text-transform: uppercase; margin-bottom: 4px;">Selfie Segurando Documento</div>
               <div style="border: 1px dashed #cbd5e1; border-radius: 3px; padding: 56px 12px; font-size: 8pt; font-weight: 600; color: #94a3b8;">
@@ -397,20 +483,30 @@ export async function generateAdhesionFormPdfBlob(request: AdhesionRequest): Pro
   const tipoTitulo = isAdesao ? 'FICHA DE ADESÃO' : 'FICHA DE ATUALIZAÇÃO CADASTRAL'
 
   // Baixar os anexos do pedido como data-URLs autenticadas antes da renderização
-  let dataUrls: AdhesionDataUrls = {}
-  try {
-    const [assinaturaDataUrl, documentoFotoDataUrl, selfieDocumentoDataUrl] = await Promise.all([
-      fetchAdhesionAttachmentDataUrl(request, request.assinatura_arquivo),
-      fetchAdhesionAttachmentDataUrl(request, request.documento_foto),
-      fetchAdhesionAttachmentDataUrl(request, request.selfie_documento),
-    ])
-    dataUrls = {
-      assinaturaDataUrl,
-      documentoFotoDataUrl,
-      selfieDocumentoDataUrl,
-    }
-  } catch (dataUrlErr) {
-    console.warn('[adhesionPdfService] Falha ao carregar data-URLs dos anexos:', dataUrlErr)
+  // Baixar os anexos do pedido como data-URLs autenticadas, COM retentativas —
+  // o PDF pode ser montado no mesmo segundo em que os arquivos foram anexados.
+  const [assinatura, documentoFoto, selfieDocumento] = await Promise.all([
+    fetchAttachmentWithRetry(request, request.assinatura_arquivo),
+    fetchAttachmentWithRetry(request, request.documento_foto),
+    fetchAttachmentWithRetry(request, request.selfie_documento),
+  ])
+  const dataUrls: AdhesionDataUrls = {
+    assinaturaDataUrl: assinatura.dataUrl,
+    documentoFotoDataUrl: documentoFoto.dataUrl,
+    selfieDocumentoDataUrl: selfieDocumento.dataUrl,
+    assinaturaIndisponivel: assinatura.failed,
+    documentoFotoIndisponivel: documentoFoto.failed,
+    selfieDocumentoIndisponivel: selfieDocumento.failed,
+  }
+  if (assinatura.failed || documentoFoto.failed || selfieDocumento.failed) {
+    console.warn(
+      '[adhesionPdfService] Anexos não carregados após retentativas (aviso visível será impresso):',
+      {
+        assinatura: assinatura.failed,
+        documento: documentoFoto.failed,
+        selfie: selfieDocumento.failed,
+      },
+    )
   }
 
   // Verificar se estamos no browser com DOM disponível
@@ -781,4 +877,204 @@ export async function runRetroactiveArchival(targetCpf?: string): Promise<Retroa
     failedRequests,
     details: results,
   }
+}
+
+const FICHA_REGERADA_MARKER = '[REGERADA v0.0.323]'
+
+export interface RegenerateFichaResult {
+  ok: boolean
+  fichaDocId?: string
+  created?: boolean
+  message: string
+}
+
+/**
+ * Regera a ficha em PDF de um pedido APROVADO e SUBSTITUI o documento arquivado
+ * existente (sem duplicar: localizado pela descrição contendo o id do pedido +
+ * CPF + tipo). Se ainda não houver ficha arquivada, cria uma nova.
+ */
+export async function regenerateAdhesionFichaPdf(
+  request: AdhesionRequest,
+  memberId?: string,
+): Promise<RegenerateFichaResult> {
+  const cleanCpf = normalizeCpf(request.cpf)
+  const isAdesao = request.modo === 'adesao'
+  const tipoDoc: 'Ficha de Adesão' | 'Ficha de Recadastramento' = isAdesao
+    ? 'Ficha de Adesão'
+    : 'Ficha de Recadastramento'
+
+  // 1. Localizar a ficha arquivada deste pedido (mesma regra de idempotência do arquivamento)
+  let existing: AssociationDocument | null = null
+  try {
+    const res = await pb.collection('documents').getList<AssociationDocument>(1, 1, {
+      filter: `cpf_titular = '${cleanCpf}' && tipo = '${tipoDoc}' && descricao ~ '${request.id}'`,
+      sort: '-created',
+    })
+    existing = res.items[0] || null
+  } catch (errFind) {
+    console.warn('[adhesionPdfService] Erro ao localizar ficha arquivada:', errFind)
+  }
+
+  // 2. Gerar o PDF novo (com retentativas de download dos anexos e avisos visíveis)
+  const pdfBlob = await generateAdhesionFormPdfBlob(request)
+  const pdfFileName = `${isAdesao ? 'ficha_adesao' : 'ficha_recadastramento'}_${cleanCpf}_${request.id}.pdf`
+  const pdfFile = new File([pdfBlob], pdfFileName, { type: 'application/pdf' })
+
+  // 3. Resolver o associado vinculado
+  let resolvedMemberId = memberId || existing?.expand?.member?.id
+  if (!resolvedMemberId && cleanCpf) {
+    try {
+      const memberRec = await pb
+        .collection('members')
+        .getFirstListItem<Member>(`cpf = '${cleanCpf}' || cpf ~ '${cleanCpf}'`)
+      resolvedMemberId = memberRec.id
+    } catch (_) {
+      // Pode não existir ainda
+    }
+  }
+
+  const approver = request.decidido_por || 'Administrador do Sistema'
+  const decisaoData = request.data_decisao
+    ? request.data_decisao.split('T')[0]
+    : new Date().toISOString().split('T')[0]
+  const descricaoBase = `${tipoDoc} aprovada em ${new Date(decisaoData + 'T00:00:00').toLocaleDateString('pt-BR')} por ${approver} (Pedido: ${request.id})`
+
+  const formData = new FormData()
+  if (resolvedMemberId) formData.append('member', resolvedMemberId)
+  formData.append('cpf_titular', cleanCpf)
+  formData.append('tipo', tipoDoc)
+  formData.append('arquivo', pdfFile)
+  formData.append('descricao', `${descricaoBase} ${FICHA_REGERADA_MARKER}`.trim())
+  formData.append('data_documento', decisaoData)
+  formData.append('registrado_por', approver)
+
+  if (existing) {
+    // Substitui o arquivo do documento existente — mesmo registro, sem duplicar
+    const updated = await pb
+      .collection('documents')
+      .update<AssociationDocument>(existing.id, formData)
+    return {
+      ok: true,
+      fichaDocId: updated.id,
+      created: false,
+      message: 'Ficha regerada e substituída no documento arquivado.',
+    }
+  }
+
+  const created = await pb.collection('documents').create<AssociationDocument>(formData)
+  return {
+    ok: true,
+    fichaDocId: created.id,
+    created: true,
+    message: 'Ficha gerada e arquivada (não havia ficha anterior).',
+  }
+}
+
+export interface RetroactivePdfItemResult {
+  requestId: string
+  cpf: string
+  nome: string
+  status: 'regerada' | 'ja_atualizada' | 'sem_ficha' | 'falha'
+  detalhe?: string
+}
+
+export interface RetroactivePdfResult {
+  totalProcessed: number
+  regeneradas: number
+  jaAtualizadas: number
+  semFicha: number
+  falhas: number
+  details: RetroactivePdfItemResult[]
+}
+
+/**
+ * Rotina retroativa idempotente: regera os PDFs das fichas de adesões / recadastramentos
+ * APROVADAS que possuem imagens anexadas no pedido, substituindo o documento arquivado
+ * que ficou sem assinatura/selfie. Pedidos já regerados são pulados (marcador na
+ * descrição do documento arquivado). Pedidos sem ficha arquivada são reportados
+ * (podem ser arquivados com runRetroactiveArchival).
+ */
+export async function runRetroactivePdfRegeneration(limit = 300): Promise<RetroactivePdfResult> {
+  const requests = await pb.collection('adhesion_requests').getFullList<AdhesionRequest>({
+    filter: `status = 'aprovada'`,
+    sort: '-created',
+  })
+
+  const details: RetroactivePdfItemResult[] = []
+  let regeneradas = 0
+  let jaAtualizadas = 0
+  let semFicha = 0
+  let falhas = 0
+  let processed = 0
+
+  for (const req of requests) {
+    if (processed >= limit) break
+    const hasAttachments = !!(req.assinatura_arquivo || req.documento_foto || req.selfie_documento)
+    if (!hasAttachments) continue
+    processed++
+
+    const cleanCpf = normalizeCpf(req.cpf)
+    const tipoDoc: 'Ficha de Adesão' | 'Ficha de Recadastramento' =
+      req.modo === 'adesao' ? 'Ficha de Adesão' : 'Ficha de Recadastramento'
+    try {
+      const res = await pb.collection('documents').getList<AssociationDocument>(1, 1, {
+        filter: `cpf_titular = '${cleanCpf}' && tipo = '${tipoDoc}' && descricao ~ '${req.id}'`,
+        sort: '-created',
+      })
+      const existing = res.items[0] || null
+      if (existing && existing.descricao?.includes(FICHA_REGERADA_MARKER)) {
+        jaAtualizadas++
+        details.push({
+          requestId: req.id,
+          cpf: req.cpf,
+          nome: req.nome,
+          status: 'ja_atualizada',
+          detalhe: 'Ficha já regerada anteriormente (marcador presente).',
+        })
+        continue
+      }
+      if (!existing) {
+        semFicha++
+        details.push({
+          requestId: req.id,
+          cpf: req.cpf,
+          nome: req.nome,
+          status: 'sem_ficha',
+          detalhe: 'Não há ficha arquivada para este pedido (usar arquivamento retroativo).',
+        })
+        continue
+      }
+      const regen = await regenerateAdhesionFichaPdf(req, existing.expand?.member?.id)
+      if (regen.ok) {
+        regeneradas++
+        details.push({
+          requestId: req.id,
+          cpf: req.cpf,
+          nome: req.nome,
+          status: 'regerada',
+          detalhe: regen.message,
+        })
+      } else {
+        falhas++
+        details.push({
+          requestId: req.id,
+          cpf: req.cpf,
+          nome: req.nome,
+          status: 'falha',
+          detalhe: regen.message,
+        })
+      }
+    } catch (err: any) {
+      falhas++
+      details.push({
+        requestId: req.id,
+        cpf: req.cpf,
+        nome: req.nome,
+        status: 'falha',
+        detalhe: err?.message || 'Erro inesperado',
+      })
+    }
+  }
+
+  return { totalProcessed: processed, regeneradas, jaAtualizadas, semFicha, falhas, details }
 }

@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { RefreshCw } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -42,6 +43,7 @@ import {
 import {
   getAdhesionFormHtml,
   fetchAdhesionAttachmentDataUrl,
+  regenerateAdhesionFichaPdf,
   AdhesionDataUrls,
 } from '@/services/adhesionPdfService'
 import { useAuth } from '@/contexts/AuthContext'
@@ -86,6 +88,8 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
   const [isPrinting, setIsPrinting] = useState(false)
   // Ocupado enquanto anexo é baixado (blob) para abrir em nova aba
   const [attachmentBusy, setAttachmentBusy] = useState<string | null>(null)
+  // Regeração da ficha em PDF (documentos arquivados sem assinatura/selfie)
+  const [isRegenerating, setIsRegenerating] = useState(false)
 
   const dependentes = request?.dependentes_json || []
 
@@ -223,6 +227,36 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
       window.print()
     } finally {
       setIsPrinting(false)
+    }
+  }
+
+  // Regera a ficha em PDF arquivada (substitui o documento existente, idempotente
+  // pela descrição contendo o id do pedido). Disponível para fichas APROVADAS.
+  const handleRegeneratePdf = async () => {
+    if (
+      !window.confirm(
+        `Regerar a ficha em PDF de ${request.nome}? O documento arquivado será substituído (sem duplicar), agora incluindo assinatura, documento oficial e selfie embutidos.`,
+      )
+    ) {
+      return
+    }
+    setIsRegenerating(true)
+    try {
+      const res = await regenerateAdhesionFichaPdf(request)
+      toast({
+        title: 'Ficha regerada com sucesso!',
+        description: res.message,
+      })
+      onSuccess()
+    } catch (err: any) {
+      console.error('Falha ao regerar ficha em PDF:', err)
+      toast({
+        title: 'Erro ao regerar ficha',
+        description: err?.message || 'Falha ao gerar/substituir o PDF arquivado.',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsRegenerating(false)
     }
   }
 
@@ -1043,6 +1077,24 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
               )}
               Imprimir Ficha
             </Button>
+            {request.status === 'aprovada' && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleRegeneratePdf}
+                disabled={isRegenerating}
+                className="text-xs gap-1.5 text-emerald-700 border-emerald-300 hover:bg-emerald-50"
+                title="Regera a ficha em PDF e substitui o documento arquivado (inclui assinatura, documento oficial e selfie)"
+              >
+                {isRegenerating ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5 text-emerald-600" />
+                )}
+                Regerar ficha em PDF
+              </Button>
+            )}
           </div>
 
           {!isFinalizado && !rejectMode && (
