@@ -255,11 +255,16 @@ export async function createExcluido(data: Partial<Excluido>): Promise<Excluido>
 }
 
 /**
- * Transferência atômica de associado para a coleção de excluídos:
+ * Transferência de associado para a coleção de excluídos:
  * 1. Tenta chamar o endpoint de backend transacional `/backend/v1/members/excluir`.
  * 2. Se o endpoint retornar erro de rota ou não estiver disponível, realiza a sequência
  *    create-then-delete segura: cria em `excluidos` e SOMENTE APÓS sucesso remove de `members`.
  *    Se o create falhar, NÃO remove de members e lança o erro.
+ *    Se o DELETE de members falhar, a cópia criada em `excluidos` é APAGADA antes de
+ *    propagar o erro (evita duplicado quando o operador tenta de novo).
+ * 3. ANTES de criar a cópia no fallback, checa se já existe excluído com o mesmo
+ *    controle/CPF+nome (ex.: tentativa anterior que criou a cópia) — se existir, NÃO
+ *    cria duplicado: apenas tenta remover o member e reaproveita o registro existente.
  * Os arquivos assinatura/documento do pedido de exclusão são copiados no backend
  * (endpoint /backend/v1/members/excluir) — ver pocketbase/hooks/excluir_associado.js.
  */
@@ -316,6 +321,34 @@ export async function transferMemberToExcluidos(params: {
   // Fallback seguro create-then-delete
   const cleanCpf = member.cpf ? normalizeCpf(member.cpf) : ''
   const cleanControle = normalizeControle(member.controle)
+  const nomeUpper = member.nome?.trim().toUpperCase() || ''
+
+  // GUARD anti-duplicado: se já existe excluído com mesmo controle OU mesmo CPF+nome
+  // (tentativa anterior criou a cópia mas o delete de members falhou), NÃO criar
+  // outro — reaproveita o registro existente e apenas tenta remover o member.
+  let registroExistente: Excluido | null = null
+  try {
+    if (cleanControle) {
+      registroExistente = await findExcluidoByControle(cleanControle)
+    }
+    if (!registroExistente && cleanCpf) {
+      const porCpf = await pb.collection('excluidos').getList<Excluido>(1, 5, {
+        filter: `cpf = '${cleanCpf}'`,
+        sort: '-created',
+      })
+      registroExistente =
+        porCpf.items.find((c) => (c.nome || '').trim().toUpperCase() === nomeUpper) || null
+    }
+    if (registroExistente) {
+      console.warn(
+        '[transferMemberToExcluidos] Excluído já existia (id=' +
+          registroExistente.id +
+          ') — reutilizando, não criar duplicado.',
+      )
+    }
+  } catch (dupCheckErr) {
+    console.warn('[transferMemberToExcluidos] Falha ao checar excluído existente:', dupCheckErr)
+  }
 
   let formattedDate = dataExclusao.trim()
   if (/^\d{4}-\d{2}-\d{2}$/.test(formattedDate)) {
@@ -365,8 +398,16 @@ export async function transferMemberToExcluidos(params: {
     solicitacao_id: solicitacaoId || '',
   }
 
-  // ETAPA 1: Criar na coleção excluidos
-  const createdRecord = await pb.collection('excluidos').create<Excluido>(excluidoPayload)
+  // ETAPA 1: Criar na coleção excluidos (ou reaproveitar registro existente)
+  const createdRecord = registroExistente
+    ? await pb.collection('excluidos').update<Excluido>(registroExistente.id, {
+        motivo: motivo.trim(),
+        data_exclusao: formattedDate,
+        operador: operador || 'Sistema',
+        verificacoes_exclusao: verificacoesExclusao || '',
+        solicitacao_id: solicitacaoId || '',
+      })
+    : await pb.collection('excluidos').create<Excluido>(excluidoPayload)
 
   // Se houver solicitacaoId, marcar como atendida no fallback
   if (solicitacaoId) {
@@ -385,13 +426,38 @@ export async function transferMemberToExcluidos(params: {
     }
   }
 
-  // ETAPA 2: SOMENTE APÓS SUCESSO DO CREATE, remover da coleção members
+  // ETAPA 2: SOMENTE APÓS SUCESSO DO CREATE, remover da coleção members.
+  // Se o delete falhar, APAGAR a cópia criada para não deixar duplicado —
+  // o operador pode tentar de novo sem gerar segundo registro.
   try {
     await pb.collection('members').delete(member.id)
   } catch (deleteErr) {
-    console.error('Falha ao remover associado de members após salvar em excluidos:', deleteErr)
+    const msgReal =
+      deleteErr instanceof Error
+        ? deleteErr.message
+        : JSON.stringify(deleteErr) || String(deleteErr)
+    console.error(
+      'Falha ao remover associado de members após salvar em excluidos (erro real:',
+      msgReal + ')',
+    )
+    if (!registroExistente && createdRecord?.id) {
+      try {
+        await pb.collection('excluidos').delete(createdRecord.id)
+        console.warn(
+          '[transferMemberToExcluidos] Cópia em excluidos (id=' +
+            createdRecord.id +
+            ') APAGADA porque o delete de members falhou — sem duplicado.',
+        )
+      } catch (rollbackErr) {
+        console.error(
+          '[transferMemberToExcluidos] Falha ao apagar cópia em excluidos após delete falho:',
+          rollbackErr,
+        )
+      }
+    }
     throw new Error(
-      'O registro foi copiado para a base de excluídos, mas ocorreu um erro ao remover da base ativa. Verifique no sistema.',
+      'Não foi possível remover o associado da base ativa (members). Nenhum registro foi criado em excluídos. Erro: ' +
+        msgReal,
     )
   }
 

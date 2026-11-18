@@ -88,10 +88,28 @@ function escapeHtml(s?: string | null): string {
     .replace(/"/g, '&quot;')
 }
 
+/**
+ * Parser tolerante de datas do PocketBase (formato '2026-11-18 00:00:00.000Z',
+ * com espaço em vez de 'T', além de ISO padrão e 'YYYY-MM-DD').
+ * Retorna null quando não dá para interpretar — nunca um Date inválido.
+ */
+export function parsePbDate(valor?: string | null): Date | null {
+  if (!valor) return null
+  const raw = String(valor).trim()
+  if (!raw) return null
+  let normalized = raw
+  if (/^\d{4}-\d{2}-\d{2} /.test(raw)) {
+    normalized = raw.replace(' ', 'T')
+  } else if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    normalized = raw + 'T00:00:00'
+  }
+  const d = new Date(normalized)
+  return isNaN(d.getTime()) ? null : d
+}
+
 function fmtData(valor?: string | null): string {
-  if (!valor) return '—'
-  const d = new Date(valor)
-  if (isNaN(d.getTime())) return String(valor)
+  const d = parsePbDate(valor)
+  if (!d) return valor ? String(valor) : '—'
   return d.toLocaleDateString('pt-BR', {
     day: '2-digit',
     month: '2-digit',
@@ -188,7 +206,17 @@ export function getExcluidoFichaHtml(
           ${blocoCampo('Controle', exc.controle ? String(exc.controle) : '—', true)}
           ${blocoCampo('Telefone', exc.telefone || '—', true)}
           ${blocoCampo('E-mail', exc.email || '—')}
-          ${blocoCampo('Data de Nascimento', exc.dtanasc ? new Date(exc.dtanasc).toLocaleDateString('pt-BR') : '—')}
+          ${blocoCampo(
+            'Data de Nascimento',
+            (() => {
+              const dNasc = parsePbDate(exc.dtanasc)
+              return dNasc
+                ? dNasc.toLocaleDateString('pt-BR')
+                : exc.dtanasc
+                  ? String(exc.dtanasc)
+                  : '—'
+            })(),
+          )}
           <div style="grid-column: span 3;">
             <span style="font-size: 7pt; text-transform: uppercase; color: #64748b; margin-bottom: 1px; display: block;">Endereço Residencial:</span>
             <span style="font-size: 8.5pt; font-weight: 600; color: #0f172a;">${escapeHtml(endereco)}</span>
@@ -530,9 +558,12 @@ export async function archiveExcluidoFichaPdf(
   })
 
   const dados = buildExcluidoFichaDados(excluido, solicitacao)
-  const descricaoBase = `Ficha de Pedido de Exclusão — ${dados.statusTexto} em ${new Date(
-    (dados.efetivadoEm || new Date().toISOString()).split('T')[0] + 'T00:00:00',
-  ).toLocaleDateString('pt-BR')} (Protocolo: ${dados.protocolo})`
+  // Datas do PocketBase vêm com espaço ('2026-11-18 00:00:00.000Z') — split('T')
+  // produzia "Invalid Date" na descrição arquivada. Usar parsePbDate.
+  const dEfet = parsePbDate(dados.efetivadoEm) || new Date()
+  const descricaoBase = `Ficha de Pedido de Exclusão — ${dados.statusTexto} em ${dEfet.toLocaleDateString(
+    'pt-BR',
+  )} (Protocolo: ${dados.protocolo})`
 
   const formData = new FormData()
   formData.append('ficha_pdf', pdfFile)
