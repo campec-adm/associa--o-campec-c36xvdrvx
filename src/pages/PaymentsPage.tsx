@@ -62,6 +62,7 @@ import { useRealtime } from '@/hooks/use-realtime'
 import { UnmatchedAsaasDetailModal } from '@/components/UnmatchedAsaasDetailModal'
 import { RegistrarPagamentoManualModal } from '@/components/RegistrarPagamentoManualModal'
 import { EstornarPagamentoModal } from '@/components/EstornarPagamentoModal'
+import { DesfazerEstornoModal } from '@/components/DesfazerEstornoModal'
 import { isPagamentoAsaas } from '@/services/estornoPagamento'
 import { InadimplenciaPanel } from '@/components/InadimplenciaPanel'
 import { getInadimplenciaStats, InadimplenciaStatsResult } from '@/services/payments'
@@ -70,8 +71,9 @@ import { formatCompetenciaExtenso, formatCompetenciaAbrev } from '@/lib/competen
 export default function PaymentsPage() {
   const navigate = useNavigate()
   const { toast } = useToast()
-  const { perfil } = useAuth()
+  const { perfil, user } = useAuth()
   const isGestorConciliacao = perfil === 'admin' || perfil === 'analista'
+  const usuarioNome = user?.nome_completo?.trim() || user?.name?.trim() || user?.email || 'usuário'
 
   const [payments, setPayments] = useState<Payment[]>([])
   const [totalItems, setTotalItems] = useState(0)
@@ -110,6 +112,7 @@ export default function PaymentsPage() {
   const [generateModalOpen, setGenerateModalOpen] = useState(false)
   const [manualPaymentModalOpen, setManualPaymentModalOpen] = useState(false)
   const [estornoPayment, setEstornoPayment] = useState<Payment | null>(null)
+  const [desfazerEstornoPayment, setDesfazerEstornoPayment] = useState<Payment | null>(null)
   const [selectedPaymentForManual, setSelectedPaymentForManual] = useState<Payment | null>(null)
   const [viewDocModalOpen, setViewDocModalOpen] = useState(false)
   const [docType, setDocType] = useState<'holerite' | 'boleto' | 'debito' | 'cartao' | 'dinheiro'>(

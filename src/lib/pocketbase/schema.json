@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-18T02:35:35.127Z",
+  "generatedAt": "2026-11-18T12:46:17.781Z",
   "collections": [
     {
       "name": "users",
@@ -705,6 +705,24 @@
         },
         {
           "name": "duplicado_conferido_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "estorno_snapshot",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "estorno_desfeito_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "estorno_desfeito_em",
           "type": "date",
           "required": false,
           "system": false

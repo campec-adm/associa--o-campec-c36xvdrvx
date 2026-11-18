@@ -230,6 +230,16 @@ export interface Payment {
   /** Conferência de duplicados: quem e quando agiu (migration 0157) */
   duplicado_conferido_por?: string
   duplicado_conferido_em?: string
+  /** Snapshot gravado no ato do estorno (migration 0158/0159): restaura
+   *  data/valor no "Desfazer estorno". */
+  estorno_snapshot?: {
+    status_anterior?: string
+    data_pagamento?: string
+    valor_total_pago?: number
+  } | null
+  /** Auditoria do desfazimento de estorno (migration 0160) */
+  estorno_desfeito_por?: string
+  estorno_desfeito_em?: string
   /** Número sequencial do recibo emitido na baixa manual (ex.: RC-0001) */
   numero_recibo?: string
   created: string
