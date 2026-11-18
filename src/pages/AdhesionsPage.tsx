@@ -43,7 +43,9 @@ import { AdhesionDetailModal } from '@/components/AdhesionDetailModal'
 import {
   archiveAdhesionDocuments,
   runRetroactiveArchival,
+  runRetroactivePdfRegeneration,
   RetroactiveBatchResult,
+  RetroactivePdfResult,
 } from '@/services/adhesionPdfService'
 import { useToast } from '@/hooks/use-toast'
 import {
@@ -81,6 +83,41 @@ export default function AdhesionsPage() {
   const [isSyncingRetroactive, setIsSyncingRetroactive] = useState(false)
   const [retroactiveResult, setRetroactiveResult] = useState<RetroactiveBatchResult | null>(null)
   const [isRetroactiveModalOpen, setIsRetroactiveModalOpen] = useState(false)
+
+  // Estado para Regeneração Retroativa de fichas sem imagens
+  const [isRegeneratingRetroactive, setIsRegeneratingRetroactive] = useState(false)
+  const [regenResult, setRegenResult] = useState<RetroactivePdfResult | null>(null)
+  const [isRegenModalOpen, setIsRegenModalOpen] = useState(false)
+
+  const handleRunRetroactiveRegeneration = async () => {
+    if (
+      !window.confirm(
+        'Deseja regerar a Ficha em PDF de todas as adesões/recadastramentos APROVADAS que têm anexos (assinatura/documento/selfie) mas cujo PDF arquivado saiu sem as imagens? Os documentos arquivados serão substituídos, sem duplicar. Operação segura e idempotente.',
+      )
+    ) {
+      return
+    }
+
+    setIsRegeneratingRetroactive(true)
+    try {
+      const res = await runRetroactivePdfRegeneration()
+      setRegenResult(res)
+      setIsRegenModalOpen(true)
+      toast({
+        title: 'Regeneração Retroativa Concluída',
+        description: `${res.regeneradas} ficha(s) regerada(s), ${res.jaAtualizadas} já estavam atualizadas, ${res.falhas} falha(s).`,
+      })
+      fetchRequests()
+    } catch (err: any) {
+      toast({
+        title: 'Erro na regeneração retroativa',
+        description: err?.message || 'Falha ao regerar fichas retroativamente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsRegeneratingRetroactive(false)
+    }
+  }
 
   const handleRunRetroactive = async () => {
     if (
@@ -266,6 +303,20 @@ export default function AdhesionsPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleRunRetroactiveRegeneration}
+            disabled={isRegeneratingRetroactive || loading}
+            title="Regera a ficha em PDF de adesões aprovadas que ficaram sem assinatura/selfie embutidas (substitui sem duplicar)"
+            className="text-xs gap-1.5 border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+          >
+            <FileText
+              className={`h-3.5 w-3.5 ${isRegeneratingRetroactive ? 'animate-pulse' : ''}`}
+            />
+            {isRegeneratingRetroactive ? 'Regerando...' : 'Regerar Fichas sem Imagens'}
+          </Button>
+
           <Button
             variant="outline"
             size="sm"
@@ -725,6 +776,101 @@ export default function AdhesionsPage() {
               variant="outline"
               size="sm"
               onClick={() => setIsRetroactiveModalOpen(false)}
+              className="text-xs"
+            >
+              Fechar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Relatório da Regeneração Retroativa de PDFs sem imagens */}
+      <Dialog open={isRegenModalOpen} onOpenChange={(open) => !open && setIsRegenModalOpen(false)}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-800 flex items-center gap-2">
+              <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+              Resultado da Regeneração Retroativa
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Fichas aprovadas regeradas com assinatura, documento e selfie embutidos (idempotente
+              pelo marcador na descrição do documento arquivado).
+            </DialogDescription>
+          </DialogHeader>
+
+          {regenResult && (
+            <div className="space-y-4 py-2 text-xs">
+              <div className="grid grid-cols-4 gap-3">
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-center">
+                  <span className="text-[11px] text-slate-500 block">Processados</span>
+                  <span className="text-lg font-bold text-slate-800">
+                    {regenResult.totalProcessed}
+                  </span>
+                </div>
+                <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-center">
+                  <span className="text-[11px] text-emerald-700 block">Regeradas</span>
+                  <span className="text-lg font-bold text-emerald-800">
+                    {regenResult.regeneradas}
+                  </span>
+                </div>
+                <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-center">
+                  <span className="text-[11px] text-blue-700 block">Já Atualizadas</span>
+                  <span className="text-lg font-bold text-blue-800">
+                    {regenResult.jaAtualizadas}
+                  </span>
+                </div>
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-center">
+                  <span className="text-[11px] text-red-700 block">Falhas</span>
+                  <span className="text-lg font-bold text-red-800">{regenResult.falhas}</span>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <span className="font-semibold text-slate-700 block">Detalhamento por Pedido:</span>
+                <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                  {regenResult.details.map((item) => (
+                    <div
+                      key={item.requestId}
+                      className="p-2 rounded border border-slate-200 bg-white flex items-center justify-between gap-2"
+                    >
+                      <div>
+                        <span className="font-bold text-slate-800">{item.nome}</span>
+                        <span className="text-slate-500 ml-2 font-mono">
+                          CPF: {formatCpf(item.cpf)}
+                        </span>
+                        <p className="text-[11px] text-slate-500 mt-0.5">{item.detalhe}</p>
+                      </div>
+                      <Badge
+                        className={`text-[10px] shrink-0 ${
+                          item.status === 'regerada'
+                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                            : item.status === 'ja_atualizada'
+                              ? 'bg-blue-100 text-blue-800 border-blue-300'
+                              : item.status === 'sem_ficha'
+                                ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                : 'bg-red-100 text-red-800 border-red-300'
+                        }`}
+                      >
+                        {item.status === 'regerada'
+                          ? 'Regerada'
+                          : item.status === 'ja_atualizada'
+                            ? 'Já Atualizada'
+                            : item.status === 'sem_ficha'
+                              ? 'Sem Ficha'
+                              : 'Falha'}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsRegenModalOpen(false)}
               className="text-xs"
             >
               Fechar
