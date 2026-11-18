@@ -26,46 +26,46 @@ const ACCENT_VARIANTS: Record<string, string> = {
   c: 'cç',
 }
 
-const MAX_VARIANTS = 80
+const MAX_VARIANTS = 250
 
 /**
- * Variantes acentuadas de um prefixo (ex.: "ant" → "ant", "ánt", "ânt"…). Vogais recebem
- * as formas minúsculas e maiúsculas; a 1ª letra da palavra também é checada em maiúscula
- * (o LIKE do PocketBase não diferencia maiúsculas de minúsculas em letras acentuadas).
- * Se o número de combinações passar do limite, só a 1ª letra é expandida.
+ * Variantes acentuadas de um prefixo (ex.: "joa" → "joa", "joã", "joÃO"…).
+ * Cada vogal acentuável recebe as formas minúsculas E maiúsculas (o LIKE do
+ * PocketBase/SQLite só ignora maiúsculas/minúsculas em letras ASCII — "ã" ≠ "Ã").
+ * O caractere base entra uma única vez: cobre os dois casos via LIKE ASCII.
  */
-function prefixVariants(prefix: string): string[] {
-  const chars = [...prefix]
-  const optsFor = (ch: string, first: boolean) => {
+function prefixVariants(chars: string[]): string[] {
+  let acc: string[] = ['']
+  chars.forEach((ch) => {
     const base = ACCENT_VARIANTS[ch]
-    if (!base) return [ch]
-    return first ? [...new Set([...base, ...base.toUpperCase()])] : [...base]
-  }
-  const build = (expandRest: boolean) => {
-    let acc: string[] = ['']
-    chars.forEach((ch, i) => {
-      const opts = i === 0 || expandRest ? optsFor(ch, i === 0) : [ch]
-      const next: string[] = []
-      for (const a of acc) for (const o of opts) next.push(a + o)
-      acc = next
-    })
-    return acc
-  }
-  const full = build(true)
-  return full.length <= MAX_VARIANTS ? full : build(false)
+    const opts = base ? [ch, ...base, ...base.toUpperCase()] : [ch]
+    const next: string[] = []
+    for (const a of acc) for (const o of new Set(opts)) next.push(a + o)
+    acc = next
+  })
+  return acc
 }
 
 /**
  * Filtro do servidor por prefixo: o PocketBase não remove acentos, então o prefixo
  * (3 primeiros caracteres da 1ª palavra) é expandido nas variantes acentuadas das
- * vogais. A comparação final, sem acento, é feita no cliente por nameMatches.
+ * vogais, em minúsculas e maiúsculas. Quando o número de combinações passa do limite,
+ * o prefixo é encurtado (3 → 2 → 1 caracteres) até caber. A comparação final, sem
+ * acento e sem limite de prefixo, é feita no cliente por nameMatches.
  */
 export function nameServerFilter(term: string, field = 'nome'): string {
   const norm = normalizeText(term).split(' ')[0] || ''
-  const prefix = norm.slice(0, PREFIX_LEN)
-  const variants = prefix ? prefixVariants(prefix) : []
   const raw = term.trim().split(/\s+/)[0] || ''
-  const all = [...new Set([...variants, raw.slice(0, PREFIX_LEN)])].filter(Boolean)
+  const chars = [...norm]
+  let len = Math.min(PREFIX_LEN, chars.length)
+  let variants: string[] = []
+  while (len > 0) {
+    variants = prefixVariants(chars.slice(0, len))
+    if (variants.length <= MAX_VARIANTS) break
+    len--
+  }
+  const all = [...new Set([...variants, raw.slice(0, len || 1)])].filter(Boolean)
+  if (all.length === 0) return `id != ''`
   return `(${all.map((p) => `${field} ~ '${p.replace(/'/g, "\\'")}'`).join(' || ')})`
 }
 

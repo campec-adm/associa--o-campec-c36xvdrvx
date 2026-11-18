@@ -1,6 +1,6 @@
 import pb from '@/lib/pocketbase/client'
 import { normalizeCpf, formatCpf } from '@/lib/cpf'
-import { nameMatches, nameServerFilter } from '@/services/accessSearch'
+import { nameMatches, nameServerFilter, normalizeText } from '@/services/accessSearch'
 
 export interface AccessDestination {
   id: string
@@ -89,7 +89,7 @@ export async function listAccessHistory(filters: AccessLogFilters): Promise<Acce
   const parts: string[] = []
   if (filters.dataEntradaDe) parts.push(`dataEntrada >= '${filters.dataEntradaDe} 00:00:00'`)
   if (filters.dataEntradaAte) parts.push(`dataEntrada <= '${filters.dataEntradaAte} 23:59:59'`)
-  if (filters.nome) parts.push(`nome ~ '${filters.nome.replace(/'/g, "\\'")}'`)
+  if (filters.nome) parts.push(nameServerFilter(filters.nome))
   try {
     const list = await pb.collection('access_logs').getList(1, 200, {
       filter: parts.join(' && '),
@@ -121,6 +121,9 @@ function itemsOf<T>(r: PromiseSettledResult<{ items: unknown[] }>, label: string
  * Por CPF exato: entrada aberta; senão histórico/sócios; senão excluídos.
  * Por nome: todas as fontes, na ordem de prioridade, sem acento e sem maiúsculas.
  * O chamador decide se abre formulário de novo cadastro quando vazio.
+ * A busca por NOME ignora acentuação (JOAO acha JOÃO, AUIAR acha AUIÁR):
+ * o filtro do servidor expande o prefixo nas variantes acentuadas (lower/upper)
+ * e a filtragem final no cliente compara texto normalizado dos DOIS lados.
  */
 export async function searchAccessCandidates(term: string): Promise<AccessCandidate[]> {
   const clean = term.trim()
