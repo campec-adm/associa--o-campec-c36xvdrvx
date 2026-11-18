@@ -238,7 +238,10 @@ export function PaymentFileImportSection() {
       setExecutionResult(res)
       toast({
         title: 'Processamento de Baixas Concluído!',
-        description: `${res.baixasAplicadas} mensalidades foram marcadas como pagas com sucesso.`,
+        description:
+          res.pendenciasAsaasGravadas > 0
+            ? `${res.baixasAplicadas - res.pendenciasAsaasGravadas} mensalidade(s) baixada(s) como pago; ${res.pendenciasAsaasGravadas} competência(s) Asaas/Boleto gravada(s) como PENDENTE (aguardando baixa pelo valor real do sync Asaas).`
+            : `${res.baixasAplicadas} mensalidades foram marcadas como pagas com sucesso.`,
       })
     } catch (err: unknown) {
       toast({
@@ -1312,11 +1315,15 @@ export function PaymentFileImportSection() {
                       Baixas Aplicadas
                     </div>
                     <div className="text-xl font-bold text-teal-900 mt-0.5">
-                      {executionResult.baixasAplicadas}
+                      {executionResult.baixasAplicadas - executionResult.pendenciasAsaasGravadas}
                     </div>
-                    {executionResult.baixasComDivergencia > 0 && (
+                    {(executionResult.baixasComDivergencia > 0 ||
+                      executionResult.pendenciasAsaasGravadas > 0) && (
                       <div className="text-[10px] text-orange-700 mt-0.5">
-                        ({executionResult.baixasComDivergencia} aceitas como parciais)
+                        {executionResult.pendenciasAsaasGravadas > 0 &&
+                          `(${executionResult.pendenciasAsaasGravadas} Asaas/Boleto como PENDENTE)`}
+                        {executionResult.baixasComDivergencia > 0 &&
+                          ` (${executionResult.baixasComDivergencia} aceitas como parciais)`}
                       </div>
                     )}
                   </div>

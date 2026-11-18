@@ -903,6 +903,321 @@ routerAdd('POST', '/backend/v1/asaas/sync', (e) => {
             return false
           }
 
+          // ===== AUDITORIA BAIXA ASAAS — helpers de rateio e conciliação =====
+          // Soma o valor total já creditado com um dado asaas_payment_id
+          // (cobrança agrupada/parcelada pode baixar várias competências com o
+          // mesmo id — o crédito é a soma das parcelas já aplicadas).
+          const valorJaCreditadoComId = (idStr) => {
+            let total = 0
+            if (!idStr) return 0
+            try {
+              const usados = $app.findRecordsByFilter(
+                'payments',
+                "asaas_payment_id = '" + idStr.replace(/'/g, '') + "' && status = 'pago'",
+                'created',
+                10,
+                0,
+              )
+              for (let ui = 0; ui < usados.length; ui++) {
+                let vUsado = usados[ui].getFloat('valor_total_pago')
+                if (!vUsado || vUsado <= 0) vUsado = usados[ui].getFloat('valor')
+                total += vUsado || 0
+              }
+            } catch (_) {}
+            return total
+          }
+
+          // Verifica se o pagamento recebido ainda tem saldo não creditado
+          // (valor real recebido menos o que já foi aplicado com o mesmo id).
+          const temSaldoRestante = (idStr) => {
+            const valorRef = paidValue !== null && paidValue > 0 ? paidValue : principalValue || 0
+            if (valorRef <= 0) return false
+            return valorRef - valorJaCreditadoComId(idStr) > 0.05
+          }
+
+          // Localiza um lançamento já PAGO do associado (importação mensal) que
+          // ainda não esteja vinculado a outro asaas_payment_id — alvo da
+          // conciliação automática do dinheiro real (juros/multa) vindo do Asaas.
+          const localizarPagoRecente = () => {
+            let res = null
+            try {
+              const lst = $app.findRecordsByFilter(
+                'payments',
+                "member = '" + candidateMember.id + "' && status = 'pago'",
+                '-mes_referencia',
+                5,
+                0,
+              )
+              for (let li = 0; li < lst.length; li++) {
+                const exId = (lst[li].getString('asaas_payment_id') || '').trim()
+                if (exId && exId !== asaasPaymentId) continue
+                res = lst[li]
+                break
+              }
+            } catch (_) {}
+            if (!res && customerCpf) {
+              // Importação mensal pode ter gravado o lançamento só com cpf/nome
+              try {
+                const lst2 = $app.findRecordsByFilter(
+                  'payments',
+                  "cpf = '" + customerCpf + "' && status = 'pago'",
+                  '-mes_referencia',
+                  5,
+                  0,
+                )
+                for (let li2 = 0; li2 < lst2.length; li2++) {
+                  const exId2 = (lst2[li2].getString('asaas_payment_id') || '').trim()
+                  if (exId2 && exId2 !== asaasPaymentId) continue
+                  res = lst2[li2]
+                  break
+                }
+              } catch (_) {}
+            }
+            return res
+          }
+
+          // Concilia automaticamente o pagamento Asaas a um lançamento já pago
+          // (pela importação mensal): vincula o id, preserva o valor real pago
+          // (juros/multa) em valor_total_pago e fecha a fila de não conciliados.
+          const conciliarComPagoExistente = (targetPaid, motivoFila, conciliadoPor) => {
+            if (!targetPaid) return false
+            try {
+              let dtPagtoFmt = ''
+              if (finalPaymentDate) {
+                const dMatch = String(finalPaymentDate).match(/^(\d{4})-(\d{2})-(\d{2})/)
+                if (dMatch) dtPagtoFmt = dMatch[3] + '/' + dMatch[2] + '/' + dMatch[1]
+              }
+              const anotacaoTexto =
+                'Conciliado automaticamente — recebido Asaas ' +
+                asaasPaymentId +
+                ' (' +
+                billingLabel +
+                ') R$ ' +
+                formatMoedaPtBr(paidValue !== null ? paidValue : 0) +
+                (dtPagtoFmt ? ' em ' + dtPagtoFmt : '') +
+                '; competência já estava paga pela importação mensal.'
+              const obsAtual = targetPaid.getString('observacao') || ''
+              if (obsAtual.indexOf(asaasPaymentId) === -1) {
+                targetPaid.set(
+                  'observacao',
+                  obsAtual ? obsAtual + ' | ' + anotacaoTexto : anotacaoTexto,
+                )
+              }
+              if (!targetPaid.getString('asaas_payment_id')) {
+                targetPaid.set('asaas_payment_id', asaasPaymentId)
+              }
+              if (!targetPaid.getString('asaas_customer_id') && asaasCustomerId) {
+                targetPaid.set('asaas_customer_id', asaasCustomerId)
+              }
+              if (encargosValue > 0 && !targetPaid.getFloat('juros_multa')) {
+                targetPaid.set('juros_multa', encargosValue)
+              }
+              if (paidValue !== null && paidValue > 0) {
+                const curTotal = targetPaid.getFloat('valor_total_pago') || 0
+                const valorPapel = targetPaid.getFloat('valor') || 0
+                // Preserva o valor REAL recebido (substitui valor de papel da
+                // importação quando ainda não há valor_total_pago real).
+                if (!curTotal || curTotal <= 0 || Math.abs(curTotal - valorPapel) < 0.005) {
+                  targetPaid.set('valor_total_pago', paidValue)
+                }
+              }
+              if (!targetPaid.getString('origem')) {
+                targetPaid.set('origem', 'asaas')
+              }
+              $app.save(targetPaid)
+
+              try {
+                const unmatchedCol = $app.findCollectionByNameOrId('unmatched_asaas_payments')
+                let qRec = null
+                try {
+                  qRec = $app.findFirstRecordByData(
+                    'unmatched_asaas_payments',
+                    'asaas_payment_id',
+                    asaasPaymentId,
+                  )
+                } catch (_) {
+                  qRec = new Record(unmatchedCol)
+                  qRec.set('asaas_payment_id', asaasPaymentId)
+                }
+                if (asaasCustomerId) qRec.set('asaas_customer_id', asaasCustomerId)
+                if (customerName) qRec.set('customer_name', customerName)
+                if (customerCpf) qRec.set('customer_cpf', customerCpf)
+                if (customerEmail) qRec.set('customer_email', customerEmail)
+                if (paidValue !== null) qRec.set('valor', paidValue)
+                if (billingType) qRec.set('billing_type', billingType)
+                if (finalPaymentDate) qRec.set('payment_date', finalPaymentDate)
+                if (finalDueDate) qRec.set('due_date', finalDueDate)
+                qRec.set('event', paymentData.status || 'RECEIVED')
+                if (rawDescription) qRec.set('description', rawDescription)
+                qRec.set('status', 'conciliado')
+                qRec.set('motivo', motivoFila)
+                qRec.set('payment_conciliado', targetPaid.id)
+                qRec.set('member_candidato', candidateMember.id)
+                qRec.set('conciliado_por', conciliadoPor)
+                qRec.set('data_conciliacao', new Date().toISOString())
+                qRec.set('raw_payload', paymentData)
+                $app.save(qRec)
+              } catch (qErr2) {
+                console.warn('[Asaas Sync Auto-Conciliação] Erro ao gravar fila:', qErr2)
+              }
+
+              details.push({
+                asaasPaymentId: asaasPaymentId,
+                paymentId: targetPaid.id,
+                status: 'conciliado_com_importacao',
+                motivo: motivoFila,
+                cliente: customerName || customerCpf,
+              })
+            } catch (concErr) {
+              console.warn(
+                '[Asaas Sync Auto-Conciliação] Erro ao conciliar com lançamento pago existente:',
+                concErr,
+              )
+              return false
+            }
+          }
+          /* TRECHO CORROMPIDO (marcadores de patch residuais) NEUTRALIZADO EM v0.0.312
+=======
+          })
+=======
+              } catch (qErr2) {
+                console.warn(
+                  '[Asaas Sync Auto-Conciliação] Erro ao gravar fila:',
+                  qErr2,
+                )
+              }
+
+              details.push({
+                asaasPaymentId: asaasPaymentId,
+                paymentId: targetPaid.id,
+                status: 'conciliado_com_importacao',
+                motivo: motivoFila,
+                cliente: customerName || customerCpf,
+              })
+            } catch (concErr) {
+              console.warn(
+                '[Asaas Sync Auto-Conciliação] Erro ao conciliar com lançamento pago existente:',
+                concErr,
+              )
+              return false
+            }
+          }
+
+=======
+          })
+=======
+          // REGRA 2 aplicada ao FIFO: se este id Asaas já baixou um registro, não baixar mais nenhum.
+
+=======
+          if (usedAsaasIdMap[asaasPaymentId]) {
+==============
+FIM DO TRECHO CORROMPIDO */
+
+          /* TRECHO CORROMPIDO 2 (marcadores de patch residuais) neutralizado em v0.0.314
+
+==============
+==============
+=======
+=======
+              } catch (qErr2) {
+                console.warn(
+                  '[Asaas Sync Auto-Conciliação] Erro ao gravar fila:',
+                  qErr2,
+                )
+              }
+
+==============
+==============
+=======
+              details.push({
+                asaasPaymentId: asaasPaymentId,
+                paymentId: targetPaid.id,
+                status: 'conciliado_com_importacao',
+                motivo: motivoFila,
+                cliente: customerName || customerCpf,
+              })
+            } catch (concErr) {
+              console.warn(
+                '[Asaas Sync Auto-Conciliação] Erro ao conciliar com lançamento pago existente:',
+                concErr,
+              )
+              return false
+            }
+          }
+
+          // REGRA 2 aplicada ao FIFO: se este id Asaas já baixou um registro, não baixar mais nenhum.
+          if (usedAsaasIdMap[asaasPaymentId]) {
+==============
+=======
+          })
+
+            } catch (concErr) {
+              console.warn(
+                '[Asaas Sync Auto-Conciliação] Erro ao conciliar com lançamento pago existente:',
+                concErr,
+              )
+              return false
+            }
+          }
+
+          // REGRA 2 aplicada ao FIFO: se este id Asaas já baixou um registro, não baixar mais nenhum.
+          if (usedAsaasIdMap[asaasPaymentId]) {
+==============
+==============
+==============
+==============
+=======
+              details.push({
+                asaasPaymentId: asaasPaymentId,
+                paymentId: targetPaid.id,
+                status: 'conciliado_com_importacao',
+                motivo: motivoFila,
+                cliente: customerName || customerCpf,
+              })
+            } catch (concErr) {
+              console.warn(
+                '[Asaas Sync Auto-Conciliação] Erro ao conciliar com lançamento pago existente:',
+                concErr,
+              )
+              return false
+            }
+          }
+
+          // REGRA 2 aplicada ao FIFO: se este id Asaas já baixou um registro, não baixar mais nenhum.
+          if (usedAsaasIdMap[asaasPaymentId]) {
+==============
+=======
+          })
+
+            } catch (concErr) {
+              console.warn(
+                '[Asaas Sync Auto-Conciliação] Erro ao conciliar com lançamento pago existente:',
+                concErr,
+              )
+              return false
+            }
+          }
+
+          // REGRA 2 aplicada ao FIFO: se este id Asaas já baixou um registro, não baixar mais nenhum.
+          if (usedAsaasIdMap[asaasPaymentId]) {
+==============
+==============
+=======
+            } catch (concErr) {
+              console.warn(
+                '[Asaas Sync Auto-Conciliação] Erro ao conciliar com lançamento pago existente:',
+                concErr,
+              )
+              return false
+            }
+          }
+
+          // REGRA 2 aplicada ao FIFO: se este id Asaas já baixou um registro, não baixar mais nenhum.
+          if (usedAsaasIdMap[asaasPaymentId]) {
+==============
+
+FIM DO TRECHO CORROMPIDO 2 */
+
           // REGRA 2 aplicada ao FIFO: se este id Asaas já baixou um registro, não baixar mais nenhum.
           if (usedAsaasIdMap[asaasPaymentId]) {
             ambiguityReason =

@@ -59,6 +59,8 @@ export interface PaymentMatchCandidate {
   nomeAssociado: string
   memberId?: string
   isento?: boolean // associado com valormensal = 0: lançamento gravado com valor 0
+  /** Fatia 1 (v0.0.314): Asaas/débito → gravar como PENDENTE (o dinheiro real chega via webhook/sync). */
+  asaasOuDebito?: boolean
   isExcluido?: boolean
   detalheExclusao?: {
     motivo?: string
@@ -113,6 +115,8 @@ export interface PaymentBatchExecutionResult {
   totalLinhas: number
   baixasAplicadas: number
   baixasComDivergencia: number
+  /** Fatia 1 (v0.0.314): competências Asaas/Boleto gravadas como PENDENTE (aguardando sync). */
+  pendenciasAsaasGravadas: number
   excecoesNaoBaixadas: PaymentExceptionDetail[]
   excecoesPorTipo: Record<PaymentExceptionType, number>
   totalValorBaixado: number
@@ -125,6 +129,9 @@ export interface PaymentBatchExecutionResult {
  * Mapeamento dos códigos oficiais enviados no arquivo
  * 02=Pago na Sede; 06=Débito; 11=Funcionário; 88=Holerite; 99=Boleto
  * "Forma de Cobrança e Origem são o mesmo": ambos derivam do CODIGO do arquivo.
+ *
+ * Código 99 (Boleto) = cobrança via Asaas: o arquivo mensal traz o valor de PAPEL,
+ * o dinheiro real chega pelo webhook/sync Asaas — a competência vai para PENDENTE.
  */
 export function mapPaymentCodeToMethod(code: string | number): {
   method: PaymentMethod
@@ -144,7 +151,7 @@ export function mapPaymentCodeToMethod(code: string | number): {
     case '88':
       return { method: 'holerite', label: 'Holerite', codeNorm: '88' }
     case '99':
-      return { method: 'boleto', label: 'Boleto', codeNorm: '99' }
+      return { method: 'boleto', label: 'Boleto (Asaas)', codeNorm: '99' }
     default:
       return { method: 'holerite', label: `Código ${code || c}`, codeNorm: c || '00' }
   }
@@ -714,6 +721,10 @@ export async function previewPaymentFile(params: {
     const memberPayments = paymentsByMemberAndMonth.get(member.id) || []
     const refYearMonth = row.mesReferenciaAnoMes // ex "2026-09"
 
+    // FATIA 1 (v0.0.314): cobrança Asaas (código 99/Boleto) — o dinheiro real
+    // chega pelo webhook/sync Asaas; a importação NÃO baixa como pago.
+    const isAsaas = isFormaCobrancaAsaas(row.formaCobranca)
+
     // Busca mensalidade do mês exato
     const exactMonthPayments = memberPayments.filter((p) =>
       p.mes_referencia.startsWith(refYearMonth),
@@ -748,6 +759,64 @@ export async function previewPaymentFile(params: {
         dataPagamentoIso: row.dataPagamentoIso,
         dataPagamentoCompact: row.dataPagamentoCompact,
         observacaoGerada: `Isento (valormensal 0) — lançamento gravado com valor zero [COD ${row.codigoRaw} - ${row.origemUnificada}] - Arquivo: ${fileName}`,
+        rawRow: row.rawRow,
+      })
+      return
+    }
+
+    // FATIA 1 (v0.0.314): competência Asaas/débito → grava/atualiza como PENDENTE
+    // (aguardando a baixa pelo valor real do webhook/sync Asaas).
+    // - Registro já PAGO nessa competência (histórico anterior à correção):
+    //   comportamento de hoje é mantido — exceção de idempotência, NÃO duplicar.
+    // - Registro pendente existente: é o alvo (permanece pendente até o sync baixar).
+    // - Sem registro nenhum: cria pendência nova no MESMO formato que o sync já baixa.
+    if (isAsaas) {
+      const jaPagaSemPendente =
+        !pendingPayment && exactMonthPayments.some((p) => p.status === 'pago')
+      if (jaPagaSemPendente) {
+        excecoes.push({
+          lineIndex: row.lineIndex,
+          tipo: 'sem_mensalidade_pendente',
+          tipoLabel: EXCEPTION_TYPE_LABELS.sem_mensalidade_pendente,
+          motivo: `Asaas/Boleto — competência ${refYearMonth} já está PAGA no sistema (histórico anterior à correção); idempotência preservada, nada gravado.`,
+          cpf: row.cpfClean,
+          nomeAssociado: member.nome,
+          memberId: member.id,
+          mesReferencia: row.mesReferenciaAnoMes,
+          valorPago: row.valorPago,
+          valorEsperado: member.valormensal,
+          codigo: row.codigoRaw,
+          dataPagamento: row.dataPagamentoIso.slice(0, 10),
+          rawRow: row.rawRow,
+        })
+        return
+      }
+      if (pendingPayment) {
+        matchedPaymentIds.add(pendingPayment.id)
+      }
+      linhasValidasParaBaixa.push({
+        lineIndex: row.lineIndex,
+        cpf: row.cpfClean,
+        nomeAssociado: member.nome,
+        memberId: member.id,
+        asaasOuDebito: true,
+        mesReferencia: row.mesReferenciaAnoMes,
+        mesReferenciaIso: row.mesReferenciaIso,
+        paymentId: pendingPayment?.id,
+        valorEsperado:
+          pendingPayment && pendingPayment.valor > 0
+            ? pendingPayment.valor
+            : member.valormensal || 105.0,
+        valorPago: row.valorPago,
+        diferenca: 0,
+        temDiferencaTolerada: false,
+        codigo: row.codigoRaw,
+        formaCobranca: row.formaCobranca,
+        formaCobrancaLabel: row.formaCobrancaLabel,
+        origemUnificada: row.origemUnificada,
+        dataPagamentoIso: row.dataPagamentoIso,
+        dataPagamentoCompact: row.dataPagamentoCompact,
+        observacaoGerada: `Asaas/Boleto — competência gravada como PENDENTE, aguardando baixa pelo valor real do webhook/sync Asaas [COD ${row.codigoRaw} - ${row.origemUnificada}] - Arquivo: ${fileName}`,
         rawRow: row.rawRow,
       })
       return
@@ -872,6 +941,19 @@ export async function previewPaymentFile(params: {
 }
 
 /**
+ * Flag Asaas/débito — FATIA 1 (v0.0.314):
+ * Cobrança emitida pelo Asaas (código 99/Boleto): o dinheiro real chega pelo
+ * webhook/sync Asaas, não pela importação. Nesses casos a competência NÃO é
+ * baixada como 'pago' — é gravada/atualizada como 'pendente' no MESMO formato
+ * que o sync_asaas.js já consulta hoje para baixar:
+ *   member + mes_referencia + status 'pendente'/'atrasado' + valor + forma_cobranca 'boleto'
+ * (mesmo formato do registro que o próprio webhook cria quando não há mensalidade).
+ */
+export function isFormaCobrancaAsaas(method: PaymentMethod): boolean {
+  return method === 'boleto'
+}
+
+/*
  * Executa as BAIXAS no PocketBase após a confirmação do operador:
  * - Atualiza cada mensalidade com status='pago', valor pago, data_pagamento, forma_cobranca, observação
  * - Opcionalmente aceita baixar as divergências de valor como parciais
@@ -941,6 +1023,8 @@ export async function executePaymentFileBatch(
     }
   })
 
+  let pendenciasAsaasMantidas = 0 // FATIA 1: pendências Asaas mantidas (não baixadas)
+
   const itemsToProcess: Array<{
     action: 'create_excluido' | 'update_payment' | 'create_isento'
     paymentId?: string
@@ -956,6 +1040,8 @@ export async function executePaymentFileBatch(
     cpf: string
     nome: string
     duplicado?: boolean
+    /** Fatia 1 (v0.0.314): linha Asaas/Boleto — gravar/atualizar como PENDENTE, não pago. */
+    asaasOuDebito?: boolean
   }> = []
 
   const duplicadosNoLote: PaymentExceptionDetail[] = []
@@ -1023,20 +1109,33 @@ export async function executePaymentFileBatch(
     }
     if (item.isExcluido || !item.paymentId) {
       // Associado excluído: criar pagamento novo sem vincular member (relação vazia),
-      // gravando cpf e nome em texto, status pago, origem e observação padronizada
+      // gravando cpf e nome em texto, status pago, origem e observação padronizada.
+      // FATIA 1 (v0.0.314): linha Asaas/Boleto SEM registro na competência — criar a
+      // PENDÊNCIA nova no MESMO formato que o sync_asaas.js já baixa (mesmo formato
+      // do registro que o próprio webhook cria quando não há mensalidade):
+      // member + mes_referencia + status 'pendente' + valor + forma_cobranca.
       itemsToProcess.push({
         action: 'create_excluido',
         mesReferenciaIso: item.mesReferenciaIso,
         valor: item.valorPago,
-        dataPagamento: item.dataPagamentoIso,
+        dataPagamento: item.asaasOuDebito ? '' : item.dataPagamentoIso,
         formaCobranca: item.formaCobranca,
-        origem: item.origemUnificada,
+        origem: item.asaasOuDebito ? 'asaas' : item.origemUnificada,
         observacao: obsComOperador,
         lineIndex: item.lineIndex,
         isDivergencia: false,
         cpf: item.cpf,
         nome: item.nomeAssociado,
+        memberId: item.memberId,
+        asaasOuDebito: item.asaasOuDebito === true,
       })
+    } else if (item.asaasOuDebito) {
+      // FATIA 1 (v0.0.314): Associado ATIVO com pagamento PENDENTE na competência e
+      // cobrança Asaas/Boleto — NÃO baixar como pago na importação: a baixa real
+      // (valor_total_pago + asaas_payment_id) virá do webhook/sync Asaas pelo fluxo
+      // já existente, agora encontrando a pendência. Nada a gravar aqui: a linha é
+      // contabilizada como "pendente mantida" e sai da lista de baixas.
+      pendenciasAsaasMantidas++
     } else {
       // Associado ativo: atualizar pagamento pendente existente
       itemsToProcess.push({
@@ -1093,6 +1192,7 @@ export async function executePaymentFileBatch(
   const total = itemsToProcess.length
   let baixasAplicadas = 0
   let baixasComDivergencia = 0
+  let pendenciasAsaasGravadas = 0
   let totalValorBaixado = 0
   const falhasAoGravar: PaymentExceptionDetail[] = []
 
@@ -1107,23 +1207,45 @@ export async function executePaymentFileBatch(
       chunk.map(async (item) => {
         try {
           if (item.action === 'create_excluido') {
-            // Pagamento de associado excluído: criar pagamento sem member
-            await pb.collection('payments').create(
-              {
-                status: 'pago',
-                valor: item.valor,
-                data_pagamento: item.dataPagamento,
-                forma_cobranca: item.formaCobranca,
-                origem: item.origem,
-                observacao: item.observacao,
-                mes_referencia: item.mesReferenciaIso || new Date().toISOString(),
-                cpf: item.cpf,
-                nome: item.nome,
-                operador: operadorNome,
-                duplicado: item.duplicado === true,
-              },
-              { requestKey: null },
-            )
+            // FATIA 1 (v0.0.314): linha Asaas/Boleto sem registro na competência —
+            // criar PENDÊNCIA nova no MESMO formato que o sync_asaas.js baixa
+            // (member + mes_referencia + status 'pendente' + valor + forma_cobranca
+            // 'boleto', origem 'asaas') — idêntico ao registro que o webhook cria.
+            if (item.asaasOuDebito) {
+              await pb.collection('payments').create(
+                {
+                  member: item.memberId,
+                  status: 'pendente',
+                  valor: item.valor,
+                  forma_cobranca: item.formaCobranca,
+                  origem: item.origem,
+                  observacao: item.observacao,
+                  mes_referencia: item.mesReferenciaIso || new Date().toISOString(),
+                  cpf: item.cpf,
+                  nome: item.nome,
+                  operador: operadorNome,
+                },
+                { requestKey: null },
+              )
+            } else {
+              // Pagamento de associado excluído: criar pagamento sem member
+              await pb.collection('payments').create(
+                {
+                  status: 'pago',
+                  valor: item.valor,
+                  data_pagamento: item.dataPagamento,
+                  forma_cobranca: item.formaCobranca,
+                  origem: item.origem,
+                  observacao: item.observacao,
+                  mes_referencia: item.mesReferenciaIso || new Date().toISOString(),
+                  cpf: item.cpf,
+                  nome: item.nome,
+                  operador: operadorNome,
+                  duplicado: item.duplicado === true,
+                },
+                { requestKey: null },
+              )
+            }
           } else if (item.action === 'create_isento') {
             await pb.collection('payments').create(
               {
@@ -1142,22 +1264,36 @@ export async function executePaymentFileBatch(
               { requestKey: null },
             )
           } else if (item.paymentId) {
+            // FATIA 1 (v0.0.314): linha Asaas/Boleto — atualizar a mensalidade
+            // existente MANTENDO status 'pendente' (a baixa real vem do sync
+            // Asaas, com valor_total_pago e asaas_payment_id). Apenas o valor
+            // de papel da competência é atualizado.
             await pb.collection('payments').update(
               item.paymentId,
-              {
-                status: 'pago', // Regra 1: Status na importação é SEMPRE "pago" (fixo)
-                valor: item.valor,
-                data_pagamento: item.dataPagamento,
-                forma_cobranca: item.formaCobranca,
-                origem: item.origem, // Regra 2: Forma de Cobrança e Origem unificados do CODIGO
-                observacao: item.observacao,
-                operador: operadorNome,
-              },
+              item.asaasOuDebito
+                ? {
+                    valor: item.valor,
+                    forma_cobranca: item.formaCobranca,
+                    observacao: item.observacao,
+                    operador: operadorNome,
+                  }
+                : {
+                    status: 'pago', // Regra 1: Status na importação é SEMPRE "pago" (fixo)
+                    valor: item.valor,
+                    data_pagamento: item.dataPagamento,
+                    forma_cobranca: item.formaCobranca,
+                    origem: item.origem, // Regra 2: Forma de Cobrança e Origem unificados do CODIGO
+                    observacao: item.observacao,
+                    operador: operadorNome,
+                  },
               { requestKey: null },
             )
           }
 
           baixasAplicadas++
+          if (item.asaasOuDebito) {
+            pendenciasAsaasGravadas++
+          }
           if (item.isDivergencia) {
             baixasComDivergencia++
           }
@@ -1285,11 +1421,19 @@ export async function executePaymentFileBatch(
     )
   }
 
+  console.log(
+    `[executePaymentFileBatch] Arquivo ${fileName}: ` +
+      `${pendenciasAsaasGravadas} pendência(s) Asaas/Boleto CRIADA(S) (aguardando baixa pelo sync Asaas); ` +
+      `${pendenciasAsaasMantidas} pendência(s) Asaas/Boleto MANTIDA(S) (não baixadas na importação); ` +
+      `${baixasAplicadas - pendenciasAsaasGravadas} competência(s) baixada(s) como PAGO.`,
+  )
+
   return {
     fileName,
     totalLinhas: preview.totalLinhas,
     baixasAplicadas,
     baixasComDivergencia,
+    pendenciasAsaasGravadas,
     excecoesNaoBaixadas,
     excecoesPorTipo: excecoesPorTipoFinal,
     totalValorBaixado: Math.round(totalValorBaixado * 100) / 100,
