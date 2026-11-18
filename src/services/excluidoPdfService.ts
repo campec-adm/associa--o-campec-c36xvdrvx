@@ -11,11 +11,11 @@ import pb from '@/lib/pocketbase/client'
  *
  * Arquivamento: coleção `excluidos` (campo file `ficha_pdf`) — a coleção `documents`
  * é ligada a members e não alcança excluídos. Idempotente: gerar 2× NÃO duplica —
- * o PDF é gravado por UPDATE no mesmo registro, com marcador [REGERADA v0.0.325]
- * na observação arquivada.
+ * o PDF é gravado por UPDATE no mesmo registro, com marcador [REGERADA v0.0.326]
+ * na descrição arquivada.
  */
 
-export const EXCLUIDO_FICHA_MARKER = '[REGERADA v0.0.325]'
+export const EXCLUIDO_FICHA_MARKER = '[REGERADA v0.0.326]'
 const ATTACHMENT_RETRY_ATTEMPTS = 3
 const ATTACHMENT_RETRY_DELAY_MS = 500
 
@@ -288,7 +288,11 @@ export function buildExcluidoFichaDados(
   const efetivadoEm = solicitacao?.atendido_em || excluido.data_exclusao || excluido.created || ''
   const operador =
     solicitacao?.atendido_por || excluido.operador || excluido.usuario_alteracao || ''
-  const observacao = temPedido ? solicitacao?.observacoes || '' : 'SOLICITOU CANCELAMENTO'
+  const observacao = temPedido
+    ? solicitacao?.observacoes || ''
+    : `Motivo informado na efetivação pela retaguarda: ${
+        (excluido.motivo || '').trim() || 'SOLICITOU CANCELAMENTO'
+      }`
   const protocolo = solicitacao?.id || excluido.id
 
   return {
@@ -508,7 +512,7 @@ export interface ExcluidoFichaArquivoResult {
 /**
  * Gera o PDF da ficha e ARQUIVA (update idempotente) no campo file `ficha_pdf`
  * da própria ficha do excluído — gerar 2× NÃO duplica: o mesmo registro é
- * atualizado, com marcador [REGERADA v0.0.325] na observação arquivada.
+ * atualizado, com marcador [REGERADA v0.0.326] na descrição arquivada.
  */
 export async function archiveExcluidoFichaPdf(
   excluido: Excluido,
@@ -534,6 +538,7 @@ export async function archiveExcluidoFichaPdf(
   formData.append('ficha_pdf', pdfFile)
   formData.append('ficha_pdf_descricao', `${descricaoBase} ${EXCLUIDO_FICHA_MARKER}`.trim())
   formData.append('ficha_pdf_gerada_em', new Date().toISOString())
+  formData.append('ficha_pdf_gerada', 'true')
 
   try {
     const updated = await pb.collection('excluidos').update<Excluido>(targetId, formData)

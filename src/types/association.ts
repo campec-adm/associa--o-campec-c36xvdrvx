@@ -201,6 +201,10 @@ export interface Excluido {
   assinatura?: string
   documento?: string
   solicitacao_id?: string
+  /** Ficha de Pedido de Exclusão em PDF arquivada (update idempotente, v0.0.326) */
+  ficha_pdf?: string
+  ficha_pdf_descricao?: string
+  ficha_pdf_gerada_em?: string
   created: string
   updated: string
 }

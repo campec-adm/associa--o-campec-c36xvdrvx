@@ -107,6 +107,13 @@ routerAdd('POST', '/backend/v1/members/excluir', (e) => {
         excluidoRec.set('verificacoes_exclusao', rawVerificacoes)
       }
 
+      // Marcador de que a Ficha de Pedido de Exclusão em PDF ainda NÃO foi
+      // gerada/arquivada — o botão "Gerar/Arquivar ficha em PDF" na seção
+      // Pedido de Exclusão (/excluidos) e a rotina retroativa geram o PDF
+      // client-side e arquivam via update neste mesmo registro (idempotente).
+      excluidoRec.set('ficha_pdf_gerada', false)
+      excluidoRec.set('ficha_pdf_descricao', '')
+
       // Histórico original
       excluidoRec.set('data_inclusao', memberRecord.getString('data_inclusao'))
       excluidoRec.set('usuario_inclusao', memberRecord.getString('usuario_inclusao'))
@@ -178,8 +185,11 @@ routerAdd('POST', '/backend/v1/members/excluir', (e) => {
 
     return e.json(200, {
       success: true,
-      message: 'Associado excluído e transferido para a base de excluídos com sucesso.',
+      message:
+        'Associado excluído e transferido para a base de excluídos com sucesso. ' +
+        'Ficha em PDF: gerar via botão "Gerar/Arquivar ficha em PDF" na seção Pedido de Exclusão.',
       excluidoId: transferredId,
+      fichaPdfPendente: true,
     })
   } catch (err) {
     const msg = err && err.message ? err.message : String(err)

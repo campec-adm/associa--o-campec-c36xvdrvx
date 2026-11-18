@@ -1,302 +1,297 @@
-import { useState, useEffect } from 'react'
-import {
-  FileText,
-  FileImage,
-  PenTool,
-  Loader2,
-  Calendar,
-  UserMinus,
-  Eye,
-  ThumbsUp,
-  Gavel,
-  Clock,
-  ShieldAlert,
-} from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { useMemo, useState } from 'react'
+import { Excluido, SolicitacaoExclusao } from '@/types/association'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Download, FileText } from 'lucide-react'
+import {
+  archiveExcluidoFichaPdf,
+  generateExcluidoFichaPdfBlob,
+  getExcluidoFichaFileName,
+} from '@/services/excluidoPdfService'
 import { useToast } from '@/hooks/use-toast'
-import { SolicitacaoExclusao, Excluido } from '@/types/association'
-import { getSolicitacaoDoExcluido, getExcluidoFileUrl } from '@/services/excluidos'
-import { getSolicitacaoFileUrl } from '@/services/solicitacoesExclusao'
-import { formatCpf } from '@/lib/cpf'
-import { openBackendFileUrl } from '@/lib/publicUrls'
 
-export interface ExcluidoPedidoExclusaoSectionProps {
+interface ExcluidoPedidoExclusaoSectionProps {
   excluido: Excluido
+  solicitacao: SolicitacaoExclusao | null
+  loading?: boolean
+  /** Recarrega a ficha do excluído após arquivar a ficha em PDF (botão/rotina). */
+  onChanged?: () => void
 }
 
-const STATUS_PEDIDO_LABEL: Record<string, { label: string; cls: string }> = {
-  pendente: { label: 'Pedido Recebido', cls: 'bg-amber-100 text-amber-900 border-amber-300' },
-  em_revisao: { label: 'Em Revisão', cls: 'bg-amber-100 text-amber-900 border-amber-300' },
-  aprovada_1: { label: '1ª Aprovação', cls: 'bg-amber-100 text-amber-900 border-amber-300' },
-  aprovada_2: { label: '2ª Aprovação', cls: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
-  atendida: {
-    label: 'Atendida / Efetivada',
-    cls: 'bg-emerald-100 text-emerald-800 border-emerald-300',
-  },
-  recusada: { label: 'Recusada', cls: 'bg-red-100 text-red-800 border-red-300' },
-}
+type PdfAction = 'arquivar' | 'baixar'
 
-function fmtData(valor?: string): string {
-  if (!valor) return '—'
-  const d = new Date(valor)
-  if (isNaN(d.getTime())) return '—'
-  return d.toLocaleDateString('pt-BR')
-}
-
-/**
- * Seção "Pedido de Exclusão" da ficha do excluído: exibe o pedido original do portal
- * (solicitacoes_exclusao) vinculado via solicitacao_id, com motivo, datas, responsáveis
- * das etapas (revisão + 1ª/2ª aprovação) e os anexos arquivados (assinatura e documento).
- * Não renderiza nada quando não há solicitacao_id ou o pedido não existe mais.
- */
-export function ExcluidoPedidoExclusaoSection({ excluido }: ExcluidoPedidoExclusaoSectionProps) {
+export function ExcluidoPedidoExclusaoSection({
+  excluido,
+  solicitacao,
+  loading = false,
+  onChanged,
+}: ExcluidoPedidoExclusaoSectionProps) {
   const { toast } = useToast()
-  const [solicitacao, setSolicitacao] = useState<SolicitacaoExclusao | null>(null)
-  const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
-    let vivo = true
-    setLoading(true)
-    getSolicitacaoDoExcluido(excluido.solicitacao_id || '')
-      .then((sol) => {
-        if (vivo) setSolicitacao(sol)
-      })
-      .catch(() => {
-        if (vivo) setSolicitacao(null)
-      })
-      .finally(() => {
-        if (vivo) setLoading(false)
-      })
-    return () => {
-      vivo = false
-    }
-  }, [excluido.solicitacao_id])
+  const temPedido = !!solicitacao
 
-  const handleVisualizarArquivo = async (
-    record: SolicitacaoExclusao | Excluido,
-    field: 'assinatura' | 'documento',
-    urlResolver: (rec: never, field: 'assinatura' | 'documento') => string,
-  ) => {
-    const filename = (record as unknown as Record<string, unknown>)[field] as string | undefined
-    if (!filename) return
-    const url = urlResolver(record as never, field)
-    if (!url) return
+  const statusTexto = temPedido
+    ? (solicitacao as SolicitacaoExclusao).status
+    : excluido.motivo
+      ? 'Efetivada pela retaguarda'
+      : 'Excluído sem pedido vinculado'
+
+  const badgeVariant: 'default' | 'secondary' | 'destructive' | 'outline' = temPedido
+    ? solicitacao?.status === 'atendida'
+      ? 'default'
+      : 'secondary'
+    : 'outline'
+
+  const arquivoPdf =
+    excluido.ficha_pdf && excluido.ficha_pdf.length > 0 ? excluido.ficha_pdf[0] : null
+
+  const protocolo = useMemo(() => solicitacao?.id || excluido.id || '—', [solicitacao, excluido])
+
+  const dataEfetivacao = useMemo(() => {
+    const raw = solicitacao?.atendido_em || excluido.data_exclusao || excluido.created
+    if (!raw) return '—'
+    const d = new Date(raw)
+    return isNaN(d.getTime()) ? '—' : d.toLocaleString('pt-BR')
+  }, [solicitacao, excluido])
+
+  const dataSolicitacao = useMemo(() => {
+    const raw = solicitacao?.solicitado_em || solicitacao?.created || excluido.data_exclusao
+    if (!raw) return '—'
+    const d = new Date(raw)
+    return isNaN(d.getTime()) ? '—' : d.toLocaleString('pt-BR')
+  }, [solicitacao, excluido])
+
+  const dataRevisao = useMemo(() => {
+    const raw = solicitacao?.data_revisao
+    if (!raw) return null
+    const d = new Date(raw)
+    return isNaN(d.getTime()) ? null : d.toLocaleString('pt-BR')
+  }, [solicitacao])
+
+  const dataAprovacao1 = useMemo(() => {
+    const raw = solicitacao?.aprovacao1_data
+    if (!raw) return null
+    const d = new Date(raw)
+    return isNaN(d.getTime()) ? null : d.toLocaleString('pt-BR')
+  }, [solicitacao])
+
+  const dataAprovacao2 = useMemo(() => {
+    const raw = solicitacao?.aprovacao2_data
+    if (!raw) return null
+    const d = new Date(raw)
+    return isNaN(d.getTime()) ? null : d.toLocaleString('pt-BR')
+  }, [solicitacao])
+
+  const [pdfBusy, setPdfBusy] = useState<PdfAction | null>(null)
+
+  const isBusy = pdfBusy !== null
+
+  const handleArquivar = async () => {
+    setPdfBusy('arquivar')
     try {
-      await openBackendFileUrl(url, { filename })
+      const result = await archiveExcluidoFichaPdf(excluido, solicitacao, excluido.id)
+      if (result.ok) {
+        toast({
+          title: 'Ficha em PDF arquivada',
+          description: result.message,
+        })
+        onChanged?.()
+      } else {
+        toast({
+          title: 'Falha ao arquivar ficha em PDF',
+          description: result.message,
+          variant: 'destructive',
+        })
+      }
+      return result.ok
     } catch (err) {
-      console.error('[ExcluidoPedidoExclusaoSection] Erro ao abrir anexo:', err)
+      console.error('[ExcluidoPedidoExclusaoSection] Erro ao arquivar ficha em PDF:', err)
       toast({
-        title: 'Erro ao abrir anexo',
-        description: 'Não foi possível carregar o anexo do servidor.',
+        title: 'Falha ao arquivar ficha em PDF',
+        description: err instanceof Error ? err.message : String(err),
         variant: 'destructive',
       })
+      return false
+    } finally {
+      setPdfBusy(null)
     }
   }
 
-  if (!excluido.solicitacao_id) return null
+  const handleBaixar = async () => {
+    setPdfBusy('baixar')
+    try {
+      const blob = await generateExcluidoFichaPdfBlob(excluido, solicitacao)
+      const fileName = getExcluidoFichaFileName(excluido)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = fileName
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      toast({ title: 'Ficha em PDF baixada', description: fileName })
+      return true
+    } catch (err) {
+      console.error('[ExcluidoPedidoExclusaoSection] Erro ao baixar ficha em PDF: ', err)
+      toast({
+        title: 'Falha ao baixar ficha em PDF',
+        description: err instanceof Error ? err.message : String(err),
+        variant: 'destructive',
+      })
+      return false
+    } finally {
+      setPdfBusy(null)
+    }
+  }
+
+  const handlePdfAction = async (action: PdfAction) => {
+    if (action === 'arquivar') return handleArquivar()
+    return handleBaixar()
+  }
 
   if (loading) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-3">
-        <Skeleton className="h-4 w-40" />
-        <Skeleton className="h-3 w-64" />
-        <Skeleton className="h-3 w-52" />
-      </div>
+      <Card>
+        <CardHeader>
+          <Skeleton className="h-5 w-56" />
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-3/4" />
+          <Skeleton className="h-4 w-1/2" />
+        </CardContent>
+      </Card>
     )
   }
 
-  // Pedido não existe mais (apagado ou id inválido): seção não renderiza.
-  if (!solicitacao) return null
-
-  const statusInfo = STATUS_PEDIDO_LABEL[solicitacao.status] || {
-    label: solicitacao.status,
-    cls: 'bg-slate-100 text-slate-700 border-slate-300',
-  }
-
-  const solicitadoEmFmt = fmtData(solicitacao.solicitado_em || solicitacao.created)
-  const atendidoEmFmt = fmtData(solicitacao.atendido_em)
-
-  const urlSolicitacao = (field: 'assinatura' | 'documento') =>
-    getSolicitacaoFileUrl(solicitacao, field)
-  const urlExcluido = (field: 'assinatura' | 'documento') => getExcluidoFileUrl(excluido, field)
-
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
-      {/* Cabeçalho da seção */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <h3 className="text-sm font-bold text-[#0F3A4D] uppercase tracking-wider flex items-center gap-2">
-          <UserMinus className="h-4 w-4" />
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+        <CardTitle className="text-base font-semibold flex items-center gap-2">
+          <FileText className="h-4 w-4 text-rose-700" />
           Pedido de Exclusão
-        </h3>
-        <Badge className={`border text-[11px] ${statusInfo.cls}`}>{statusInfo.label}</Badge>
-      </div>
-
-      {/* Motivo e datas principais */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-        <div>
-          <span className="text-slate-500 block mb-1">Motivo do Pedido</span>
-          <span className="font-semibold text-red-700 text-sm">{solicitacao.motivo || '—'}</span>
+        </CardTitle>
+        <div className="flex items-center gap-2">
+          {arquivoPdf && (
+            <Badge variant="default" className="bg-emerald-600">
+              Ficha em PDF arquivada
+            </Badge>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={isBusy}
+            onClick={() => handlePdfAction('arquivar')}
+            className="gap-1.5"
+            title="Gera o formulário A4 completo e arquiva na ficha (idempotente: regerar substitui)"
+          >
+            <FileText className="h-4 w-4" />
+            {pdfBusy === 'arquivar' ? 'Arquivando…' : 'Gerar/Arquivar ficha em PDF'}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={isBusy}
+            onClick={() => handlePdfAction('baixar')}
+            className="gap-1.5"
+            title="Baixa o formulário A4 completo sem arquivar"
+          >
+            <Download className="h-4 w-4" />
+            {pdfBusy === 'baixar' ? 'Gerando…' : 'Baixar PDF'}
+          </Button>
         </div>
-        <div>
-          <span className="text-slate-500 block mb-1 flex items-center gap-1.5">
-            <Calendar className="h-3.5 w-3.5 text-slate-400" /> Data da Solicitação
-          </span>
-          <span className="font-medium text-slate-800">{solicitadoEmFmt}</span>
-        </div>
-        <div>
-          <span className="text-slate-500 block mb-1 flex items-center gap-1.5">
-            <Clock className="h-3.5 w-3.5 text-slate-400" /> Atendimento / Efetivação
-          </span>
-          <span className="font-medium text-slate-800">
-            {atendidoEmFmt !== '—' ? `${atendidoEmFmt}` : '—'}
-          </span>
-        </div>
-        <div className="md:col-span-3">
-          <span className="text-slate-500 block mb-1">Quem Solicitou</span>
-          <span className="font-medium text-slate-800">
-            {solicitacao.member_nome || '—'}
-            {solicitacao.member_cpf ? ` (CPF ${formatCpf(solicitacao.member_cpf)})` : ''}
-          </span>
-        </div>
-        {solicitacao.atendido_por && (
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {!temPedido && (
+          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            Exclusão efetivada diretamente pela retaguarda, sem pedido na fila — a ficha em PDF usa
+            os dados e anexos da própria ficha do excluído e traz o status "Efetivada pela
+            retaguarda".
+          </div>
+        )}
+        <div className="grid grid-cols-1 gap-2 text-sm md:grid-cols-2">
           <div>
-            <span className="text-slate-500 block mb-1">Atendido / Efetivado por</span>
-            <span className="font-medium text-slate-800">{solicitacao.atendido_por}</span>
+            <span className="text-xs text-muted-foreground uppercase">Status</span>
+            <p className="font-medium">{statusTexto}</p>
           </div>
-        )}
-        {solicitacao.observacoes && (
-          <div className="md:col-span-3">
-            <span className="text-slate-500 block mb-1">Observações do Solicitante</span>
-            <span className="text-slate-700 bg-slate-50 p-2 rounded border border-slate-100 block text-[11px]">
-              {solicitacao.observacoes}
-            </span>
+          <div>
+            <span className="text-xs text-muted-foreground uppercase">Protocolo</span>
+            <p className="font-medium font-mono text-xs">{protocolo}</p>
           </div>
-        )}
-      </div>
-
-      {/* Trilha de responsáveis: revisão e aprovações */}
-      {(solicitacao.revisado_por || solicitacao.aprovacao1_por || solicitacao.aprovacao2_por) && (
-        <div className="space-y-1.5 border-t border-slate-100 pt-3">
-          {solicitacao.revisado_por && (
-            <div className="text-xs text-slate-600 flex items-start gap-1.5">
-              <Eye className="h-3.5 w-3.5 text-teal-700 mt-0.5 shrink-0" />
-              <span>
-                <strong className="text-slate-800">Revisão:</strong> {solicitacao.revisado_por}
-                {solicitacao.data_revisao ? `, em ${fmtData(solicitacao.data_revisao)}` : ''}
-                {solicitacao.revisao_observacao ? ` — "${solicitacao.revisao_observacao}"` : ''}
-              </span>
-            </div>
-          )}
-          {solicitacao.aprovacao1_por && (
-            <div className="text-xs text-slate-600 flex items-start gap-1.5">
-              <ThumbsUp className="h-3.5 w-3.5 text-teal-700 mt-0.5 shrink-0" />
-              <span>
-                <strong className="text-slate-800">1ª Aprovação:</strong>{' '}
-                {solicitacao.aprovacao1_por}
-                {solicitacao.aprovacao1_data ? `, em ${fmtData(solicitacao.aprovacao1_data)}` : ''}
-                {solicitacao.aprovacao1_observacao
-                  ? ` — "${solicitacao.aprovacao1_observacao}"`
-                  : ''}
-              </span>
-            </div>
-          )}
-          {solicitacao.aprovacao2_por && (
-            <div className="text-xs text-slate-600 flex items-start gap-1.5">
-              <Gavel className="h-3.5 w-3.5 text-teal-700 mt-0.5 shrink-0" />
-              <span>
-                <strong className="text-slate-800">2ª Aprovação:</strong>{' '}
-                {solicitacao.aprovacao2_por}
-                {solicitacao.aprovacao2_data ? `, em ${fmtData(solicitacao.aprovacao2_data)}` : ''}
-                {solicitacao.aprovacao2_observacao
-                  ? ` — "${solicitacao.aprovacao2_observacao}"`
-                  : ''}
-              </span>
-            </div>
-          )}
-          {!solicitacao.revisado_por &&
-            !solicitacao.aprovacao1_por &&
-            !solicitacao.aprovacao2_por && (
-              <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                <ShieldAlert className="h-3.5 w-3.5" />
-                Pedido atendido antes do fluxo de estágios (sem revisão/aprovações registradas).
+          <div>
+            <span className="text-xs text-muted-foreground uppercase">Motivo</span>
+            <p className="font-medium">{solicitacao?.motivo || excluido.motivo || '—'}</p>
+          </div>
+          <div>
+            <span className="text-xs text-muted-foreground uppercase">Solicitado em</span>
+            <p className="font-medium">{dataSolicitacao}</p>
+          </div>
+          <div>
+            <span className="text-xs text-muted-foreground uppercase">Efetivado em</span>
+            <p className="font-medium">{dataEfetivacao}</p>
+          </div>
+          <div>
+            <span className="text-xs text-muted-foreground uppercase">Responsável</span>
+            <p className="font-medium">{solicitacao?.atendido_por || excluido.operador || '—'}</p>
+          </div>
+          {dataRevisao && (
+            <div>
+              <span className="text-xs text-muted-foreground uppercase">Revisão</span>
+              <p className="font-medium">
+                {solicitacao?.revisado_por} — {dataRevisao}
               </p>
-            )}
+            </div>
+          )}
+          {dataAprovacao1 && (
+            <div>
+              <span className="text-xs text-muted-foreground uppercase">1ª Aprovação</span>
+              <p className="font-medium">
+                {solicitacao?.aprovacao1_por} — {dataAprovacao1}
+              </p>
+            </div>
+          )}
+          {dataAprovacao2 && (
+            <div>
+              <span className="text-xs text-muted-foreground uppercase">2ª Aprovação</span>
+              <p className="font-medium">
+                {solicitacao?.aprovacao2_por} — {dataAprovacao2}
+              </p>
+            </div>
+          )}
+          {(solicitacao?.observacoes || excluido.verificacoes_exclusao) && (
+            <div className="md:col-span-2">
+              <span className="text-xs text-muted-foreground uppercase">
+                Observações / Pendências
+              </span>
+              <p className="font-medium">
+                {solicitacao?.observacoes || excluido.verificacoes_exclusao}
+              </p>
+            </div>
+          )}
+          {arquivoPdf && (
+            <div className="md:col-span-2">
+              <span className="text-xs text-muted-foreground uppercase">
+                Ficha em PDF arquivada
+              </span>
+              <p className="font-medium text-xs">{excluido.ficha_pdf_descricao || '—'}</p>
+              <p className="text-xs text-muted-foreground">
+                Gerada em{' '}
+                {excluido.ficha_pdf_gerada_em
+                  ? new Date(excluido.ficha_pdf_gerada_em).toLocaleString('pt-BR')
+                  : '—'}
+              </p>
+            </div>
+          )}
         </div>
-      )}
-
-      {/* Anexos de legalização */}
-      <div className="border-t border-slate-100 pt-3">
-        <p className="text-[11px] font-semibold text-slate-700 mb-2">Anexos de legalização:</p>
-        <div className="flex items-center gap-2 flex-wrap">
-          {(() => {
-            const filenameSolAssinatura = solicitacao.assinatura
-            const filenameSolDocumento = solicitacao.documento
-            const filenameExcAssinatura = excluido.assinatura
-            const filenameExcDocumento = excluido.documento
-
-            return (
-              <>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={!filenameSolAssinatura && !filenameExcAssinatura}
-                  onClick={() =>
-                    handleVisualizarArquivo(
-                      filenameSolAssinatura ? solicitacao : excluido,
-                      'assinatura',
-                      filenameSolAssinatura
-                        ? (rec) => getSolicitacaoFileUrl(rec, 'assinatura')
-                        : (rec) => getExcluidoFileUrl(rec, 'assinatura'),
-                    )
-                  }
-                  className="h-7 text-[11px] border-teal-300 text-teal-800 hover:bg-teal-50 gap-1.5"
-                >
-                  {filenameSolAssinatura || filenameExcAssinatura ? (
-                    <PenTool className="h-3 w-3 text-teal-700" />
-                  ) : (
-                    <Loader2 className="h-3 w-3 text-slate-300" />
-                  )}
-                  <span>Assinatura</span>
-                </Button>
-
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={!filenameSolDocumento && !filenameExcDocumento}
-                  onClick={() =>
-                    handleVisualizarArquivo(
-                      filenameSolDocumento ? solicitacao : excluido,
-                      'documento',
-                      filenameSolDocumento
-                        ? (rec) => getSolicitacaoFileUrl(rec, 'documento')
-                        : (rec) => getExcluidoFileUrl(rec, 'documento'),
-                    )
-                  }
-                  className="h-7 text-[11px] border-blue-300 text-blue-800 hover:bg-blue-50 gap-1.5"
-                >
-                  {filenameSolDocumento || filenameExcDocumento ? (
-                    <FileText className="h-3 w-3 text-blue-700" />
-                  ) : (
-                    <FileImage className="h-3 w-3 text-slate-300" />
-                  )}
-                  <span>Documento (CNH)</span>
-                </Button>
-
-                {!filenameSolAssinatura && !filenameExcAssinatura && (
-                  <span className="text-[11px] text-slate-400">Assinatura não arquivada</span>
-                )}
-                {!filenameSolDocumento && !filenameExcDocumento && (
-                  <span className="text-[11px] text-slate-400">Documento não arquivado</span>
-                )}
-              </>
-            )
-          })()}
-        </div>
-      </div>
-    </div>
+        {!temPedido && excluido.verificacoes_exclusao && (
+          <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+            <strong>Pendências na verificação:</strong> {excluido.verificacoes_exclusao}
+          </div>
+        )}
+      </CardContent>
+    </Card>
   )
 }

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-18T18:22:22.177Z",
+  "generatedAt": "2026-11-18T19:01:14.002Z",
   "collections": [
     {
       "name": "users",
@@ -2057,6 +2057,30 @@
         {
           "name": "solicitacao_id",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ficha_pdf",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ficha_pdf_descricao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ficha_pdf_gerada_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ficha_pdf_gerada",
+          "type": "bool",
           "required": false,
           "system": false
         }
