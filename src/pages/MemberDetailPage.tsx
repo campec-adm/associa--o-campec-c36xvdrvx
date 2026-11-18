@@ -81,6 +81,7 @@ import { EstornarPagamentoModal } from '@/components/EstornarPagamentoModal'
 import { DesfazerEstornoModal } from '@/components/DesfazerEstornoModal'
 import { isPagamentoAsaas } from '@/services/estornoPagamento'
 import { MemberExclusaoEtapasModal } from '@/components/MemberExclusaoEtapasModal'
+import { ExcluidoPedidoExclusaoSection } from '@/components/ExcluidoPedidoExclusaoSection'
 import { DependentDetailModal } from '@/components/DependentDetailModal'
 import { DocumentUploadModal } from '@/components/DocumentUploadModal'
 import { DocumentBatchImportModal } from '@/components/DocumentBatchImportModal'
@@ -675,6 +676,8 @@ export default function MemberDetailPage() {
           </div>
         </div>
       </div>
+      {/* Pedido de Exclusão arquivado (somente no modo excluído, com pedido vinculado) */}
+      {isExcluido && excluidoRecord && <ExcluidoPedidoExclusaoSection excluido={excluidoRecord} />}
       {/* Tabs with Sections */}
       <Tabs defaultValue="pessoais" className="w-full">
         <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 md:grid-cols-8 bg-slate-100/80 p-1 rounded-xl">

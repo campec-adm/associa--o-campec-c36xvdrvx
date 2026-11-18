@@ -14,7 +14,7 @@
  * conteúdo via fsys.getReader + toString e recriando com $filesystem.fileFromBytes.
  *
  * IDEMPOTÊNCIA (padrão do projeto): chave mestra
- * 'backfill_arquivos_excluidos_0164_concluido' em system_notifications.dados_json —
+ * 'backfill_arquivos_excluidos_0164_v2' em system_notifications.dados_json —
  * gravada ao final; enquanto não gravada, campos vazios são reprocessados a cada boot.
  *
  * O fluxo de efetivação novo NÃO passa por aqui (o endpoint /backend/v1/members/excluir
@@ -25,7 +25,7 @@ onBootstrap((e) => {
   e.next()
   try {
     const app = $app
-    const CHAVE = 'backfill_arquivos_excluidos_0164_concluido'
+    const CHAVE = 'backfill_arquivos_excluidos_0164_v2'
 
     // Idempotência mestra: já concluído em execução anterior — não faz nada.
     try {
