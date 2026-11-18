@@ -1,5 +1,5 @@
 import pb from '@/lib/pocketbase/client'
-import { AssociationDocument, DocumentTipo, Member } from '@/types/association'
+import { AssociationDocument, DocumentTipo, Excluido, Member } from '@/types/association'
 import { normalizeCpf } from '@/services/dependents'
 import { toPublicBackendUrl } from '@/lib/publicUrls'
 
@@ -369,14 +369,13 @@ export async function createExcluidoDocumentoExtra(input: {
   const rec = await pb.collection('excluidos').getOne<Excluido>(input.excluidoId)
   const formData = new FormData()
   formData.append('documento_extra', input.arquivo)
-  formData.append('documento_extra_descricao', input.descricao)
+  // Descrição única: base + data do documento quando informada (v0.0.329 —
+  // antes era anexada 2×, concatenando texto no FormData).
+  formData.append(
+    'documento_extra_descricao',
+    input.dataDocumento ? `${input.descricao} — doc. de ${input.dataDocumento}` : input.descricao,
+  )
   formData.append('documento_extra_data', new Date().toISOString())
   formData.append('documento_extra_registrado_por', input.registradoPor)
-  if (input.dataDocumento) {
-    formData.append(
-      'documento_extra_descricao',
-      `${input.descricao} — doc. de ${input.dataDocumento}`,
-    )
-  }
   return await pb.collection('excluidos').update<Excluido>(input.excluidoId, formData)
 }
