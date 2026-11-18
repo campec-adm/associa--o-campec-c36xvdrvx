@@ -164,7 +164,7 @@ onRecordAfterCreateSuccess((e) => {
       })
       for (let i = 0; i < mats.length; i++) {
         const m = mats[i]
-        if (Number(m.getNumber('dia_semana')) !== dow) continue
+        if (Number(m.getFloat('dia_semana')) !== dow) continue
         if (String(m.getString('slot') || '') !== slot) continue
         matriculaId = m.id
         memberId = m.getString('member')
