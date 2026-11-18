@@ -50,6 +50,7 @@ import {
   inferDocumentType,
   lookupMembersByCpfs,
   createDocument,
+  createExcluidoDocumentoExtra,
 } from '@/services/documents'
 import { formatCpf } from '@/services/dependents'
 import {
@@ -72,6 +73,8 @@ export interface BatchItem {
   file: File
   cpfDetected: string | null
   member: Member | null
+  /** CPF pertence a um associado EXCLUÍDO — arquivo é gravado na ficha excluidos (v0.0.328) */
+  excluido: { id: string; nome: string } | null
   status: 'valid' | 'not_found' | 'invalid_cpf'
   tipo: DocumentTipo
   descricao?: string
@@ -229,8 +232,8 @@ export function DocumentBatchImportModal({
         ),
       )
 
-      // Consulta os associados em blocos de até 40 no PocketBase
-      const membersMap = await lookupMembersByCpfs(cpfsToLookup)
+      // Consulta associados E excluídos em blocos de até 40 no PocketBase (v0.0.328)
+      const lookupMap = await lookupMembersByCpfs(cpfsToLookup)
 
       // 3. Monta os itens processados
       const processedItems: BatchItem[] = candidates.map((cand) => {
@@ -240,17 +243,31 @@ export function DocumentBatchImportModal({
             file: cand.file,
             cpfDetected: null,
             member: null,
+            excluido: null,
             status: 'invalid_cpf',
             tipo: cand.tipo,
           }
         }
 
-        const foundMember = membersMap[cand.cpf] || null
+        const res = lookupMap[cand.cpf]
+        if (res?.isExcluido && res.excluido) {
+          return {
+            id: cand.id,
+            file: cand.file,
+            cpfDetected: cand.cpf,
+            member: null,
+            excluido: res.excluido,
+            status: 'valid',
+            tipo: cand.tipo,
+          }
+        }
+        const foundMember = res?.member || null
         return {
           id: cand.id,
           file: cand.file,
           cpfDetected: cand.cpf,
           member: foundMember,
+          excluido: null,
           status: foundMember ? 'valid' : 'not_found',
           tipo: cand.tipo,
         }
@@ -411,15 +428,26 @@ export function DocumentBatchImportModal({
 
           attempts++
           try {
-            await createDocument({
-              memberId: item.member!.id,
-              cpf_titular: item.member!.cpf || item.cpfDetected || undefined,
-              tipo: item.tipo,
-              arquivo: item.file,
-              descricao: `Importado em lote (${item.file.name})`,
-              data_documento: item.dataDocumento,
-              registrado_por: userName,
-            })
+            if (item.excluido) {
+              // CPF de excluído: grava na própria ficha (coleção excluidos), campo lista documento_extra
+              await createExcluidoDocumentoExtra({
+                excluidoId: item.excluido.id,
+                arquivo: item.file,
+                descricao: `Importado em lote (${item.file.name})`,
+                registradoPor: userName,
+                dataDocumento: item.dataDocumento,
+              })
+            } else {
+              await createDocument({
+                memberId: item.member!.id,
+                cpf_titular: item.member!.cpf || item.cpfDetected || undefined,
+                tipo: item.tipo,
+                arquivo: item.file,
+                descricao: `Importado em lote (${item.file.name})`,
+                data_documento: item.dataDocumento,
+                registrado_por: userName,
+              })
+            }
             success = true
             successCount++
           } catch (err: unknown) {
@@ -504,7 +532,9 @@ export function DocumentBatchImportModal({
 
       // Se for a importação primária inicial, também registra os arquivos que foram ignorados por falta de CPF ou associado não encontrado
       if (!isRetry) {
-        const ignoredPrecheck = items.filter((it) => it.status !== 'valid' || !it.member)
+        const ignoredPrecheck = items.filter(
+          (it) => it.status !== 'valid' || (!it.member && !it.excluido),
+        )
         for (const ig of ignoredPrecheck) {
           sessionFailures.push({
             fileName: ig.file.name,
@@ -1072,6 +1102,15 @@ export function DocumentBatchImportModal({
                                       <div>
                                         <span className="font-semibold text-slate-900 block truncate max-w-[170px]">
                                           {item.member.nome}
+                                        </span>
+                                      </div>
+                                    ) : item.excluido ? (
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="font-semibold text-slate-900 block truncate max-w-[150px]">
+                                          {item.excluido.nome}
+                                        </span>
+                                        <span className="inline-flex items-center rounded-full border border-orange-300 bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-orange-800">
+                                          Excluído
                                         </span>
                                       </div>
                                     ) : (

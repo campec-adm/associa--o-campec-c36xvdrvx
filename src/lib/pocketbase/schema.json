@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-18T19:01:14.002Z",
+  "generatedAt": "2026-11-18T19:32:22.709Z",
   "collections": [
     {
       "name": "users",
@@ -2081,6 +2081,30 @@
         {
           "name": "ficha_pdf_gerada",
           "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "documento_extra",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "documento_extra_descricao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "documento_extra_data",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "documento_extra_registrado_por",
+          "type": "text",
           "required": false,
           "system": false
         }

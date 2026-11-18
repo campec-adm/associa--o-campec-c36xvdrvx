@@ -206,6 +206,14 @@ export interface Excluido {
   ficha_pdf_descricao?: string
   ficha_pdf_gerada_em?: string
   ficha_pdf_gerada?: boolean
+  /**
+   * Documentos extras digitalizados arquivados na própria ficha (lista, migration
+   * 0166) — importação em lote /documentos, pois `documents` só aponta p/ members.
+   */
+  documento_extra?: string[]
+  documento_extra_descricao?: string
+  documento_extra_data?: string
+  documento_extra_registrado_por?: string
   created: string
   updated: string
 }

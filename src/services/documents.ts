@@ -286,21 +286,36 @@ export async function deleteDocument(id: string): Promise<boolean> {
   return await pb.collection('documents').delete(id)
 }
 
+/** CPF resolvido no lookup: associado ativo OU excluído (v0.0.328) */
+export interface LookupCpfResolution {
+  member?: Member
+  excluido?: { id: string; nome: string }
+  /** true quando o CPF pertence a um excluído (registro na coleção excluidos) */
+  isExcluido: boolean
+}
+
 /**
- * Lookup em massa de associados por uma lista de CPFs normalizados.
- * Retorna mapa de CPF (11 dígitos) -> Member.
+ * Lookup em massa de CPFs para a importação em lote. Consulta members E
+ * excluidos; excluído só entra se o CPF não pertencer a um associado ativo.
+ * Retorna mapa de CPF (11 dígitos) -> LookupCpfResolution.
  */
-export async function lookupMembersByCpfs(cpfs: string[]): Promise<Record<string, Member>> {
+export async function lookupMembersByCpfs(
+  cpfs: string[],
+): Promise<Record<string, LookupCpfResolution>> {
   const uniqueCpfs = Array.from(new Set(cpfs.map(normalizeCpf).filter(Boolean)))
   if (uniqueCpfs.length === 0) return {}
 
-  const map: Record<string, Member> = {}
+  const map: Record<string, LookupCpfResolution> = {}
 
-  // Busca em lotes de até 50 para evitar limites de URL/filtro
+  const buildFilter = (chunk: string[]) => chunk.map((c) => `cpf ~ '${c}'`).join(' || ')
+
+  // Busca em lotes para evitar limites de URL/filtro
   const batchSize = 40
   for (let i = 0; i < uniqueCpfs.length; i += batchSize) {
     const chunk = uniqueCpfs.slice(i, i + batchSize)
-    const filter = chunk.map((c) => `cpf ~ '${c}'`).join(' || ')
+    const filter = buildFilter(chunk)
+
+    // 1) Associados ativos (coleção members)
     try {
       const records = await pb.collection('members').getFullList<Member>({
         filter,
@@ -308,12 +323,60 @@ export async function lookupMembersByCpfs(cpfs: string[]): Promise<Record<string
       })
       for (const m of records) {
         const norm = normalizeCpf(m.cpf)
-        if (norm) map[norm] = m
+        if (norm && !map[norm]) map[norm] = { member: m, isExcluido: false }
       }
     } catch (err) {
       console.warn('Erro ao consultar lote de associados por CPF:', err)
     }
+
+    // 2) Excluídos — só preenche CPFs que não resolvem para member ativo
+    const pendentes = chunk.filter((c) => !map[c])
+    if (pendentes.length === 0) continue
+    const filterExc = buildFilter(pendentes)
+    try {
+      const recordsExc = await pb
+        .collection('excluidos')
+        .getFullList<{ id: string; nome: string; cpf: string }>({
+          filter: filterExc,
+          fields: 'id,nome,cpf',
+        })
+      for (const e of recordsExc) {
+        const norm = normalizeCpf(e.cpf)
+        if (norm && !map[norm]) {
+          map[norm] = { excluido: { id: e.id, nome: e.nome }, isExcluido: true }
+        }
+      }
+    } catch (err) {
+      console.warn('Erro ao consultar lote de excluídos por CPF:', err)
+    }
   }
 
   return map
+}
+
+/**
+ * Grava um documento digitalizado na própria ficha do excluído (coleção
+ * excluidos), acumulando no campo file lista `documento_extra`. Idempotente no
+ * sentido de nunca sobrescrever arquivos anteriores — só adiciona.
+ */
+export async function createExcluidoDocumentoExtra(input: {
+  excluidoId: string
+  arquivo: File
+  descricao: string
+  registradoPor: string
+  dataDocumento?: string
+}): Promise<Excluido> {
+  const rec = await pb.collection('excluidos').getOne<Excluido>(input.excluidoId)
+  const formData = new FormData()
+  formData.append('documento_extra', input.arquivo)
+  formData.append('documento_extra_descricao', input.descricao)
+  formData.append('documento_extra_data', new Date().toISOString())
+  formData.append('documento_extra_registrado_por', input.registradoPor)
+  if (input.dataDocumento) {
+    formData.append(
+      'documento_extra_descricao',
+      `${input.descricao} — doc. de ${input.dataDocumento}`,
+    )
+  }
+  return await pb.collection('excluidos').update<Excluido>(input.excluidoId, formData)
 }
