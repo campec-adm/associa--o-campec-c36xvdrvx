@@ -5,7 +5,7 @@ import { createDependent, updateDependent, getDependentsByMemberCpf } from '@/se
 import { Dependent } from '@/types/association'
 import { createMember, updateMember } from '@/services/members'
 import { toPublicBackendUrl } from '@/lib/publicUrls'
-import { archiveAdhesionDocuments, ArchiveAdhesionResult } from '@/services/adhesionPdfService'
+
 import { createSystemNotification, resolveSystemNotifications } from '@/services/notifications'
 
 export interface CheckCpfResponse {
@@ -314,7 +314,7 @@ export async function approveAdhesionRequest(
   userName: string,
   observacao?: string,
   valormensal?: number,
-): Promise<{ memberId: string; archiveResult?: ArchiveAdhesionResult }> {
+): Promise<{ memberId: string }> {
   const cleanCpf = normalizeCpf(request.cpf)
 
   // 1. Definir regra do direito_seguro:
@@ -521,23 +521,7 @@ export async function approveAdhesionRequest(
     tipo: 'adhesion',
   })
 
-  // 5. Gerar PDF da Ficha e arquivar na pasta 'documents' do associado (apenas o PDF, sem anexos avulsos)
-  let archiveResult: ArchiveAdhesionResult | undefined
-  try {
-    archiveResult = await archiveAdhesionDocuments(
-      {
-        ...request,
-        ...updatedRequest,
-        status: 'aprovada',
-        decidido_por: userName,
-        data_decisao: decisionDateIso,
-      },
-      finalMemberId,
-      userName,
-    )
-  } catch (archiveErr) {
-    console.error('Erro ao arquivar ficha da adesão aprovada:', archiveErr)
-  }
+  // 5. (Arquivamento da ficha é responsabilidade do hook server-side no CREATE — snapshot imutável do envio)
 
   // 6. FRENTE 1: Processar Regra da Adesão (vigente a partir de 01/11/2026, não retroativa)
   // Se adesão do dia 1 ao 15 -> gera lançamento da competência de adesão e boleto imediato no Asaas (venc. 3 dias)
@@ -553,7 +537,7 @@ export async function approveAdhesionRequest(
     }
   }
 
-  return { memberId: finalMemberId, archiveResult }
+  return { memberId: finalMemberId }
 }
 
 /**

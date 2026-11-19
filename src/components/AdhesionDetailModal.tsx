@@ -39,16 +39,10 @@ import {
   approveAdhesionRequest,
   rejectAdhesionRequest,
 } from '@/services/adhesions'
-import {
-  getAdhesionFormHtml,
-  fetchAdhesionAttachmentDataUrl,
-  AdhesionDataUrls,
-} from '@/services/adhesionPdfService'
 import { useAuth } from '@/contexts/AuthContext'
 import { normalizeCpf as normalizeCpfLib } from '@/lib/cpf'
 import pb from '@/lib/pocketbase/client'
 import { toast } from '@/hooks/use-toast'
-import { printDedicatedHtml } from '@/lib/printHelper'
 import { openBackendFileUrl } from '@/lib/publicUrls'
 
 interface AdhesionDetailModalProps {
@@ -83,7 +77,6 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
   const isRecadastramento = request?.modo === 'recadastramento'
   const [justificativaValor, setJustificativaValor] = useState('')
   const [valorAlterado, setValorAlterado] = useState(false)
-  const [isPrinting, setIsPrinting] = useState(false)
   // Ocupado enquanto anexo é baixado (blob) para abrir em nova aba
   const [attachmentBusy, setAttachmentBusy] = useState<string | null>(null)
 
@@ -189,44 +182,20 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
     }
   }
 
+  // Impressão local removida: a ficha oficial é o PDF arquivado no envio (snapshot
+  // imutável). A visualização/impressão passa a ser o próprio PDF arquivado.
   const handlePrint = async () => {
-    setIsPrinting(true)
-    try {
-      let dataUrls: AdhesionDataUrls = {}
-      try {
-        const [assinaturaDataUrl, documentoFotoDataUrl, selfieDocumentoDataUrl] = await Promise.all(
-          [
-            fetchAdhesionAttachmentDataUrl(request, request.assinatura_arquivo),
-            fetchAdhesionAttachmentDataUrl(request, request.documento_foto),
-            fetchAdhesionAttachmentDataUrl(request, request.selfie_documento),
-          ],
-        )
-        dataUrls = {
-          assinaturaDataUrl,
-          documentoFotoDataUrl,
-          selfieDocumentoDataUrl,
-        }
-      } catch (dataUrlErr) {
-        console.warn('Falha ao carregar imagens para impressão da ficha:', dataUrlErr)
-      }
-
-      const html = getAdhesionFormHtml(request, dataUrls)
-
-      await printDedicatedHtml(html, {
-        title: `Ficha_${request.modo === 'adesao' ? 'Adesao' : 'Atualizacao'}_${request.nome.replace(/\s+/g, '_')}`,
-        orientation: 'portrait',
-        singlePageA4: false,
-        pageMargins: '6mm 10mm',
+    const pdfUrl = getAdhesionFileUrl(request, request.ficha_pdf)
+    if (!pdfUrl) {
+      toast({
+        title: 'Ficha arquivada indisponível',
+        description: 'Esta ficha não possui PDF arquivado do envio.',
+        variant: 'destructive',
       })
-    } catch (err) {
-      console.error('Falha ao imprimir ficha de adesão:', err)
-      window.print()
-    } finally {
-      setIsPrinting(false)
+      return
     }
+    await handleOpenAttachment('ficha_pdf', pdfUrl)
   }
-
-  const handleRegeneratePdf = async () => {} // REMOVIDO: regeração de ficha é indício de fraude (snapshot imutável no envio)
   // Ação 1: Atendente revisa documentos e encaminha para 1ª Aprovação
   const handleReview = async () => {
     if (
@@ -317,19 +286,10 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
         .filter((s) => s.trim().length > 0)
         .map((s) => s.trim())
         .join(' | ')
-      const { archiveResult } = await approveAdhesionRequest(
-        request,
-        userName,
-        obsHomologacao,
-        Number(valorMensal) || 105,
-      )
-      const archivedMsg =
-        archiveResult && archiveResult.archivedCount > 0
-          ? ` Ficha em PDF foi gravada na pasta de documentos do associado.`
-          : ''
+      await approveAdhesionRequest(request, userName, obsHomologacao, Number(valorMensal) || 105)
       toast({
         title: 'Ficha Homologada com Sucesso!',
-        description: `O associado ${request.nome} foi devidamente gravado na base do sistema.${archivedMsg}`,
+        description: `O associado ${request.nome} foi devidamente gravado na base do sistema.`,
       })
       setObservacaoEtapa('')
       onSuccess()
@@ -1034,17 +994,17 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
               variant="outline"
               size="sm"
               onClick={handlePrint}
-              disabled={isPrinting}
+              disabled={attachmentBusy === 'ficha_pdf'}
               className="text-xs gap-1.5 text-slate-700"
             >
-              {isPrinting ? (
+              {attachmentBusy === 'ficha_pdf' ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <Printer className="h-3.5 w-3.5 text-slate-500" />
               )}
-              Imprimir Ficha
+              Ficha Arquivada (PDF)
             </Button>
-            {/* Regeração de ficha removida: snapshot imutável no envio (0.0.335) */}
+            {/* Regeração de ficha removida: snapshot imutável no envio (0.0.340) */}
           </div>
 
           {!isFinalizado && !rejectMode && (
