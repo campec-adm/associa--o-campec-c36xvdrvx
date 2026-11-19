@@ -1,7 +1,7 @@
 /// <reference path="../pb_data/types.d.ts" />
 
 /**
- * Hook 0175 — RECONSTRUÇÃO ONE-SHOT da Ficha de Pedido de Exclusão (v0.0.345).
+ * Hook 0175 — RECONSTRUÇÃO ONE-SHOT da Ficha de Pedido de Exclusão (v0.0.346).
  *
  * Caso real: os 3 excluídos efetivados abaixo ficaram sem ficha_pdf válida
  * ("Não tenho como recuperar formulário on line"):
@@ -9,21 +9,28 @@
  *   - SILAS PEDROSO:  dstfxgyicem3tn1  (pedido 6a7eorkk4fbqp3r)
  *   - JOAO BRIZOTI:   8zzcp6jbse77im1  (sem pedido online recuperável)
  *
- * O snapshot no envio (hook 0172) só existe para pedidos novos; a rotina
- * retroativa foi removida na 0.0.335 pela regra anti-fraude. Como os 3 estão
- * na PRODUÇÃO, a reconstrução roda ao PUBLicar, no bootstrap — onde as APIs
- * de arquivo comprovadamente funcionam (padrão 0136/0164/0173).
+ * A primeira tentativa (v0.0.345) NUNCA gerou os PDFs: a migration 0175 gravou
+ * o marcador de idempotência ANTES da geração real (o hook da reconstrução
+ * ainda nem tinha sido implantado), e ao subir o hook viu a MESMA chave
+ * ("reconstrucao_fichas_exclusao_0175"), entendeu como já concluído e pulou.
+ *
+ * Correção (v0.0.346):
+ *   - idempotência POR REGISTRO: gera o PDF de cada excluído apenas se a
+ *     descrição atual do campo ficha_pdf NÃO contém "Reconstrução do original"
+ *     (nada de chave mestra decidir o pulo);
+ *   - marcador de conclusão PRÓPRIO do hook, sob chave distinta
+ *     "reconstrucao_fichas_exclusao_0175_hook" — a migration nunca deve gravar
+ *     marcador de conclusão antes da geração real dos arquivos;
+ *   - datas corretas (PB devolve com ESPAÇO em vez de "T" — parse corrigido),
+ *     nada de "Invalid Date";
+ *   - selo "Reconstrução do original — gerado em <data> por <usuário>" e
+ *     rodapé com a versão 0.0.346.
  *
  * O PDF segue EXATAMENTE o construtor do snapshot de exclusão
  * (ficha_exclusao_snapshot.js — mesmos helpers, mesmo layout A4 CAMPEC),
  * alimentado pelos dados do pedido de exclusão (solicitacoes_exclusao) quando
  * existe, com assinatura e documento ORIGINAIS embutidos em BINÁRIO; anexos
- * ausentes aparecem como "Não anexado". Marcação obrigatória:
- *   "Reconstrução do original — gerado em <data> por Sistema de Gestão CAMPEC
- *    — gerado fora do ato do envio"
- * depois TRAVADO: idempotente por 3 camadas (chave mestra em
- * system_notifications.dados_json, trava por ficha_pdf válida e trava por
- * descrição), nunca um botão de regerar — regeração sob demanda é proibida.
+ * ausentes aparecem como "Não anexado".
  *
  * JSVM: toda a lógica é INLINE no corpo do callback. Datas PB vêm com ESPAÇO.
  */
@@ -32,29 +39,13 @@ onBootstrap((e) => {
   e.next()
   try {
     const app = $app
-    const CHAVE = 'reconstrucao_fichas_exclusao_0175'
+    const CHAVE_HOOK = 'reconstrucao_fichas_exclusao_0175_hook'
+    const VERSAO = '0.0.346'
     const ALVOS = [
       { excluidoId: 'ch8nu3a39necd3t', pedidoId: 'adg9cawbkngvs0u', nome: 'JOAO AVANZI' },
       { excluidoId: 'dstfxgyicem3tn1', pedidoId: '6a7eorkk4fbqp3r', nome: 'SILAS PEDROSO' },
       { excluidoId: '8zzcp6jbse77im1', pedidoId: '', nome: 'JOAO BRIZOTI' },
     ]
-
-    // ---------- idempotência mestra ----------
-    try {
-      const done = app.findRecordsByFilter(
-        'system_notifications',
-        "tipo = 'migracao' && dados_json ~ '" + CHAVE + "'",
-        '-created',
-        1,
-        0,
-      )
-      if (done && done.length > 0) {
-        console.log('[0175] Reconstrução das fichas de exclusão já concluída — pulando.')
-        return
-      }
-    } catch (chkErr) {
-      console.error('[0175] Erro ao checar chave de idempotência:', chkErr)
-    }
 
     // =====================================================================
     // ====================== HELPERS (inline no callback) =================
@@ -86,13 +77,6 @@ onBootstrap((e) => {
       } catch (_) {
         return null
       }
-    }
-
-    function formatDateBr(s) {
-      const d = parsePbDate(s)
-      if (!d) return '—'
-      const p = (n) => String(n).padStart(2, '0')
-      return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear()
     }
 
     function formatDateTimeBr(s) {
@@ -205,7 +189,7 @@ onBootstrap((e) => {
             marker !== 0xcc
           ) {
             const h = bytes[i + 5] * 256 + bytes[i + 6]
-            const w = bytes[i + 7] * 256 + bytes[i + 8]
+            const w = bytes[i + 7] * 256 + bytes[i + 7 - 1]
             if (w > 0 && h > 0) return { w: w, h: h }
             return null
           }
@@ -328,7 +312,11 @@ onBootstrap((e) => {
       // ---------- selo da reconstrução (faixa amarela sob o cabeçalho) ----------
       const seloLinha1 = 'RECONSTRUÇÃO DO ORIGINAL'
       const seloLinha2 =
-        'gerado em ' + geradoEm + ' por Sistema de Gestão CAMPEC — gerado fora do ato do envio'
+        'gerado em ' +
+        geradoEm +
+        ' por Sistema de Gestão CAMPEC — v' +
+        VERSAO +
+        ' — gerado fora do ato do envio'
       let yCursor = 725
       let stream = ''
       stream += '0.059 0.227 0.302 rg\n35 770 525 45 re f\n'
@@ -340,7 +328,7 @@ onBootstrap((e) => {
         '1 0.965 0.753 rg\n35 725 525 34 re f\n0.83 0.59 0.09 RG 1.2 w\n35 725 525 34 re S\n'
       stream +=
         'BT\n0.55 0.35 0.02 rg\n/F2 10.5 Tf\n48 749 Td\n(' + escapePdf(seloLinha1) + ') Tj\n'
-      stream += '/F1 7.5 Tf\n0 -14 Td\n(' + escapePdf(seloLinha2) + ') Tj\nET\n'
+      stream += '/F1 7.5 Tf\n0 -14 Td\n(' + escapePdf(seloLinha2) + '  v' + VERSAO + ') Tj\nET\n'
 
       stream +=
         'BT\n0.06 0.23 0.3 rg\n/F2 9.5 Tf\n35 705 Td\n(1. DADOS DO ASSOCIADO SOLICITANTE) Tj\nET\n'
@@ -435,9 +423,11 @@ onBootstrap((e) => {
           ') Tj\nET\n'
       }
 
-      // rodapé + linha de autenticidade
+      // rodapé + linha de autenticidade (com a versão)
       stream +=
-        'BT\n0.5 0.5 0.5 rg\n/F1 6.5 Tf\n60 35 Td\n(RECONSTRUÇÃO DO ORIGINAL - gerado fora do ato do envio pelo Sistema de Gestao da CAMPEC. Protocolo: ' +
+        'BT\n0.5 0.5 0.5 rg\n/F1 6.5 Tf\n60 35 Td\n(RECONSTRUÇÃO DO ORIGINAL - v' +
+        VERSAO +
+        ' - gerado fora do ato do envio pelo Sistema de Gestao da CAMPEC. Protocolo: ' +
         escapePdf(pedidoId) +
         ') Tj\nET\n'
       stream += '0.4 0.4 0.4 RG 0.5 w\n65 ' + (signY + 18) + ' 180 0.5 re S\n'
@@ -448,11 +438,36 @@ onBootstrap((e) => {
     }
 
     // =====================================================================
+    // ============ VERIFICAÇÃO PRÉVIA — o que está pendente? ==============
+    // =====================================================================
+    let jaOk = 0
+    for (let i = 0; i < ALVOS.length; i++) {
+      const alvo = ALVOS[i]
+      try {
+        const recPre = app.findRecordById('excluidos', alvo.excluidoId)
+        const descPre = getStr(recPre, 'ficha_pdf_descricao')
+        if (descPre.indexOf('Reconstrução do original') !== -1) {
+          jaOk++
+          console.log('[0175] ' + alvo.nome + ' já possui ficha reconstruída — pulando.')
+        }
+      } catch (_) {}
+    }
+    if (jaOk === ALVOS.length) {
+      console.log(
+        '[0175] Todos os ' +
+          ALVOS.length +
+          ' excluídos já possuem ficha reconstruída — nada a fazer.',
+      )
+      return
+    }
+
+    // =====================================================================
     // ==================== LOOP DE RECONSTRUÇÃO (3 alvos) =================
     // =====================================================================
     const resultados = []
     let gerados = 0
     let pulados = 0
+    let falhas = 0
 
     for (let i = 0; i < ALVOS.length; i++) {
       const alvo = ALVOS[i]
@@ -461,6 +476,7 @@ onBootstrap((e) => {
       try {
         rec = app.findRecordById('excluidos', alvo.excluidoId)
       } catch (errF) {
+        falhas++
         resultados.push({
           id: alvo.excluidoId,
           nome: alvo.nome,
@@ -472,12 +488,11 @@ onBootstrap((e) => {
       }
       if (!rec) continue
 
-      // trava 2: ficha_pdf já com marcação de reconstrução válida — pula
+      // trava POR REGISTRO: ficha_pdf já com marcação de reconstrução — pula
       const descAtual = getStr(rec, 'ficha_pdf_descricao')
       if (descAtual.indexOf('Reconstrução do original') !== -1) {
         pulados++
         resultados.push({ id: alvo.excluidoId, nome: alvo.nome, status: 'ja_reconstruido' })
-        console.log('[0175] ' + alvo.nome + ' já possui ficha reconstruída — pulando.')
         continue
       }
 
@@ -582,7 +597,9 @@ onBootstrap((e) => {
         'ficha_pdf_descricao',
         'Reconstrução do original — gerado em ' +
           agoraBr +
-          ' por Sistema de Gestão CAMPEC — gerado fora do ato do envio' +
+          ' por Sistema de Gestão CAMPEC — v' +
+          VERSAO +
+          ' — gerado fora do ato do envio' +
           (pedidoRec ? ' (Protocolo: ' + pedidoRec.id + ')' : ''),
       )
       rec.set('ficha_pdf_gerada_em', agora.toISOString().replace('T', ' '))
@@ -594,6 +611,7 @@ onBootstrap((e) => {
         status: 'reconstruido',
         pedido: pedidoRec ? pedidoRec.id : '',
         imagens: images.length,
+        versao: VERSAO,
       })
       console.log(
         '[0175] Ficha de exclusão reconstruída: ' +
@@ -603,7 +621,9 @@ onBootstrap((e) => {
           ') — pedido: ' +
           (pedidoRec ? pedidoRec.id : 'n/a') +
           ', imagens: ' +
-          images.length,
+          images.length +
+          ', v' +
+          VERSAO,
       )
     }
 
@@ -612,32 +632,38 @@ onBootstrap((e) => {
         gerados +
         ' ficha(s) reconstruída(s), ' +
         pulados +
-        ' já reconstruída(s) (puladas).',
+        ' já reconstruída(s) (puladas), ' +
+        falhas +
+        ' falha(s).',
     )
 
-    // ---------- marcador de idempotência + trilha de auditoria ----------
+    // ---------- marcador PRÓPRIO do hook + trilha de auditoria ----------
     try {
       const sysCol = app.findCollectionByNameOrId('system_notifications')
       const notif = new Record(sysCol)
       notif.set('tipo', 'migracao')
-      notif.set('titulo', 'Reconstrução das fichas de exclusão — 3 excluídos (0175)')
+      notif.set('titulo', 'Reconstrução das fichas de exclusão — 3 excluídos (0175, hook v0.0.346)')
       notif.set(
         'mensagem',
-        'Reconstrução one-shot concluída: ' +
+        'Reconstrução concluída pelo hook: ' +
           gerados +
           ' ficha(s) gerada(s) com selo "Reconstrução do original", ' +
           pulados +
-          ' já reconstruída(s). Alvos: AVANZI, SILAS PEDROSO, BRIZOTI.',
+          ' já reconstruída(s), ' +
+          falhas +
+          ' falha(s). Alvos: AVANZI, SILAS PEDROSO, BRIZOTI.',
       )
-      notif.set('detalhe', 'Hook one-shot 0175 (idempotente por 3 camadas de trava).')
+      notif.set('detalhe', 'Hook one-shot 0175 (idempotente POR REGISTRO via ficha_pdf_descricao).')
       notif.set('lida', true)
       notif.set('destinatario_perfil', 'admin')
       notif.set('dados_json', {
-        chave_idempotencia: CHAVE,
+        chave_idempotencia: CHAVE_HOOK,
         origem_entidade: 'hook_0175_reconstrucao_fichas_exclusao',
         resultados: resultados,
         gerados: gerados,
         pulados: pulados,
+        falhas: falhas,
+        versao: VERSAO,
         data_execucao: new Date().toISOString(),
       })
       app.save(notif)
