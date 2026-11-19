@@ -1,6 +1,6 @@
 import { Excluido } from '@/types/association'
 import { normalizeCpf } from '@/lib/cpf'
-import { toPublicBackendUrl } from '@/lib/publicUrls'
+import { fetchBackendFileBlob, toPublicBackendUrl } from '@/lib/publicUrls'
 import pb from '@/lib/pocketbase/client'
 
 /**
@@ -65,9 +65,9 @@ export async function downloadExcluidoFichaPdf(
     const url = toPublicBackendUrl(
       pb.files.getURL(excluido as unknown as Record<string, unknown>, filename),
     )
-    const resp = await fetch(url, { credentials: 'include' })
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
-    const blob = await resp.blob()
+    // fetch autenticado (Authorization do authStore) — fetch cru responde 404
+    // porque o PocketBase exige token para servir o arquivo (v0.0.347).
+    const blob = await fetchBackendFileBlob(url)
     const fileUrl = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = fileUrl
