@@ -194,6 +194,13 @@ export default function DocumentsPage() {
     }
   }
 
+  // Nome a exibir quando o documento não tem member vinculado (ex.: ficha de
+  // excluído do backfill 0178): extrai "Ficha de Exclusão — NOME (CPF ...)".
+  const docNomePrincipal = (doc: AssociationDocument): string => {
+    const m = (doc.descricao || '').match(/^Ficha de Exclusão —\s*(.+?)\s*\(CPF/)
+    return m ? m[1] : 'Não vinculado'
+  }
+
   // Download autenticado de ficha arquivada via fetchBackendFileBlob (o link direto
   // para o backend responde 404 sem o token — nunca usar fetch sem autenticação).
   const handleDownloadFicha = async (doc: AssociationDocument) => {
@@ -587,6 +594,14 @@ export default function DocumentsPage() {
                           >
                             {member.nome}
                           </button>
+                        ) : doc.cpf_titular ? (
+                          // Documento sem member (ex.: ficha de excluído) — mostra o nome da descrição (v0.0.351)
+                          <span
+                            className="font-semibold text-[#0F3A4D] block truncate max-w-[180px]"
+                            title={doc.descricao || doc.cpf_titular}
+                          >
+                            {docNomePrincipal(doc)}
+                          </span>
                         ) : (
                           <span className="text-slate-400 italic">Não vinculado</span>
                         )}
