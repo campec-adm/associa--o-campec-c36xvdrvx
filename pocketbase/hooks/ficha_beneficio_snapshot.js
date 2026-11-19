@@ -470,6 +470,53 @@ onRecordAfterCreateSuccess((e) => {
     rec.set('ficha_pdf_gerada_em', new Date().toISOString().replace('T', ' '))
     app.save(rec)
     console.log('[ficha_beneficio_snapshot] Snapshot do envio arquivado. Protocolo: ' + reqId)
+
+    // ------------------------------------------------------------------
+    // Padrão único de arquivo (v0.0.348): o MESMO PDF também vira um
+    // registro na coleção documents (pasta "Benefícios"), visível na tela
+    // /documentos. Idempotente: não cria documents duplicado.
+    // ------------------------------------------------------------------
+    try {
+      const filtro = "registro_vinculado = 'benefit_requests_" + reqId + "'"
+      const dupes = app.findRecordsByFilter('documents', filtro, '-created', 1, 0)
+      if (dupes && dupes.length > 0) {
+        console.log(
+          '[ficha_beneficio_snapshot] documents já existe para o protocolo ' +
+            reqId +
+            ' — pulando.',
+        )
+      } else {
+        const docCol = app.findCollectionByNameOrId('documents')
+        const docRec = new Record(docCol)
+        if (memberRec) docRec.set('member', memberRec.id)
+        docRec.set('cpf_titular', cpf)
+        docRec.set('tipo', 'Pedido de Benefício')
+        docRec.set('pasta', 'Benefícios')
+        docRec.set('registro_vinculado', 'benefit_requests_' + reqId)
+        docRec.set('nome_origem', fileName)
+        docRec.set(
+          'descricao',
+          'Requerimento de Benefício (' +
+            tipo +
+            ') — ' +
+            nome +
+            ' (CPF ' +
+            formatCpfBr(cpf) +
+            ') — Protocolo: ' +
+            reqId,
+        )
+        docRec.set('data_documento', getStr(rec, 'created'))
+        docRec.set('registrado_por', 'Snapshot automático do envio (portal)')
+        docRec.set('arquivo', fileObj)
+        app.save(docRec)
+        console.log('[ficha_beneficio_snapshot] documents criado (Benefícios) — protocolo ' + reqId)
+      }
+    } catch (docErr) {
+      console.error(
+        '[ficha_beneficio_snapshot] Falha ao criar documents (não afeta o snapshot):',
+        docErr,
+      )
+    }
   } catch (err) {
     console.error('[ficha_beneficio_snapshot] Erro onRecordAfterCreateSuccess:', err)
   }

@@ -615,6 +615,56 @@ onRecordAfterCreateSuccess((e) => {
     console.log(
       '[ficha_adesao_snapshot] Snapshot do envio arquivado (' + modo + '). Protocolo: ' + reqId,
     )
+
+    // ------------------------------------------------------------------
+    // Padrão único de arquivo (v0.0.348): o MESMO PDF também vira um
+    // registro na coleção documents (pasta "Adesões" — cobre adesão e
+    // recadastramento/atualização), visível na tela /documentos.
+    // Idempotente: não cria documents duplicado para o mesmo registro.
+    // ------------------------------------------------------------------
+    try {
+      const filtro = "registro_vinculado = 'adhesion_requests_" + reqId + "'"
+      const dupes = app.findRecordsByFilter('documents', filtro, '-created', 1, 0)
+      if (dupes && dupes.length > 0) {
+        console.log(
+          '[ficha_adesao_snapshot] documents já existe para o protocolo ' + reqId + ' — pulando.',
+        )
+      } else {
+        let memberRecDoc = null
+        try {
+          if (cpf) memberRecDoc = app.findFirstRecordByData('members', 'cpf', cpf)
+        } catch (_) {}
+
+        const docCol = app.findCollectionByNameOrId('documents')
+        const docRec = new Record(docCol)
+        if (memberRecDoc) docRec.set('member', memberRecDoc.id)
+        docRec.set('cpf_titular', cpf)
+        docRec.set('tipo', isAdesao ? 'Ficha de Adesão' : 'Ficha de Recadastramento')
+        docRec.set('pasta', 'Adesões')
+        docRec.set('registro_vinculado', 'adhesion_requests_' + reqId)
+        docRec.set('nome_origem', fileName)
+        docRec.set(
+          'descricao',
+          (isAdesao ? 'Ficha de Adesão' : 'Ficha de Atualização Cadastral') +
+            ' — ' +
+            nome +
+            ' (CPF ' +
+            formatCpfBr(cpf) +
+            ') — Protocolo: ' +
+            reqId,
+        )
+        docRec.set('data_documento', getStr(rec, 'created'))
+        docRec.set('registrado_por', 'Snapshot automático do envio (portal)')
+        docRec.set('arquivo', fileObj)
+        app.save(docRec)
+        console.log('[ficha_adesao_snapshot] documents criado (Adesões) — protocolo ' + reqId)
+      }
+    } catch (docErr) {
+      console.error(
+        '[ficha_adesao_snapshot] Falha ao criar documents (não afeta o snapshot):',
+        docErr,
+      )
+    }
   } catch (err) {
     console.error('[ficha_adesao_snapshot] Erro onRecordAfterCreateSuccess:', err)
   }
