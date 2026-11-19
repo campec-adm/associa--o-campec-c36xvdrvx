@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-19T12:42:33.460Z",
+  "generatedAt": "2026-11-19T13:25:43.038Z",
   "collections": [
     {
       "name": "users",
@@ -1561,6 +1561,24 @@
           "type": "date",
           "required": false,
           "system": false
+        },
+        {
+          "name": "historico_pdf",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "historico_pdf_dados",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "historico_pdf_gerada_em",
+          "type": "date",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -2721,6 +2739,24 @@
           "type": "date",
           "required": false,
           "system": false
+        },
+        {
+          "name": "historico_pdf",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "historico_pdf_dados",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "historico_pdf_gerada_em",
+          "type": "date",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -3497,6 +3533,24 @@
         },
         {
           "name": "ficha_pdf_gerada_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "historico_pdf",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "historico_pdf_dados",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "historico_pdf_gerada_em",
           "type": "date",
           "required": false,
           "system": false

@@ -154,6 +154,10 @@ export interface SolicitacaoExclusao {
   ficha_pdf?: string
   ficha_pdf_descricao?: string
   ficha_pdf_gerada_em?: string
+  /** Histórico de Aprovações — PDF complementar arquivado a cada aprovação (v0.0.344) */
+  historico_pdf?: string
+  historico_pdf_dados?: string
+  historico_pdf_gerada_em?: string
   created: string
   updated: string
   expand?: {
@@ -573,6 +577,10 @@ export interface AdhesionRequest {
   ficha_pdf?: string
   ficha_pdf_descricao?: string
   ficha_pdf_gerada_em?: string
+  /** Histórico de Aprovações — PDF complementar arquivado a cada aprovação (v0.0.344) */
+  historico_pdf?: string
+  historico_pdf_dados?: string
+  historico_pdf_gerada_em?: string
   /** Valor mensal a gravar no cadastro na homologação (padrão 105; editável no balcão) */
   valormensal?: number
   data_preenchimento?: string
@@ -801,6 +809,10 @@ export interface BenefitRequest {
   ficha_pdf?: string
   ficha_pdf_descricao?: string
   ficha_pdf_gerada_em?: string
+  /** Histórico de Aprovações — PDF complementar arquivado a cada aprovação (v0.0.344) */
+  historico_pdf?: string
+  historico_pdf_dados?: string
+  historico_pdf_gerada_em?: string
 
   // Dados específicos Icatu (Auxílio Funeral do Titular)
   icatu_dados_json?: IcatuFormsData

@@ -43,6 +43,8 @@ import { getActiveDiretoriaList, ActiveDiretorInfo } from '@/services/benefitPay
 import { formatCpf, normalizeCpf } from '@/lib/cpf'
 import { openBackendFileUrl } from '@/lib/publicUrls'
 import { useToast } from '@/hooks/use-toast'
+import { HistoricoAprovacoesSection } from '@/components/HistoricoAprovacoesSection'
+import { getBenefitHistoricoPdfUrl } from '@/services/historicoAprovacoes'
 
 export interface BenefitApprovalModalProps {
   open: boolean
@@ -417,6 +419,13 @@ export function BenefitApprovalModal({
               )}
             </div>
           </div>
+
+          {/* Histórico de Aprovações (v0.0.344) — documento complementar a cada aprovação */}
+          <HistoricoAprovacoesSection
+            dadosBrutos={request.historico_pdf_dados}
+            historicoPdfUrl={getBenefitHistoricoPdfUrl(request, request.historico_pdf)}
+            historicoPdfNome={request.historico_pdf || undefined}
+          />
 
           {/* Histórico da 1ª Aprovação (exibido na 2ª Aprovação) */}
           {isEtapa2 && (

@@ -44,6 +44,8 @@ import { normalizeCpf as normalizeCpfLib } from '@/lib/cpf'
 import pb from '@/lib/pocketbase/client'
 import { toast } from '@/hooks/use-toast'
 import { openBackendFileUrl } from '@/lib/publicUrls'
+import { HistoricoAprovacoesSection } from '@/components/HistoricoAprovacoesSection'
+import { getAdhesionHistoricoPdfUrl } from '@/services/historicoAprovacoes'
 
 interface AdhesionDetailModalProps {
   request: AdhesionRequest | null
@@ -926,6 +928,13 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
               )}
             </div>
           )}
+
+          {/* Histórico de Aprovações (v0.0.344) — documento complementar a cada aprovação */}
+          <HistoricoAprovacoesSection
+            dadosBrutos={request.historico_pdf_dados}
+            historicoPdfUrl={getAdhesionHistoricoPdfUrl(request, request.historico_pdf)}
+            historicoPdfNome={request.historico_pdf || undefined}
+          />
 
           {/* Campo de Observação opcional para o próximo estágio */}
           {!isFinalizado && !rejectMode && (

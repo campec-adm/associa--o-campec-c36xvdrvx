@@ -55,6 +55,8 @@ import { formatCpf } from '@/lib/cpf'
 import { openBackendFileUrl } from '@/lib/publicUrls'
 import { MemberExclusaoEtapasModal } from '@/components/MemberExclusaoEtapasModal'
 import { useAuth } from '@/contexts/AuthContext'
+import { HistoricoAprovacoesSection } from '@/components/HistoricoAprovacoesSection'
+import { getExclusaoHistoricoPdfUrl } from '@/services/historicoAprovacoes'
 
 export interface FilaSolicitacoesExclusaoSectionProps {
   onSolicitacaoAtendida?: () => void
@@ -540,6 +542,13 @@ export function FilaSolicitacoesExclusaoSection({
                           </Badge>
                         )}
                       </div>
+
+                      {/* Histórico de Aprovações (v0.0.344) — documento complementar a cada aprovação */}
+                      <HistoricoAprovacoesSection
+                        dadosBrutos={sol.historico_pdf_dados}
+                        historicoPdfUrl={getExclusaoHistoricoPdfUrl(sol, sol.historico_pdf)}
+                        historicoPdfNome={sol.historico_pdf || undefined}
+                      />
 
                       {sol.atendido_por && (
                         <div className="text-[11px] text-slate-500">

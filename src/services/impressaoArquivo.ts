@@ -12,8 +12,9 @@ import { toPublicBackendUrl } from '@/lib/publicUrls'
  * O hook servidor (pocketbase/hooks/impressao_arquivo_sino.js, v0.0.342) grava em
  * system_notifications uma notificação com dados_json.chave_idempotencia iniciada
  * por 'impressao_' quando um pedido atinge a 2ª Aprovação. Aqui fazemos o parse
- * dessa notificação e executamos a ação: abrir o PDF arquivado no ato do envio
- * (campo ficha_pdf) na tela de impressão do navegador.
+ * dessa notificação e executamos a ação: imprimir o PDF arquivado no ato do envio
+ * (campo ficha_pdf), seguido — quando existir — do PDF complementar de Histórico
+ * de Aprovações (campo historico_pdf, v0.0.344).
  */
 
 /** Coleções de origem suportadas pelo sino de impressão */
@@ -76,7 +77,11 @@ export function parseImpressaoDados(item: PendingItem): ImpressaoDados | null {
 /**
  * URL do snapshot PDF arquivado, usando o helper de arquivo do módulo de origem.
  */
-function getFichaPdfUrl(colecao: ImpressaoColecao, record: unknown, filename: string): string {
+export function getFichaPdfUrl(
+  colecao: ImpressaoColecao,
+  record: unknown,
+  filename: string,
+): string {
   switch (colecao) {
     case 'adhesion_requests':
       return getAdhesionFileUrl(record as AdhesionRequest, filename)
@@ -90,9 +95,63 @@ function getFichaPdfUrl(colecao: ImpressaoColecao, record: unknown, filename: st
 }
 
 /**
- * Abre o PDF arquivado (campo ficha_pdf) na tela de impressão, via iframe isolado
- * (mesma técnica do printHelper — sem @media print em modais), com fallback para
- * janela popup. Lança erro claro se o pedido ainda não tem ficha_pdf arquivada.
+ * URL do PDF de Histórico de Aprovações (campo historico_pdf, migration 0174),
+ * '' quando o pedido ainda não tem histórico arquivado.
+ */
+export function getHistoricoPdfUrl(
+  colecao: ImpressaoColecao,
+  record: unknown,
+  filename: string,
+): string {
+  if (!filename) return ''
+  switch (colecao) {
+    case 'adhesion_requests':
+      return getAdhesionFileUrl(record as AdhesionRequest, filename)
+    case 'benefit_requests':
+      return getBenefitRequestFileUrl(record as BenefitRequest, filename, false)
+    case 'solicitacoes_exclusao':
+      return getSolicitacaoExclusaoFileUrl(record as SolicitacaoExclusao, filename)
+    default:
+      return ''
+  }
+}
+
+/**
+ * Baixa um PDF como blob URL (com URL absoluta garantida).
+ */
+async function baixarPdfBlobUrl(url: string, contexto: string): Promise<string> {
+  const response = await fetch(toPublicBackendUrl(url))
+  if (!response.ok) {
+    throw new Error(`Falha ao baixar o PDF (${contexto}) — HTTP ${response.status}.`)
+  }
+  const blob = await response.blob()
+  return URL.createObjectURL(blob)
+}
+
+/**
+ * Imprime um blob PDF: 1ª tentativa via iframe oculto isolado (mesma abordagem
+ * do printHelper), fallback para janela popup. Resolve quando a impressão foi
+ * despachada; revoga o object URL após tempo seguro.
+ */
+async function imprimirBlobPdf(blobUrl: string): Promise<void> {
+  try {
+    await printBlobViaIframe(blobUrl)
+  } catch (err) {
+    const win = window.open(blobUrl, '_blank')
+    if (!win) {
+      URL.revokeObjectURL(blobUrl)
+      throw err instanceof Error ? err : new Error('Falha ao abrir o PDF para impressão.')
+    }
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 120000)
+  }
+}
+
+/**
+ * Ação do sino "Imprimir para Arquivo em Papel": imprime, EM SEQUÊNCIA, o
+ * snapshot arquivado no envio (ficha_pdf) e — se já existir — a página
+ * complementar de Histórico de Aprovações (historico_pdf, v0.0.344). Se o
+ * histórico ainda não existe, imprime só o snapshot, sem falhar.
+ * O snapshot nunca é regenerado — apenas lido do arquivo imutável.
  */
 export async function imprimirFichaArquivo(item: PendingItem): Promise<void> {
   const dados = parseImpressaoDados(item)
@@ -115,33 +174,34 @@ export async function imprimirFichaArquivo(item: PendingItem): Promise<void> {
     throw new Error('Formulário ainda não arquivado em PDF.')
   }
 
-  // Garante URL absoluta da origem real do backend (abrível fora da SPA)
-  const url = toPublicBackendUrl(fileUrl)
+  // Snapshot do envio (sempre) + histórico (opcional, sem falhar)
+  const blobUrls: string[] = []
+  blobUrls.push(await baixarPdfBlobUrl(fileUrl, 'ficha arquivada'))
 
-  const response = await fetch(url)
-  if (!response.ok) {
-    throw new Error(`Falha ao baixar o PDF arquivado (HTTP ${response.status}).`)
-  }
-  const blob = await response.blob()
-  const blobUrl = URL.createObjectURL(blob)
-
-  // 1ª tentativa: iframe oculto isolado (mesma abordagem do printHelper)
-  try {
-    await printBlobViaIframe(blobUrl)
-  } catch (err) {
-    // Fallback: janela popup com o blob
-    const win = window.open(blobUrl, '_blank')
-    if (!win) {
-      URL.revokeObjectURL(blobUrl)
-      throw err instanceof Error ? err : new Error('Falha ao abrir o PDF para impressão.')
+  const historicoUrl = getHistoricoPdfUrl(
+    dados.colecao,
+    record,
+    typeof record.historico_pdf === 'string' ? record.historico_pdf : '',
+  )
+  if (historicoUrl) {
+    try {
+      blobUrls.push(await baixarPdfBlobUrl(historicoUrl, 'histórico de aprovações'))
+    } catch (histErr) {
+      console.warn('Histórico de aprovações indisponível; imprimindo só o snapshot:', histErr)
     }
-    // Object URL revogado depois de um tempo seguro (janela própria do usuário)
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 120000)
-    return
   }
 
-  // Revoga o object URL após tempo seguro para o diálogo de impressão carregar
-  setTimeout(() => URL.revokeObjectURL(blobUrl), 120000)
+  try {
+    // Impressão em sequência: ficha primeiro, histórico depois
+    for (let i = 0; i < blobUrls.length; i++) {
+      await imprimirBlobPdf(blobUrls[i])
+    }
+  } finally {
+    // Revoga os object URLs após tempo seguro para o diálogo de impressão carregar
+    setTimeout(() => {
+      blobUrls.forEach((u) => URL.revokeObjectURL(u))
+    }, 120000)
+  }
 }
 
 /**
@@ -149,7 +209,7 @@ export async function imprimirFichaArquivo(item: PendingItem): Promise<void> {
  * Se o navegador bloquear a impressão via iframe (conteúdo cross-origin de plugin),
  * rejeita para o caller aplicar o fallback de janela.
  */
-function printBlobViaIframe(blobUrl: string): Promise<void> {
+export function printBlobViaIframe(blobUrl: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const iframe = document.createElement('iframe')
     iframe.style.position = 'fixed'
