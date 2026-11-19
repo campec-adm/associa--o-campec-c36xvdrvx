@@ -64,7 +64,10 @@ export default function DocumentsPage() {
   // Filtros
   const [search, setSearch] = useState('')
   const [tipo, setTipo] = useState('todos')
+  const [pasta, setPasta] = useState('todas')
   const [sortField, setSortField] = useState('-created')
+  // Download autenticado em andamento (blob) — fichas arquivadas (exclusão etc.)
+  const [downloadBusyId, setDownloadBusyId] = useState<string | null>(null)
 
   // Modais
   const [uploadModalOpen, setUploadModalOpen] = useState(false)
@@ -135,6 +138,7 @@ export default function DocumentsPage() {
         perPage,
         search,
         tipo,
+        pasta,
         sort: sortField,
       })
       setDocuments(res.items)
@@ -150,7 +154,7 @@ export default function DocumentsPage() {
     } finally {
       setLoading(false)
     }
-  }, [page, perPage, search, tipo, sortField, toast])
+  }, [page, perPage, search, tipo, pasta, sortField, toast])
 
   useEffect(() => {
     fetchDocs()
@@ -187,6 +191,34 @@ export default function DocumentsPage() {
       setSortField(`-${field}`)
     } else {
       setSortField(field)
+    }
+  }
+
+  // Download autenticado de ficha arquivada via fetchBackendFileBlob (o link direto
+  // para o backend responde 404 sem o token — nunca usar fetch sem autenticação).
+  const handleDownloadFicha = async (doc: AssociationDocument) => {
+    const viewUrl = getDocumentFileUrl(doc, false)
+    if (!viewUrl || downloadBusyId) return
+    setDownloadBusyId(doc.id)
+    try {
+      const blob = await fetchBackendFileBlob(viewUrl)
+      const blobUrl = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = blobUrl
+      a.download = doc.arquivo || 'ficha.pdf'
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000)
+      toast({ title: 'Download concluído', description: doc.arquivo })
+    } catch (err) {
+      toast({
+        title: 'Erro ao baixar ficha',
+        description: err instanceof Error ? err.message : 'Falha ao baixar o arquivo do servidor.',
+        variant: 'destructive',
+      })
+    } finally {
+      setDownloadBusyId(null)
     }
   }
 
@@ -263,7 +295,29 @@ export default function DocumentsPage() {
                 <SelectItem value="Ficha de Adesão">Ficha de Adesão</SelectItem>
                 <SelectItem value="Ficha de Recadastramento">Ficha de Recadastramento</SelectItem>
                 <SelectItem value="Pedido de Benefício">Pedido de Benefício</SelectItem>
+                <SelectItem value="Ficha de Exclusão">Ficha de Exclusão</SelectItem>
                 <SelectItem value="Outro">Outro</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* Filtro por Pasta (padrão único de arquivo — v0.0.348) */}
+          <div className="sm:col-span-3">
+            <Select
+              value={pasta}
+              onValueChange={(val) => {
+                setPasta(val)
+                setPage(1)
+              }}
+            >
+              <SelectTrigger className="h-10 text-xs bg-slate-50/70">
+                <SelectValue placeholder="Pasta" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todas">Todas as Pastas</SelectItem>
+                <SelectItem value="Exclusões">Exclusões</SelectItem>
+                <SelectItem value="Adesões">Adesões</SelectItem>
+                <SelectItem value="Benefícios">Benefícios</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -396,10 +450,15 @@ export default function DocumentsPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => void handleDownloadDoc(doc)}
+                      onClick={() => void handleDownloadFicha(doc)}
                       className="inline-flex items-center gap-1 text-xs text-slate-600 hover:underline px-2 py-1"
                     >
-                      <Download className="h-3.5 w-3.5" /> Baixar
+                      {downloadBusyId === doc.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Download className="h-3.5 w-3.5" />
+                      )}{' '}
+                      {downloadBusyId === doc.id ? 'Baixando…' : 'Baixar'}
                     </button>
                     <Button
                       size="sm"
@@ -491,7 +550,9 @@ export default function DocumentsPage() {
                         ? 'bg-purple-50 text-purple-700 border-purple-200'
                         : doc.tipo === 'Pedido de Benefício'
                           ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-slate-50 text-slate-700 border-slate-200'
+                          : doc.tipo === 'Ficha de Exclusão'
+                            ? 'bg-red-50 text-red-700 border-red-200'
+                            : 'bg-slate-50 text-slate-700 border-slate-200'
 
                   return (
                     <tr
@@ -602,11 +663,15 @@ export default function DocumentsPage() {
                           {/* Baixar via blob autenticado */}
                           <button
                             type="button"
-                            onClick={() => void handleDownloadDoc(doc)}
-                            title="Baixar arquivo"
+                            onClick={() => void handleDownloadFicha(doc)}
+                            title="Baixar arquivo (download autenticado via blob)"
                             className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-600 hover:bg-slate-100"
                           >
-                            <Download className="h-3.5 w-3.5" />
+                            {downloadBusyId === doc.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Download className="h-3.5 w-3.5" />
+                            )}
                           </button>
 
                           {/* Editar */}

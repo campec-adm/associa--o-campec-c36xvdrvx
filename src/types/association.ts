@@ -391,13 +391,19 @@ export type DocumentTipo =
   | 'Ficha de Adesão'
   | 'Ficha de Recadastramento'
   | 'Pedido de Benefício'
+  | 'Ficha de Exclusão'
   | 'Outro'
+
+export type DocumentPasta = 'Exclusões' | 'Adesões' | 'Benefícios'
 
 export interface AssociationDocument {
   id: string
   member?: string
   cpf_titular?: string
   tipo: DocumentTipo
+  pasta?: DocumentPasta
+  registro_vinculado?: string
+  nome_origem?: string
   arquivo: string
   descricao?: string
   data_documento?: string

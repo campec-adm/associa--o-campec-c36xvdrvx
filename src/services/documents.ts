@@ -8,6 +8,7 @@ export interface GetDocumentsParams {
   perPage?: number
   search?: string
   tipo?: string
+  pasta?: string
   memberId?: string
   cpf?: string
   sort?: string
@@ -148,11 +149,16 @@ export async function getDocuments({
   perPage = 25,
   search = '',
   tipo = 'todos',
+  pasta = 'todas',
   memberId,
   cpf,
   sort = '-created',
 }: GetDocumentsParams = {}) {
   const filters: string[] = []
+
+  if (pasta && pasta !== 'todas') {
+    filters.push(`pasta = '${pasta.replace(/'/g, "\\'")}'`)
+  }
 
   if (memberId) {
     filters.push(`member = '${memberId}'`)
