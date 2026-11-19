@@ -23,6 +23,8 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { useNotifications } from '@/hooks/use-notifications'
 import { PendingItem, markSystemNotificationAsRead } from '@/services/notifications'
+import { parseImpressaoDados } from '@/services/impressaoArquivo'
+import { ImpressaoArquivoAcao } from '@/components/ImpressaoArquivoAcao'
 import { cn } from '@/lib/utils'
 
 interface NotificationBellProps {
@@ -242,6 +244,7 @@ export function NotificationBell({
             </div>
           ) : (
             items.map((item) => {
+              const impressaoDados = parseImpressaoDados(item)
               const isPayment = item.type === 'payment'
               const isAdhesion = item.type === 'adhesion'
               const isTriagem = item.type === 'triagem'
@@ -306,6 +309,8 @@ export function NotificationBell({
 
                     <p className="text-[11px] text-slate-500 line-clamp-2">{item.description}</p>
 
+                    {impressaoDados && <ImpressaoArquivoAcao item={item} onConcluded={refetch} />}
+
                     <div className="flex items-center gap-2 mt-1">
                       {item.detail && (
                         <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
@@ -315,7 +320,9 @@ export function NotificationBell({
                       )}
                       <span className="text-[10px] font-medium text-teal-700 hover:underline inline-flex items-center gap-0.5 ml-auto">
                         {isSystem
-                          ? 'Ir para Mensalidades'
+                          ? impressaoDados
+                            ? 'Imprimir ficha'
+                            : 'Ir para Mensalidades'
                           : isPayment
                             ? 'Ver na Tesouraria'
                             : 'Ver detalhes'}{' '}
