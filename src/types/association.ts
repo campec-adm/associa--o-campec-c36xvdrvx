@@ -568,6 +568,11 @@ export interface AdhesionRequest {
   declaracao_maior_70?: boolean
   declaracao_estatuto?: boolean
   direito_seguro?: string
+
+  /** Snapshot PDF "como enviado" gerado server-side no ATO DO ENVIO (hook) — imutável */
+  ficha_pdf?: string
+  ficha_pdf_descricao?: string
+  ficha_pdf_gerada_em?: string
   /** Valor mensal a gravar no cadastro na homologação (padrão 105; editável no balcão) */
   valormensal?: number
   data_preenchimento?: string
@@ -791,6 +796,11 @@ export interface BenefitRequest {
   // Arquivamento
   arquivado_documentos?: boolean
   arquivado_em?: string
+
+  /** Snapshot PDF "como enviado" gerado server-side no ATO DO ENVIO (hook) — imutável */
+  ficha_pdf?: string
+  ficha_pdf_descricao?: string
+  ficha_pdf_gerada_em?: string
 
   // Dados específicos Icatu (Auxílio Funeral do Titular)
   icatu_dados_json?: IcatuFormsData

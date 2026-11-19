@@ -178,7 +178,12 @@ onRecordAfterCreateSuccess((e) => {
     }
 
     function buildFullPdfWithImages(streamContent, images) {
-      images = images || []
+      // Apenas imagens realmente embutíveis (bytes JPEG válidos); entradas
+      // "noEmbed" (arquivo ausente ou não-JPEG) ficam FORA dos XObjects —
+      // um bytes nulo quebraria img.bytes.length e abortaria o snapshot.
+      images = (images || []).filter(function (im) {
+        return im && im.bytes && !im.noEmbed
+      })
       let xobj = ''
       for (let i = 0; i < images.length; i++) xobj += '/Im' + (i + 1) + ' ' + (7 + i) + ' 0 R '
       const obj1 = '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n'
@@ -380,6 +385,14 @@ onRecordAfterCreateSuccess((e) => {
       gridH +
       ' re S\n'
     const imgTop = boxTop - 18
+    // Índice de cada slot DENTRO da lista apenas de imagens embutidas
+    // (o nome do XObject /ImN é sequencial sobre a lista filtrada).
+    const embedIdx = []
+    let curEmbed = 0
+    for (let i = 0; i < images.length; i++) {
+      if (!images[i].noEmbed && images[i].bytes) embedIdx[i] = curEmbed++
+      else embedIdx[i] = -1
+    }
     for (let i = 0; i < images.length; i++) {
       const col = i % 2
       const row = Math.floor(i / 2)
@@ -402,7 +415,18 @@ onRecordAfterCreateSuccess((e) => {
         h = Math.max(1, Math.round(h * scale))
         const ix = x + Math.round((140 - w) / 2)
         const iy = yLabel - 8 - h
-        stream += 'q\n' + w + ' 0 0 ' + h + ' ' + ix + ' ' + iy + ' cm\n/Im' + (i + 1) + ' Do\nQ\n'
+        stream +=
+          'q\n' +
+          w +
+          ' 0 0 ' +
+          h +
+          ' ' +
+          ix +
+          ' ' +
+          iy +
+          ' cm\n/Im' +
+          (embedIdx[i] + 1) +
+          ' Do\nQ\n'
       } else {
         stream +=
           'BT\n0.45 0.45 0.45 rg\n/F1 8 Tf\n' +
