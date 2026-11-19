@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-19T15:21:03.716Z",
+  "generatedAt": "2026-11-19T16:40:12.426Z",
   "collections": [
     {
       "name": "users",
@@ -1054,7 +1054,8 @@
             "Ficha de Adesão",
             "Ficha de Recadastramento",
             "Pedido de Benefício",
-            "Outro"
+            "Outro",
+            "Ficha de Exclusão"
           ]
         },
         {
@@ -1094,6 +1095,25 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "pasta",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["Exclusões", "Adesões", "Benefícios"]
+        },
+        {
+          "name": "registro_vinculado",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nome_origem",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

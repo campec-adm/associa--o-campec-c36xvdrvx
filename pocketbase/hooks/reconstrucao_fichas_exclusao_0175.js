@@ -605,6 +605,62 @@ onBootstrap((e) => {
       rec.set('ficha_pdf_gerada_em', agora.toISOString().replace('T', ' '))
       app.save(rec)
       gerados++
+
+      // ------------------------------------------------------------------
+      // Padrão único de arquivo (v0.0.348): o MESMO PDF reconstruído também
+      // vira registro na coleção documents (pasta "Exclusões"), visível na
+      // tela /documentos. Idempotente por registro_vinculado.
+      // ------------------------------------------------------------------
+      try {
+        let jaTemDoc = false
+        try {
+          const dupes = app.findRecordsByFilter(
+            'documents',
+            "registro_vinculado = 'excluidos_" + alvo.excluidoId + "'",
+            '-created',
+            1,
+            0,
+          )
+          jaTemDoc = dupes && dupes.length > 0
+        } catch (_) {}
+
+        if (!jaTemDoc) {
+          let memberRecDoc = null
+          try {
+            if (cpf) memberRecDoc = app.findFirstRecordByData('members', 'cpf', cpf)
+          } catch (_) {}
+
+          const docCol = app.findCollectionByNameOrId('documents')
+          const docRec = new Record(docCol)
+          if (memberRecDoc) docRec.set('member', memberRecDoc.id)
+          docRec.set('cpf_titular', cpf)
+          docRec.set('tipo', 'Ficha de Exclusão')
+          docRec.set('pasta', 'Exclusões')
+          docRec.set('registro_vinculado', 'excluidos_' + alvo.excluidoId)
+          docRec.set('nome_origem', fileName)
+          docRec.set(
+            'descricao',
+            'Ficha de Exclusão — ' +
+              nome +
+              ' (CPF ' +
+              formatCpfBr(cpf) +
+              '), controle ' +
+              (controle || '—') +
+              ' — Reconstrução do original (v' +
+              VERSAO +
+              ')',
+          )
+          docRec.set('data_documento', excluidoEm)
+          docRec.set('registrado_por', 'Reconstrução automática v' + VERSAO)
+          docRec.set('arquivo', fileObj)
+          app.save(docRec)
+          console.log('[0175] documents criado (Exclusões) — excluído ' + alvo.excluidoId)
+        } else {
+          console.log('[0175] documents já existe para excluído ' + alvo.excluidoId + ' — pulando.')
+        }
+      } catch (docErr) {
+        console.error('[0175] Falha ao criar documents (não afeta a reconstrução):', docErr)
+      }
       resultados.push({
         id: alvo.excluidoId,
         nome: nome,

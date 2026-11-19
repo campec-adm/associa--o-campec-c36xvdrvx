@@ -442,6 +442,53 @@ onRecordAfterCreateSuccess((e) => {
     rec.set('ficha_pdf_gerada_em', new Date().toISOString().replace('T', ' '))
     app.save(rec)
     console.log('[ficha_exclusao_snapshot] Snapshot do envio arquivado. Protocolo: ' + reqId)
+
+    // ------------------------------------------------------------------
+    // Padrão único de arquivo (v0.0.348): o MESMO PDF também vira um
+    // registro na coleção documents (pasta "Exclusões"), visível na tela
+    // /documentos. Reaproveita o fileObj — binário gravado uma única vez
+    // (PocketBase copia o fonte para a nova localização na hora do save).
+    // Idempotente: não cria documents duplicado para o mesmo registro.
+    // ------------------------------------------------------------------
+    try {
+      const filtro = "registro_vinculado = 'solicitacoes_exclusao_" + reqId + "'"
+      const dupes = app.findRecordsByFilter('documents', filtro, '-created', 1, 0)
+      if (dupes && dupes.length > 0) {
+        console.log(
+          '[ficha_exclusao_snapshot] documents já existe para o protocolo ' + reqId + ' — pulando.',
+        )
+      } else {
+        const docCol = app.findCollectionByNameOrId('documents')
+        const docRec = new Record(docCol)
+        if (memberRec) docRec.set('member', memberRec.id)
+        docRec.set('cpf_titular', cpf)
+        docRec.set('tipo', 'Ficha de Exclusão')
+        docRec.set('pasta', 'Exclusões')
+        docRec.set('registro_vinculado', 'solicitacoes_exclusao_' + reqId)
+        docRec.set('nome_origem', fileName)
+        docRec.set(
+          'descricao',
+          'Ficha de Exclusão — ' +
+            nome +
+            ' (CPF ' +
+            formatCpfBr(cpf) +
+            '), controle ' +
+            (controle || '—') +
+            ' — Protocolo: ' +
+            reqId,
+        )
+        docRec.set('data_documento', solicitadoEm)
+        docRec.set('registrado_por', 'Snapshot automático do envio (portal)')
+        docRec.set('arquivo', fileObj)
+        app.save(docRec)
+        console.log('[ficha_exclusao_snapshot] documents criado (Exclusões) — protocolo ' + reqId)
+      }
+    } catch (docErr) {
+      console.error(
+        '[ficha_exclusao_snapshot] Falha ao criar documents (não afeta o snapshot):',
+        docErr,
+      )
+    }
   } catch (err) {
     console.error('[ficha_exclusao_snapshot] Erro onRecordAfterCreateSuccess:', err)
   }
