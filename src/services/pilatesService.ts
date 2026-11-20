@@ -185,7 +185,9 @@ export function contarFaltas(
           (p.member_cpf && matricula.member_cpf && p.member_cpf === matricula.member_cpf)),
     )
     const faltaManual = registros.some((p) => p.origem === 'falta_manual')
-    const temPresenca = registros.some((p) => p.origem !== 'falta_manual')
+    // Presença real apenas por acesso (🎫) ou marcação manual (🖊️) — toda
+    // origem de falta ('falta_manual' E 'falta_auto') conta como FALTA.
+    const temPresenca = registros.some((p) => p.origem === 'acesso' || p.origem === 'manual')
     if (temPresenca) {
       qtPresencas++
       continue

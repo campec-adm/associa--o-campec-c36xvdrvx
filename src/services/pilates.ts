@@ -76,7 +76,7 @@ export interface PilatesPresenca {
   matricula: string
   data: string // AAAA-MM-DD
   slot: string
-  origem: 'acesso' | 'manual' | 'falta_manual'
+  origem: 'acesso' | 'manual' | 'falta_manual' | 'falta_auto'
   access_log: string
   hora: string
   created: string
