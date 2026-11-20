@@ -1,0 +1,124 @@
+=====================================================================
+ BACKUP DIARIO DO BACKEND - Gestao de Associacao
+=====================================================================
+
+O que este kit faz: todos os dias, as 20h, o Windows executa
+backup_associacao.ps1, que:
+  - cria um backup nativo do backend PocketBase (banco + arquivos);
+  - baixa o ZIP para a pasta H:\Backups_Associacao\;
+  - nomeia o arquivo associacao_AAAA-MM-DD.zip (ex.: associacao_2026-11-20.zip);
+  - apaga automaticamente ZIPs com mais de 30 dias;
+  - registra tudo em H:\Backups_Associacao\backup.log.
+
+O backup contem o BANCO DE DADOS COMPLETO + TODOS OS ARQUIVOS
+(fotos de documentos, fichas PDF, anexos etc.), no formato nativo
+do PocketBase.
+
+---------------------------------------------------------------------
+ PASSO 1 - Preencher as credenciais (uma vez so)
+---------------------------------------------------------------------
+
+O script precisa do login de ADMIN (superuser) do backend.
+  1. Descubra/defina o e-mail e a senha do admin no painel do backend:
+     https://gestao-de-associacao-423e7.shrd03.internal.goskip.dev/_/
+     (Se nao houver admin, crie um usuario superuser nesse painel;
+      se esqueceu a senha, use a opcao "Forgot password" do painel.)
+  2. Na pasta scripts/backup_associacao/, copie o arquivo
+     credenciais.local.ps1.example e renomeie a copia para:
+         credenciais.local.ps1
+  3. Abra esse arquivo no Bloco de Notas e preencha:
+         $BACKUP_EMAIL = "o-email-do-admin"
+         $BACKUP_SENHA = "a-senha-do-admin"
+  4. Salve e feche.
+
+IMPORTANTE: credenciais.local.ps1 NAO vai para o repositorio
+(esta no .gitignore). O .ps1 recusa rodar se esse arquivo nao
+existir ou estiver com os placeholders de exemplo.
+
+---------------------------------------------------------------------
+ PASSO 2 - Testar manualmente
+---------------------------------------------------------------------
+
+Antes de agendar, teste uma vez no computador:
+  1. Conecte/ligue o disco externo e confira no Explorer (Este
+     Computador) que ele aparece com a letra H:.
+  2. Abra a pasta scripts/backup_associacao.
+  3. Clique com o botao DIREITO em backup_associacao.bat >
+     "Executar como administrador".
+  4. Uma janela abre e mostra o progresso. Ao final, deve dizer
+     "BACKUP CONCLUIDO COM SUCESSO" (a janela pode fechar sozinha).
+  5. Confira em H:\Backups_Associacao\:
+     - o arquivo associacao_AAAA-MM-DD.zip (com tamanho real);
+     - o arquivo backup.log com o registro da execucao.
+
+Se der erro, abra H:\Backups_Associacao\backup.log (ou
+C:\backup_associacao_falha.log, quando o disco H: nao esta
+conectado) e veja a mensagem. Codigos de erro:
+  10 = disco H: nao encontrado (conecte o disco externo e rode de novo)
+  11 = credenciais.local.ps1 ausente ou com placeholders
+  12 = e-mail/senha incorretos
+  13 = falha ao criar o backup no servidor
+  14 = o backup demorou demais no servidor (timeout)
+  15 = falha ao gerar o token de download
+  16 = falha ao baixar o ZIP
+  17 = erro inesperado
+
+---------------------------------------------------------------------
+ PASSO 3 - Agendar (diario, as 20h) no Agendador de Tarefas
+---------------------------------------------------------------------
+
+  1. Abra o menu Iniciar e digite "Agendador de Tarefas" (ou
+     "Task Scheduler") e abra-o.
+  2. No painel direito, clique em "Criar Tarefa Basica...".
+  3. Nome: "Backup Associacao - Diario"  >  Avancar.
+  4. Gatilho: "Diario" > Avancar.
+     - Defina a hora para 20:00:00 e Avancar.
+  5. Acao: "Iniciar um programa" > Avancar.
+  6. Programa/script: clique em Procurar e selecione o arquivo
+     backup_associacao.bat que esta em scripts\backup_associacao.
+     (Nao preencha "Adicionar argumentos".)
+     Observacao: como o .bat usa %~dp0, ele funciona mesmo que a
+     pasta do projeto mude de lugar.
+  7. Conclua, e antes de finalizar marque a opcao de ABRIR a janela
+     de propriedades da tarefa (ou clique com o botao direito na
+     tarefa criada > Propriedades) e ajuste:
+     - Marque "Executar com privilegios mais altos".
+     - Aba Configuracoes: marque "Executar a tarefa assim que
+       possivel apos um inicio agendado perdido" (importante: se o
+       computador estiver desligado as 20h, roda ao ligar).
+     - Aba Configuracoes: em "Se a tarefa ja estiver em execucao",
+       escolha "Nao iniciar uma nova instancia".
+  8. OK. A partir dai, a tarefa roda sozinha todos os dias as 20h.
+
+DICA: para testar o agendamento sem esperar as 20h, clique com o
+botao direito na tarefa > "Executar".
+
+O QUE ACONTECE SE O DISCO EXTERNO NAO ESTIVER CONECTADO: o script
+detecta a ausencia do H:, grava a mensagem de erro em
+C:\backup_associacao_falha.log e sai com codigo 10. Ele NAO roda
+para outro disco. Reconecte o disco e clique em "Executar" na tarefa
+para gerar o backup do dia.
+
+---------------------------------------------------------------------
+ PASSO 4 - Restaurar um backup (em caso de desastre)
+---------------------------------------------------------------------
+
+O ZIP baixado (associacao_AAAA-MM-DD.zip) contem o banco de dados +
+todos os arquivos do aplicativo, no formato nativo do PocketBase.
+
+IMPORTANTE: a restauracao NAO e feita no seu computador. O servidor
+onde o aplicativo roda e gerenciado pela plataforma Skip e o usuario
+nao tem acesso a ele. Em caso de perda de dados ou desastre:
+
+  1. Escolha o ZIP mais recente que esteja bom (veja a data no nome
+     do arquivo e o log em H:\Backups_Associacao\backup.log).
+  2. Copie o ZIP para um local que voce possa enviar (e-mail, Drive).
+  3. Contate o Suporte da Skip e envie o ZIP, pedindo a restauracao
+     do backup do dia AAAA-MM-DD.
+  4. A plataforma substituira o banco + arquivos do servidor pela
+     copia enviada. Depois de restaurar, confira no aplicativo se os
+     dados (associados, pagamentos, documentos) estao no estado
+     esperado daquela data.
+
+Por isso, guarde o disco externo em local seguro e verifique de vez
+em quando se o backup.log mostra execucoes diarias recentes.

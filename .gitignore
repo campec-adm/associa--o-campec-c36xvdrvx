@@ -46,5 +46,8 @@ screenshot.png
 .env*
 !.env
 
+# Backup kit (scripts/backup_associacao) - credenciais do superuser, nunca versionar
+scripts/backup_associacao/credenciais.local.ps1
+
 # Linux kernel core dumps (e.g. when oxfmt or pnpm crash)
 core.[0-9]*

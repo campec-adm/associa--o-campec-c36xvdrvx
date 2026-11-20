@@ -1,0 +1,16 @@
+# ============================================================
+# CREDENCIAIS DO BACKUP - Gestao de Associacao
+#
+# INSTRUCOES:
+#   1. Renomeie este arquivo para: credenciais.local.ps1
+#      (na mesma pasta de backup_associacao.ps1)
+#   2. Preencha o e-mail e a senha do ADMIN (superuser) do backend.
+#      O painel de admin fica em:
+#      https://gestao-de-associacao-423e7.shrd03.internal.goskip.dev/_/
+#   3. Salve. Este arquivo NAO vai para o repositorio (esta no .gitignore).
+#
+# ATENCAO: este arquivo contem senha. Nao o compartilhe nem o envie por e-mail.
+# ============================================================
+
+$BACKUP_EMAIL = "SEU_EMAIL_AQUI"
+$BACKUP_SENHA = "SUA_SENHA_AQUI"
