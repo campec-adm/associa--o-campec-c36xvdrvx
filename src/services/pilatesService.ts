@@ -264,6 +264,43 @@ export async function listPresencasDoMesRef(mes: string): Promise<PilatesPresenc
   return out
 }
 
+/** Access_logs de DESTINO Pilates (código/descrição) do dia — fonte real do 🎫. */
+export async function listLogsAcessoPilatesDoDia(data: string): Promise<
+  Array<{
+    id: string
+    cpf: string
+    nome: string
+    horaEntrada: string
+  }>
+> {
+  try {
+    const destFilter = await filtroDestinoPilates()
+    if (!destFilter) return []
+    const logs = await pb.collection('access_logs').getFullList({
+      filter: `${destFilter} && dataEntrada >= '${data} 00:00:00' && dataEntrada <= '${data} 23:59:59'`,
+      sort: '-dataEntrada,-horaEntrada',
+      requestKey: null,
+    })
+    return (
+      logs as unknown as Array<{
+        id: string
+        cpf?: string
+        nome?: string
+        dataEntrada?: string
+        horaEntrada?: string
+      }>
+    ).map((log) => ({
+      id: log.id,
+      cpf: log.cpf || '',
+      nome: log.nome || '',
+      horaEntrada: log.horaEntrada || '',
+    }))
+  } catch (err) {
+    console.warn('[pilates] Erro ao listar acessos com destino Pilates:', err)
+    return []
+  }
+}
+
 /**
  * Verifica se o sócio (member) pode se matricular: apenas membros da tabela
  * members (não excluídos) são aceitos — regra "somente Sócio participa".

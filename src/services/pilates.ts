@@ -55,6 +55,8 @@ export function slotCorrente(horaHHmm?: string): PilatesSlot | null {
 export type MatriculaStatus = 'ativo' | 'perdeu' | 'inativo'
 
 export interface PilatesMatricula {
+  /** (somente frontend) data de referência AAAA-MM-DD para lookup de presenças */
+  _dataRef?: string
   id: string
   member: string // id do sócio (relação)
   member_nome: string

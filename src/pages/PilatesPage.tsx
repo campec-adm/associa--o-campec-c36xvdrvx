@@ -32,6 +32,7 @@ import {
   listMatriculas,
   listEspera,
   listPresencasDoMesRef,
+  listLogsAcessoPilatesDoDia,
   matricular,
   entrarListaEspera,
   desistir,
@@ -47,6 +48,14 @@ import {
   removerDaEspera,
   promoverDaEspera,
 } from '@/services/pilatesService'
+import pb from '@/lib/pocketbase/client'
+import {
+  statusAula,
+  presencaDerivadaDeLog,
+  type StatusAula,
+} from '@/services/pilatesPresencaService'
+import { useAuth } from '@/contexts/AuthContext'
+import { Ticket, PenLine, CircleSlash, CheckCircle2 } from 'lucide-react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -124,6 +133,17 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
   )
   const [busy, setBusy] = useState(false)
 
+  // Indicadores de presença (🎫 acesso / 🖊️ manual):
+  const { perfil } = useAuth()
+  /** Pode marcar presença manual: somente atendente e admin (profissional NÃO marca). */
+  const podeMarcarPresenca = perfil === 'admin' || perfil === 'atendente'
+  /** Access_logs com destino Pilates no dia do card → indicador 🎫 (dia inteiro). */
+  const [logsAcessoDia, setLogsAcessoDia] = useState<
+    Array<{ id: string; cpf: string; nome: string; horaEntrada: string }>
+  >([])
+  /** Relógio para reavaliar "aula em andamento / terminada" sem recarregar. */
+  const [agora, setAgora] = useState<Date>(new Date())
+
   const carregar = async () => {
     setLoading(true)
     try {
@@ -141,6 +161,23 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
       setLoading(false)
     }
   }
+
+  // Acessos com destino Pilates do dia exibido (indicador 🎫, dia inteiro)
+  useEffect(() => {
+    let ativo = true
+    listLogsAcessoPilatesDoDia(dataPresencas).then((logs) => {
+      if (ativo) setLogsAcessoDia(logs)
+    })
+    return () => {
+      ativo = false
+    }
+  }, [dataPresencas])
+
+  // Relógio: reavalia status "sem registro → ausente" ao fim do horário da aula
+  useEffect(() => {
+    const t = setInterval(() => setAgora(new Date()), 60_000)
+    return () => clearInterval(t)
+  }, [])
 
   // Recarrega as presenças quando o mês de referência muda (data retroativa)
   useEffect(() => {
@@ -186,14 +223,23 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
 
   const presencasDoDiaNoSlot = (slotId: string): LinhaPresenca[] => {
     return alunosDoHorario(slotId).map((a) => {
-      const pres = presencas.find(
-        (p) =>
-          p.data === dataPresencas &&
-          p.origem !== 'falta_manual' &&
-          (p.matricula === a.matricula.id ||
-            (p.member_cpf && a.matricula.member_cpf && p.member_cpf === a.matricula.member_cpf)),
-      )
-      return { matricula: a.matricula, presenca: pres, confirmada: Boolean(pres) }
+      const st = statusDoAluno(a.matricula)
+      const pres =
+        presencas.find(
+          (p) =>
+            p.data === dataPresencas &&
+            p.origem !== 'falta_manual' &&
+            (p.matricula === a.matricula.id ||
+              (p.member_cpf && a.matricula.member_cpf && p.member_cpf === a.matricula.member_cpf)),
+        ) ||
+        (st === 'presente_acesso' && logAcessoDoAluno(a.matricula)
+          ? presencaDerivadaDeLog(logAcessoDoAluno(a.matricula)!, a.matricula.id)
+          : undefined)
+      return {
+        matricula: a.matricula,
+        presenca: pres,
+        confirmada: st === 'presente_acesso' || Boolean(pres),
+      }
     })
   }
 
@@ -328,6 +374,37 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
     }
   }
 
+  /** Desfaz a presença manual (apaga o registro 'manual' do dia). */
+  const desfazerPresenca = async (m: PilatesMatricula) => {
+    setBusy(true)
+    try {
+      const reg = presencas.find(
+        (p) =>
+          p.data === dataPresencas &&
+          p.origem === 'manual' &&
+          (p.matricula === m.id || (p.member_cpf && m.member_cpf && p.member_cpf === m.member_cpf)),
+      )
+      if (reg && !reg.id.startsWith('log-')) {
+        await pb.collection('pilates_presencas').delete(reg.id)
+        toast({ title: 'Presença manual desfeita.' })
+      } else {
+        toast({
+          title: 'Nada a desfazer',
+          description: 'A presença deste aluno veio do controle de acesso.',
+        })
+      }
+      await carregar()
+    } catch (err) {
+      toast({
+        title: 'Erro ao desfazer presença',
+        description: err instanceof Error ? err.message : 'Tente novamente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const handleRemoverDaEspera = async (e: PilatesEspera) => {
     setBusy(true)
     try {
@@ -356,6 +433,30 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
       return { bg: 'bg-amber-400', titulo: s.label || 'Inadimplente' }
     if (s.status === 'nao_socio') return { bg: 'bg-red-500', titulo: 'Não sócio' }
     return { bg: 'bg-slate-200', titulo: s.label || 'Não calculado' }
+  }
+
+  /** Access_log de destino Pilates do aluno na data (por CPF) — indicador 🎫. */
+  const logAcessoDoAluno = (m: PilatesMatricula) => {
+    const cpf = (m.member_cpf || '').replace(/\D/g, '')
+    if (!cpf || dataPresencas !== hojeISO) return null
+    return (
+      logsAcessoDia.find((l) => (l.cpf || '').replace(/\D/g, '') === cpf && l.horaEntrada) || null
+    )
+  }
+
+  /** Status consolidado do aluno na data do card (presente por acesso/manual/ausente). */
+  const statusDoAluno = (m: PilatesMatricula): StatusAula =>
+    statusAula(m, presencas, new Date(`${dataPresencas}T12:00:00`))
+
+  /** Aula do slot está em andamento AGORA (dia de hoje e dia ativo = hoje). */
+  const aulaEmAndamento = (slotId: string): boolean => {
+    if (dataPresencas !== hojeISO || diaAtivo !== (diaSemana(new Date()) || -1)) return false
+    const s = SLOT_BY_ID[slotId]
+    if (!s) return false
+    const minutos = agora.getHours() * 60 + agora.getMinutes()
+    const [hi, mi] = s.inicio.split(':').map(Number)
+    const [hf, mf] = s.fim.split(':').map(Number)
+    return minutos >= hi * 60 + mi && minutos <= hf * 60 + mf
   }
 
   const faltosos = faltososDoMes()
@@ -447,48 +548,147 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
                     {alunos.length === 0 && (
                       <p className="text-sm text-slate-400">Sem alunos matriculados.</p>
                     )}
-                    {alunos.map((a) => (
-                      <div
-                        key={a.matricula.id}
-                        className="flex items-center justify-between rounded-lg border px-2.5 py-1.5"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-slate-800">
-                            {a.matricula.member_nome}
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            {a.faltas} falta(s) no mês
-                            {a.nivel === 'aviso' && (
-                              <span className="ml-2 font-semibold text-amber-700">
-                                ⚠ {FALTAS_ALERTA}ª+ falta
+                    {alunos.map((a) => {
+                      const st = statusDoAluno(a.matricula)
+                      const logAcesso = logAcessoDoAluno(a.matricula)
+                      return (
+                        <div
+                          key={a.matricula.id}
+                          className="flex items-center justify-between rounded-lg border px-2.5 py-1.5"
+                        >
+                          <div className="min-w-0">
+                            <p className="flex items-center gap-1.5 truncate text-sm font-medium text-slate-800">
+                              {/* Indicador 🎫: entrada no controle de acesso (destino Pilates) no dia — dia inteiro */}
+                              <span
+                                className={
+                                  logAcesso
+                                    ? 'shrink-0 text-emerald-600'
+                                    : 'shrink-0 text-slate-300'
+                                }
+                                title={
+                                  logAcesso
+                                    ? `Presente — registro no controle de acesso às ${logAcesso.horaEntrada.slice(0, 5)}`
+                                    : 'Sem registro no controle de acesso hoje'
+                                }
+                              >
+                                <Ticket className="inline-block h-3.5 w-3.5 align-[-2px]" />
+                              </span>
+                              {/* Indicador 🖊️: presença manual (atendente/admin marcam; profissional só vê) */}
+                              {podeMarcarPresenca ? (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  className="rounded p-0.5 disabled:opacity-50"
+                                  title={
+                                    st === 'presente_manual'
+                                      ? 'Presença manual registrada — clique para desfazer'
+                                      : 'Marcar presença manual (antecipada)'
+                                  }
+                                  onClick={() => {
+                                    if (st === 'presente_manual') {
+                                      void desfazerPresenca(a.matricula)
+                                    } else {
+                                      void handlePresencaManual(a.matricula, false)
+                                    }
+                                  }}
+                                >
+                                  <PenLine
+                                    className={`inline-block h-3.5 w-3.5 align-[-2px] ${
+                                      st === 'presente_manual'
+                                        ? 'text-teal-600'
+                                        : 'text-slate-400 hover:text-teal-600'
+                                    }`}
+                                  />
+                                </button>
+                              ) : (
+                                <span
+                                  className={
+                                    st === 'presente_manual'
+                                      ? 'shrink-0 text-teal-600'
+                                      : 'shrink-0 text-slate-300'
+                                  }
+                                  title={
+                                    st === 'presente_manual'
+                                      ? 'Presença manual registrada'
+                                      : 'Sem presença manual (somente atendente/admin marcam)'
+                                  }
+                                >
+                                  <PenLine className="inline-block h-3.5 w-3.5 align-[-2px]" />
+                                </span>
+                              )}
+                              <span className="truncate">{a.matricula.member_nome}</span>
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              {a.faltas} falta(s) no mês
+                              {a.nivel === 'aviso' && (
+                                <span className="ml-2 font-semibold text-amber-700">
+                                  ⚠ {FALTAS_ALERTA}ª+ falta
+                                </span>
+                              )}
+                              {a.nivel === 'perdeu' && (
+                                <span className="ml-2 font-semibold text-red-700">
+                                  perdeu o horário
+                                </span>
+                              )}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {st === 'presente_acesso' && (
+                              <Badge
+                                variant="outline"
+                                className="h-5 border-emerald-300 bg-emerald-50 px-1.5 text-[10px] text-emerald-700"
+                              >
+                                <Ticket className="mr-1 inline h-3 w-3" />
+                                {logAcesso
+                                  ? `Acesso ${logAcesso.horaEntrada.slice(0, 5)}`
+                                  : 'Presente (acesso)'}
+                              </Badge>
+                            )}
+                            {st === 'presente_manual' && (
+                              <Badge
+                                variant="outline"
+                                className="h-5 border-teal-300 bg-teal-50 px-1.5 text-[10px] text-teal-700"
+                              >
+                                <PenLine className="mr-1 inline h-3 w-3" />
+                                Manual
+                              </Badge>
+                            )}
+                            {st === 'ausente' && (
+                              <Badge
+                                variant="outline"
+                                className="h-5 border-red-300 bg-red-50 px-1.5 text-[10px] text-red-700"
+                              >
+                                <CircleSlash className="mr-1 inline h-3 w-3" />
+                                Ausente
+                              </Badge>
+                            )}
+                            {st === 'sem_registro' && (
+                              <span
+                                className="text-[10px] font-medium text-slate-400"
+                                title="Aula em andamento — sem registro de entrada ainda. Ausência é automática ao fim do horário."
+                              >
+                                aguardando
                               </span>
                             )}
-                            {a.nivel === 'perdeu' && (
-                              <span className="ml-2 font-semibold text-red-700">
-                                perdeu o horário
-                              </span>
-                            )}
-                          </p>
+                            <span
+                              className={`inline-block h-3.5 w-3.5 shrink-0 rounded-full ${corAdimplencia(a.matricula.member).bg}`}
+                              title={corAdimplencia(a.matricula.member).titulo}
+                            />
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 px-2 text-xs text-red-600 hover:bg-red-50"
+                              disabled={busy}
+                              onClick={() =>
+                                handleDesistir(a.matricula, alunos.length, slot.capacidade)
+                              }
+                            >
+                              <UserX className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`inline-block h-3.5 w-3.5 shrink-0 rounded-full ${corAdimplencia(a.matricula.member).bg}`}
-                            title={corAdimplencia(a.matricula.member).titulo}
-                          />
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 px-2 text-xs text-red-600 hover:bg-red-50"
-                            disabled={busy}
-                            onClick={() =>
-                              handleDesistir(a.matricula, alunos.length, slot.capacidade)
-                            }
-                          >
-                            <UserX className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
+                      )
+                    })}
 
                     {fila.length > 0 && (
                       <div className="rounded-lg border border-dashed bg-slate-50 p-2">
@@ -569,6 +769,25 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
             })}
       </div>
 
+      {/* Legenda dos indicadores de presença */}
+      <div className="flex flex-wrap items-center gap-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+        <span className="font-semibold uppercase tracking-wide text-slate-500">
+          Presença na aula:
+        </span>
+        <span className="flex items-center gap-1.5">
+          <Ticket className="h-3.5 w-3.5 text-emerald-600" />
+          Entrada no controle de acesso (dia inteiro da aula, sem tolerância de horário)
+        </span>
+        <span className="flex items-center gap-1.5">
+          <PenLine className="h-3.5 w-3.5 text-teal-600" />
+          Presença manual (somente atendente/admin; permite marcar antecipada)
+        </span>
+        <span className="flex items-center gap-1.5">
+          <CircleSlash className="h-3.5 w-3.5 text-red-500" />
+          Ausente automática ao fim do horário da aula, sem registro
+        </span>
+      </div>
+
       {/* Presenças por data */}
       <Card>
         <CardHeader>
@@ -611,48 +830,145 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
                   {slot.inicio} - {slot.fim}
                 </p>
                 <div className="space-y-1">
-                  {linhas.map((l) => (
-                    <div
-                      key={l.matricula.id}
-                      className="flex items-center justify-between rounded border px-2.5 py-1.5"
-                    >
-                      <span className="text-sm">{l.matricula.member_nome}</span>
-                      <div className="flex items-center gap-2">
-                        {l.confirmada ? (
-                          <Badge
-                            className="border-emerald-300 bg-emerald-50 text-emerald-700"
-                            variant="outline"
+                  {linhas.map((l) => {
+                    const st = statusDoAluno(l.matricula)
+                    const logAcesso = logAcessoDoAluno(l.matricula)
+                    return (
+                      <div
+                        key={l.matricula.id}
+                        className="flex items-center justify-between rounded border px-2.5 py-1.5"
+                      >
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          {/* Indicador 🎫: acesso no dia (dia inteiro, sem tolerância) */}
+                          <span
+                            className={
+                              logAcesso ? 'shrink-0 text-emerald-600' : 'shrink-0 text-slate-300'
+                            }
+                            title={
+                              logAcesso
+                                ? `Presente — registro no controle de acesso às ${logAcesso.horaEntrada.slice(0, 5)}`
+                                : 'Sem registro no controle de acesso nesta data'
+                            }
                           >
-                            Presença confirmada
-                          </Badge>
-                        ) : (
-                          <>
-                            <Badge variant="outline" className="border-slate-300 text-slate-600">
-                              Sem registro de entrada
+                            <Ticket className="inline-block h-3.5 w-3.5 align-[-2px]" />
+                          </span>
+                          {/* Indicador 🖊️: presença manual (atendente/admin) */}
+                          {podeMarcarPresenca ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              className="rounded p-0.5 disabled:opacity-50"
+                              title={
+                                st === 'presente_manual'
+                                  ? 'Presença manual registrada — clique para desfazer'
+                                  : 'Marcar presença manual (antecipada)'
+                              }
+                              onClick={() => {
+                                if (st === 'presente_manual') {
+                                  void desfazerPresenca(l.matricula)
+                                } else {
+                                  void handlePresencaManual(l.matricula, false)
+                                }
+                              }}
+                            >
+                              <PenLine
+                                className={`inline-block h-3.5 w-3.5 align-[-2px] ${
+                                  st === 'presente_manual'
+                                    ? 'text-teal-600'
+                                    : 'text-slate-400 hover:text-teal-600'
+                                }`}
+                              />
+                            </button>
+                          ) : (
+                            <span
+                              className={
+                                st === 'presente_manual'
+                                  ? 'shrink-0 text-teal-600'
+                                  : 'shrink-0 text-slate-300'
+                              }
+                              title={
+                                st === 'presente_manual'
+                                  ? 'Presença manual registrada'
+                                  : 'Sem presença manual (somente atendente/admin marcam)'
+                              }
+                            >
+                              <PenLine className="inline-block h-3.5 w-3.5 align-[-2px]" />
+                            </span>
+                          )}
+                          <span className="truncate text-sm">{l.matricula.member_nome}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {st === 'presente_acesso' ? (
+                            <Badge
+                              className="border-emerald-300 bg-emerald-50 text-emerald-700"
+                              variant="outline"
+                            >
+                              <Ticket className="mr-1 inline h-3 w-3" />
+                              Presente — acesso
+                              {logAcesso ? ` (${logAcesso.horaEntrada.slice(0, 5)})` : ''}
                             </Badge>
-                            <Button
-                              size="sm"
+                          ) : st === 'presente_manual' ? (
+                            <Badge
+                              className="border-teal-300 bg-teal-50 text-teal-700"
                               variant="outline"
-                              className="h-7 text-xs"
-                              disabled={busy}
-                              onClick={() => handlePresencaManual(l.matricula, false)}
                             >
-                              <UserCheck className="mr-1 h-3.5 w-3.5" /> Presença manual
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-7 text-xs text-red-600"
-                              disabled={busy}
-                              onClick={() => handlePresencaManual(l.matricula, true)}
-                            >
-                              <UserX className="mr-1 h-3.5 w-3.5" /> Falta manual
-                            </Button>
-                          </>
-                        )}
+                              <PenLine className="mr-1 inline h-3 w-3" />
+                              Presente — manual
+                            </Badge>
+                          ) : st === 'ausente' ? (
+                            <>
+                              <Badge
+                                className="border-red-300 bg-red-50 text-red-700"
+                                variant="outline"
+                              >
+                                <CircleSlash className="mr-1 inline h-3 w-3" />
+                                Ausente
+                              </Badge>
+                              {podeMarcarPresenca && (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 text-xs"
+                                    disabled={busy}
+                                    onClick={() => handlePresencaManual(l.matricula, false)}
+                                  >
+                                    <UserCheck className="mr-1 h-3.5 w-3.5" /> Presença manual
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 text-xs text-red-600"
+                                    disabled={busy}
+                                    onClick={() => handlePresencaManual(l.matricula, true)}
+                                  >
+                                    <UserX className="mr-1 h-3.5 w-3.5" /> Falta manual
+                                  </Button>
+                                </>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              <Badge variant="outline" className="border-slate-300 text-slate-600">
+                                Aguardando (aula em andamento)
+                              </Badge>
+                              {podeMarcarPresenca && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 text-xs"
+                                  disabled={busy}
+                                  onClick={() => handlePresencaManual(l.matricula, false)}
+                                >
+                                  <UserCheck className="mr-1 h-3.5 w-3.5" /> Presença manual
+                                </Button>
+                              )}
+                            </>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               </div>
             )
