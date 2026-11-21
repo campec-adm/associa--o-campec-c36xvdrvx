@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-20T23:53:14.992Z",
+  "generatedAt": "2026-11-21T02:17:07.876Z",
   "collections": [
     {
       "name": "users",
@@ -3748,7 +3748,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["mensalidade", "transferencia", "manual", "extrato"]
+          "selectValues": ["mensalidade", "transferencia", "manual", "extrato", "despesa"]
         },
         {
           "name": "transferencia_vinculada_id",
