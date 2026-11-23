@@ -18,6 +18,7 @@ import {
   RefreshCw,
   Info,
   Search,
+  Users,
 } from 'lucide-react'
 import {
   PILATES_DIAS,
@@ -78,6 +79,14 @@ interface LinhaAluno {
   faltas: number
   presencas: number
   nivel: 'ok' | 'aviso' | 'perdeu'
+}
+
+/** Linha da lista completa de presença do dia. */
+interface LinhaPresenca {
+  matricula: PilatesMatricula
+  estado: EstadoPresenca
+  statusDia: StatusAula
+  faltas: number
 }
 
 const PERIODO_LABEL: Record<string, string> = {
@@ -485,6 +494,29 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
     )
   }
 
+  /**
+   * Lista completa de presença do DIA ATIVO (todos os alunos das turmas do dia,
+   * restaurada a pedido do usuário — não apenas a busca e o painel de faltosos).
+   * Segue a data de referência escolhida na busca pontual.
+   */
+  const listaPresencaDoDia = useMemo<LinhaPresenca[]>(
+    () =>
+      matriculas
+        .filter((m) => m.dia_semana === diaAtivo)
+        .map((m) => ({
+          matricula: m,
+          estado: estadoPresencaNoDia({ ...m, _dataRef: dataRef }, presencas),
+          statusDia: statusAula(m, presencas, new Date(`${dataRef}T12:00:00`)),
+          faltas: contarFaltas(m, presencas, new Date(`${mesFaltas}T12:00:00`)).faltas,
+        }))
+        .sort(
+          (a, b) =>
+            a.matricula.slot.localeCompare(b.matricula.slot) ||
+            a.matricula.member_nome.localeCompare(b.matricula.member_nome),
+        ),
+    [matriculas, diaAtivo, presencas, dataRef, mesFaltas],
+  )
+
   /** Rótulo da situação do aluno no dia da busca. */
   const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
     switch (st) {
@@ -646,6 +678,73 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
           ))}
         </TabsList>
       </Tabs>
+
+      {/* Lista completa de presença do dia ativo (todos os alunos das turmas) */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+            <Users className="h-5 w-5 text-teal-600" />
+            Lista de presença — {PILATES_DIAS.find((d) => d.valor === diaAtivo)?.label} • {dataRef}
+            <Badge variant="outline" className="text-xs">
+              {listaPresencaDoDia.length} aluno(s)
+            </Badge>
+            <Badge
+              variant="outline"
+              className="border-emerald-300 bg-emerald-50 text-xs text-emerald-700"
+            >
+              {listaPresencaDoDia.filter((r) => r.estado.via === 'acesso').length} por acesso
+            </Badge>
+            <Badge variant="outline" className="border-blue-300 bg-blue-50 text-xs text-blue-700">
+              {listaPresencaDoDia.filter((r) => r.estado.via === 'manual').length} manual(is)
+            </Badge>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {/* Legenda dos indicadores */}
+          <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500">
+            <span className="flex items-center gap-1.5">
+              <span className="inline-block h-3 w-3 rounded-full bg-emerald-500" /> presente pelo
+              controle de acesso (vale o dia inteiro da aula)
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="inline-block h-3 w-3 rounded-full bg-blue-500" /> presença manual
+              {podeMarcarManual ? ' — clique para marcar/desfazer' : ''}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="inline-block h-3 w-3 rounded-full bg-slate-300 ring-1 ring-inset ring-slate-400/40" />{' '}
+              sem registro
+            </span>
+          </div>
+          {listaPresencaDoDia.length === 0 && (
+            <p className="text-sm text-slate-400">Nenhum aluno matriculado nas turmas deste dia.</p>
+          )}
+          <div className="space-y-1.5">
+            {listaPresencaDoDia.map((r) => {
+              const st = labelStatusDia(r.statusDia)
+              return (
+                <div
+                  key={r.matricula.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <p className="flex items-center gap-2 truncate text-sm font-medium text-slate-800">
+                      {r.matricula.member_nome}
+                      <IndicadoresPresenca m={r.matricula} />
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <span className="text-xs text-slate-500">{slotLabel(r.matricula.slot)}</span>
+                    <span className={`text-xs font-medium ${st.cor}`}>{st.texto}</span>
+                    <span className="text-xs text-slate-500">
+                      {r.faltas} falta(s) em {mesFaltas}
+                    </span>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Grade semanal do dia ativo */}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
