@@ -46,6 +46,7 @@ import {
   promoverDaEspera,
   cpfsPorMatricula,
   registrarPresencaManual,
+  desmarcarPresencaManual,
 } from '@/services/pilatesService'
 import {
   statusAula,
@@ -403,43 +404,82 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
     }
   }
 
+  /** Desfaz a presença manual (🖊️) do aluno no dia de referência (clique de novo). */
+  const handleDesmarcarPresenca = async (m: PilatesMatricula) => {
+    setBusy(true)
+    try {
+      await desmarcarPresencaManual(m, dataRef, presencas)
+      toast({
+        title: 'Presença manual removida',
+        description: `${m.member_nome} — ${slotLabel(m.slot)}.`,
+      })
+      await carregar()
+    } catch (err) {
+      toast({
+        title: 'Erro ao desfazer presença manual',
+        description: err instanceof Error ? err.message : 'Tente novamente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   /** Indicadores de presença ao lado do nome: 🎫 acesso • 🖊️ manual (clicável). */
   const IndicadoresPresenca = ({ m }: { m: PilatesMatricula }) => {
     const est = estadoPresenca(m)
+    /** Círculo do estado: cinza = sem registro, verde = presente por acesso, azul = presente manual. */
+    const corCirculo = (ativo: boolean) =>
+      ativo ? 'bg-current' : 'bg-slate-300 ring-1 ring-inset ring-slate-400/40'
+    /** 🎫 — verde quando presente por acesso, cinza quando não. */
+    const CirculoAcesso = (
+      <span
+        aria-label="Presença pelo controle de acesso"
+        title={
+          est.porAcesso
+            ? `Entrada no controle de acesso${est.hora ? ` às ${est.hora}` : ''}`
+            : 'Sem entrada no controle de acesso (destino Pilates) na data'
+        }
+        className={`inline-block h-3.5 w-3.5 shrink-0 rounded-full leading-none ${
+          est.porAcesso ? 'bg-emerald-500' : corCirculo(false)
+        }`}
+      />
+    )
+    /** 🖊️ — azul quando presente manual, cinza quando não; clicável (atendente/admin). */
+    const CirculoManual = (
+      <span
+        aria-label="Presença manual"
+        title={
+          !podeMarcarManual
+            ? 'Presença manual: apenas atendente/admin'
+            : est.manual
+              ? `Presença manual registrada${est.hora ? ` às ${est.hora}` : ''} — clique para desfazer`
+              : 'Marcar presença manual'
+        }
+        className={`inline-block h-3.5 w-3.5 shrink-0 rounded-full leading-none ${
+          est.manual ? 'bg-blue-500' : corCirculo(false)
+        }`}
+      />
+    )
+    if (!podeMarcarManual) {
+      // Profissional/analista: só visualiza (não clica).
+      return (
+        <span className="flex shrink-0 items-center gap-1.5">
+          {CirculoAcesso}
+          {CirculoManual}
+        </span>
+      )
+    }
     return (
       <span className="flex shrink-0 items-center gap-1.5">
-        <span
-          title={
-            est.porAcesso
-              ? `Entrada no controle de acesso${est.hora ? ` às ${est.hora}` : ''}`
-              : 'Sem entrada no controle de acesso (destino Pilates) na data'
-          }
-          className={
-            est.porAcesso ? 'text-base leading-none' : 'text-sm leading-none opacity-30 grayscale'
-          }
-        >
-          🎫
-        </span>
+        {CirculoAcesso}
         <button
           type="button"
-          disabled={!podeMarcarManual || busy}
-          onClick={() => handleMarcarPresenca(m)}
-          title={
-            est.manual
-              ? `Presença manual registrada${est.hora ? ` às ${est.hora}` : ''}`
-              : podeMarcarManual
-                ? 'Marcar presença manual'
-                : 'Presença manual: apenas atendente/admin'
-          }
-          className={
-            est.manual
-              ? 'cursor-default text-base leading-none'
-              : podeMarcarManual
-                ? 'cursor-pointer text-sm leading-none opacity-40 transition hover:scale-110 hover:opacity-100 disabled:cursor-not-allowed'
-                : 'cursor-default text-sm leading-none opacity-30 grayscale'
-          }
+          disabled={busy}
+          onClick={() => (est.manual ? handleDesmarcarPresenca(m) : handleMarcarPresenca(m))}
+          className="cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed"
         >
-          🖊️
+          {CirculoManual}
         </button>
       </span>
     )

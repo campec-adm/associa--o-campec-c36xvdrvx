@@ -557,6 +557,24 @@ export async function registrarPresencaManual(input: {
   })
 }
 
+/** Remove o registro de presença manual (origem 'manual') do aluno na data — desfaz o 🖊️. */
+export async function desmarcarPresencaManual(
+  matricula: PilatesMatricula,
+  data: string,
+  presencas: PilatesPresenca[],
+): Promise<void> {
+  const manuais = presencas.filter(
+    (p) =>
+      p.data === data &&
+      p.origem === 'manual' &&
+      (p.matricula === matricula.id ||
+        (p.member_cpf && matricula.member_cpf && p.member_cpf === matricula.member_cpf)),
+  )
+  for (const p of manuais) {
+    await pb.collection('pilates_presencas').delete(p.id)
+  }
+}
+
 /** Presença automática ao dar entrada no /acesso com destino Pilates (chamado pelo hook). */
 export function presencaDeAcesso(
   horaEntrada: string,
