@@ -494,6 +494,41 @@ export default function PilatesPage() {
 
       {aba === 'grade' && (
         <div className="space-y-4">
+          {/* Cards de vagas/lotação por horário */}
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+            {PILATES_SLOTS.map((slot) => {
+              const qtd = linhasDoDia.filter((l) => l.matricula.slot === slot.id).length
+              const vagas = Math.max(0, slot.capacidade - qtd)
+              const cheia = vagas === 0
+              return (
+                <Card key={`vagas-${slot.id}`} className="border-slate-200">
+                  <CardContent className="space-y-1 p-3">
+                    <p className="flex items-center gap-1 text-xs font-semibold text-slate-600">
+                      <Clock className="h-3 w-3 text-slate-400" />
+                      {slotLabel(slot.id)}
+                      <span className="font-normal text-slate-400">
+                        {slot.periodo === 'manha' ? 'Manhã' : 'Tarde'}
+                      </span>
+                    </p>
+                    <p className="text-sm text-slate-700">
+                      <span className="text-lg font-bold">{qtd}</span>
+                      <span className="text-slate-400"> / {slot.capacidade} alunos</span>
+                    </p>
+                    {cheia ? (
+                      <Badge variant="destructive" className="text-[10px]">
+                        Lotado
+                      </Badge>
+                    ) : (
+                      <Badge variant="secondary" className="text-[10px]">
+                        {vagas} vaga{vagas > 1 ? 's' : ''} disponíve{vagas > 1 ? 'is' : 'l'}
+                      </Badge>
+                    )}
+                  </CardContent>
+                </Card>
+              )
+            })}
+          </div>
+
           {PILATES_SLOTS.map((slot) => {
             const alunos = linhasDoDia.filter((l) => l.matricula.slot === slot.id)
             const fila = espera.filter((e) => e.dia_semana === diaSel && e.slot === slot.id)
