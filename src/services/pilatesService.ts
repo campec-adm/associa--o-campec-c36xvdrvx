@@ -338,6 +338,27 @@ export async function buscarSocios(
   }
 }
 
+/**
+ * CPFs dos sócios cujo número de matrícula (members.controle) corresponde ao
+ * termo informado. Usado pela consulta pontual da tela /pilates.
+ */
+export async function cpfsPorMatricula(termo: string): Promise<string[]> {
+  const dig = (termo || '').replace(/\D/g, '')
+  if (!dig) return []
+  try {
+    const list = await pb.collection('members').getList(1, 50, {
+      filter: `controle = ${Number(dig)}`,
+      requestKey: null,
+    })
+    return (list.items as unknown as Array<{ cpf?: string }>)
+      .map((m) => normalizeCpf(m.cpf || ''))
+      .filter(Boolean)
+  } catch (err) {
+    console.warn('[pilates] Erro ao buscar matrícula:', err)
+    return []
+  }
+}
+
 /** Adimplência em lote (verde/amarelo/vermelho) reutilizando a lógica de mensalidades. */
 export async function adimplenciaPorMember(
   members: Array<{ memberId?: string | null }>,
