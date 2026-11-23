@@ -45,8 +45,16 @@ import {
   removerDaEspera,
   promoverDaEspera,
   cpfsPorMatricula,
+  registrarPresencaManual,
 } from '@/services/pilatesService'
-import { statusAula, type StatusAula } from '@/services/pilatesPresencaService'
+import {
+  statusAula,
+  estadoPresencaNoDia,
+  slotLabel,
+  type StatusAula,
+  type EstadoPresenca,
+} from '@/services/pilatesPresencaService'
+import { useAuth } from '@/contexts/AuthContext'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -366,6 +374,77 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
 
   const faltosos = faltososDoMes()
 
+  const { perfil } = useAuth()
+  /** Presença manual apenas para atendente/admin (🖊️ clicável). */
+  const podeMarcarManual = perfil === 'atendente' || perfil === 'admin'
+
+  /** Estado de presença do aluno no dia de referência (🎫 acesso / 🖊️ manual). */
+  const estadoPresenca = (m: PilatesMatricula): EstadoPresenca =>
+    estadoPresencaNoDia({ ...m, _dataRef: dataRef }, presencas)
+
+  /** Marca presença manual (🖊️) do aluno no dia de referência. */
+  const handleMarcarPresenca = async (m: PilatesMatricula) => {
+    setBusy(true)
+    try {
+      await registrarPresencaManual({ matricula: m, data: dataRef, origem: 'manual' })
+      toast({
+        title: 'Presença registrada',
+        description: `${m.member_nome} — ${slotLabel(m.slot)} (manual).`,
+      })
+      await carregar()
+    } catch (err) {
+      toast({
+        title: 'Erro ao marcar presença',
+        description: err instanceof Error ? err.message : 'Tente novamente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** Indicadores de presença ao lado do nome: 🎫 acesso • 🖊️ manual (clicável). */
+  const IndicadoresPresenca = ({ m }: { m: PilatesMatricula }) => {
+    const est = estadoPresenca(m)
+    return (
+      <span className="flex shrink-0 items-center gap-1.5">
+        <span
+          title={
+            est.porAcesso
+              ? `Entrada no controle de acesso${est.hora ? ` às ${est.hora}` : ''}`
+              : 'Sem entrada no controle de acesso (destino Pilates) na data'
+          }
+          className={
+            est.porAcesso ? 'text-base leading-none' : 'text-sm leading-none opacity-30 grayscale'
+          }
+        >
+          🎫
+        </span>
+        <button
+          type="button"
+          disabled={!podeMarcarManual || busy}
+          onClick={() => handleMarcarPresenca(m)}
+          title={
+            est.manual
+              ? `Presença manual registrada${est.hora ? ` às ${est.hora}` : ''}`
+              : podeMarcarManual
+                ? 'Marcar presença manual'
+                : 'Presença manual: apenas atendente/admin'
+          }
+          className={
+            est.manual
+              ? 'cursor-default text-base leading-none'
+              : podeMarcarManual
+                ? 'cursor-pointer text-sm leading-none opacity-40 transition hover:scale-110 hover:opacity-100 disabled:cursor-not-allowed'
+                : 'cursor-default text-sm leading-none opacity-30 grayscale'
+          }
+        >
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
   /** Rótulo da situação do aluno no dia da busca. */
   const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
     switch (st) {
@@ -480,8 +559,9 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
                     className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2"
                   >
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-slate-800">
+                      <p className="flex items-center gap-2 text-sm font-medium text-slate-800">
                         {r.matricula.member_nome}
+                        <IndicadoresPresenca m={r.matricula} />
                       </p>
                       <p className="text-xs text-slate-500">
                         {PILATES_DIAS.find((d) => d.valor === r.matricula.dia_semana)?.curto} •{' '}
@@ -570,9 +650,10 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
                         key={a.matricula.id}
                         className="flex items-center justify-between rounded-lg border px-2.5 py-1.5"
                       >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-slate-800">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <p className="flex items-center gap-2 truncate text-sm font-medium text-slate-800">
                             {a.matricula.member_nome}
+                            <IndicadoresPresenca m={a.matricula} />
                           </p>
                           <p className="text-[11px] text-slate-500">
                             {a.faltas} falta(s) no mês
