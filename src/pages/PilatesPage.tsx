@@ -71,7 +71,6 @@ interface LinhaAluno {
   nivel: 'ok' | 'aviso' | 'perdeu'
 }
 
-
 const PERIODO_LABEL: Record<string, string> = {
   manha: 'Manhã / Meio-dia (limite 5)',
   tarde: 'Tarde (limite 8)',
@@ -187,7 +186,11 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
     return matriculasDia
       .filter((m) => m.slot === slotId)
       .map((m) => {
-        const { faltas, presencas: qt } = contarFaltas(m, presencas, new Date(`${mesFaltas}T12:00:00`))
+        const { faltas, presencas: qt } = contarFaltas(
+          m,
+          presencas,
+          new Date(`${mesFaltas}T12:00:00`),
+        )
         return {
           matricula: m,
           faltas,
@@ -226,7 +229,11 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
       return peloNome || peloCpf || pelaMatricula
     })
     return encontrados.map((m) => {
-      const { faltas, presencas: qt } = contarFaltas(m, presencas, new Date(`${mesFaltas}T12:00:00`))
+      const { faltas, presencas: qt } = contarFaltas(
+        m,
+        presencas,
+        new Date(`${mesFaltas}T12:00:00`),
+      )
       return {
         matricula: m,
         faltas,
@@ -447,12 +454,7 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
               />
             </div>
             {buscaAluno && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-9"
-                onClick={() => setBuscaAluno('')}
-              >
+              <Button variant="ghost" size="sm" className="h-9" onClick={() => setBuscaAluno('')}>
                 Limpar
               </Button>
             )}
