@@ -120,14 +120,262 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
   const [cpfsMatricula, setCpfsMatricula] = useState<string[]>([])
 
   // Remoção da lista de espera (confirmação)
-  const [removerEspera, setRemoverEspera] = useState<PilatesEspera | null>(null)
+  // Modal de matrícula
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }
 
+  /** Rótulo da situação do aluno no dia da busca. */>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+=======
   // Modal de matrícula
   const [modalMatricula, setModalMatricula] = useState<{
     aberto: boolean
     dia: number
     slot: string
   }>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+=======
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }>({ aberto: false, dia: 1, slot: '0740' })
+=======
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+=======
+  const [socios, setSocios] = useState<Array<{ id: string; nome: string; cpf: string }>>([])
+=======
+  // Modal de matrícula
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+  const [socios, setSocios] = useState<Array<{ id: string; nome: string; cpf: string }>>([])
+=======
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+=======
+  // Modal de matrícula
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+=======
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }>({ aberto: false, dia: 1, slot: '0740' })
+=======
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+  const [socios, setSocios] = useState<Array<{ id: string; nome: string; cpf: string }>>([])
+=======
+  const [socios, setSocios] = useState<Array<{ id: string; nome: string; cpf: string }>>([])
+  const [selecionado, setSelecionado] = useState<{ id: string; nome: string; cpf: string } | null>(
+    null,
+  )
+  const [busy, setBusy] = useState(false)
+  const [busca, setBusca] = useState('')
+=======
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }>({ aberto: false, dia: 1, slot: '0740' })
+=======
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+=======
+  const [socios, setSocios] = useState<Array<{ id: string; nome: string; cpf: string }>>([])
+=======
+  // Modal de matrícula
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+  const [socios, setSocios] = useState<Array<{ id: string; nome: string; cpf: string }>>([])
+=======
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+=======
+  // Modal de matrícula
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+=======
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }>({ aberto: false, dia: 1, slot: '0740' })
+=======
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+  const [socios, setSocios] = useState<Array<{ id: string; nome: string; cpf: string }>>([])
+  const [selecionado, setSelecionado] = useState<{ id: string; nome: string; cpf: string } | null>(
+    null,
+  )
+  const [busy, setBusy] = useState(false)
+
+  const carregar = async () => {
+=======
+  // Modal de matrícula
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+  const [socios, setSocios] = useState<Array<{ id: string; nome: string; cpf: string }>>([])
+  const [selecionado, setSelecionado] = useState<{ id: string; nome: string; cpf: string } | null>(
+    null,
+  )
+  const [busy, setBusy] = useState(false)
+
+  const carregar = async () => {
+=======
+  // Modal de matrícula
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+=======
+  // Modal de matrícula
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+=======
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }>({ aberto: false, dia: 1, slot: '0740' })
+=======
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+=======
+  const [socios, setSocios] = useState<Array<{ id: string; nome: string; cpf: string }>>([])
+=======
+  // Modal de matrícula
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+  const [socios, setSocios] = useState<Array<{ id: string; nome: string; cpf: string }>>([])
+=======
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+=======
+  // Modal de matrícula
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+=======
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }>({ aberto: false, dia: 1, slot: '0740' })
+=======
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+  const [socios, setSocios] = useState<Array<{ id: string; nome: string; cpf: string }>>([])
+=======
+  const [socios, setSocios] = useState<Array<{ id: string; nome: string; cpf: string }>>([])
+  const [selecionado, setSelecionado] = useState<{ id: string; nome: string; cpf: string } | null>(
+    null,
+  )
+  const [busy, setBusy] = useState(false)
+  const [busca, setBusca] = useState('')
+=======
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }>({ aberto: false, dia: 1, slot: '0740' })
+=======
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+=======
+  const [socios, setSocios] = useState<Array<{ id: string; nome: string; cpf: string }>>([])
+=======
+  // Modal de matrícula
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+  const [socios, setSocios] = useState<Array<{ id: string; nome: string; cpf: string }>>([])
+=======
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+=======
+  // Modal de matrícula
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }>({ aberto: false, dia: 1, slot: '0740' })
+  const [busca, setBusca] = useState('')
+=======
+  const [modalMatricula, setModalMatricula] = useState<{
+    aberto: boolean
+    dia: number
+    slot: string
+  }>({ aberto: false, dia: 1, slot: '0740' })
+=======
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */>({ aberto: false, dia: 1, slot: '0740' })
   const [busca, setBusca] = useState('')
   const [socios, setSocios] = useState<Array<{ id: string; nome: string; cpf: string }>>([])
   const [selecionado, setSelecionado] = useState<{ id: string; nome: string; cpf: string } | null>(
@@ -157,38 +405,1749 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
     listPresencasDoMesRef(mesFaltas).then((p) => {
       if (ativo) setPresencas(p)
     })
-    return () => {
+  
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+      </div>
+=======
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+  }, [mesFaltas])
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+      </div>) => {
       ativo = false
     }
   }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
 
-  useEffect(() => {
-    carregar()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
 
-  // Matrículas do dia ativo
-  useEffect(() => {
-    setMatriculasDia(matriculas.filter((m) => m.dia_semana === diaAtivo))
-  }, [matriculas, diaAtivo])
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
 
-  // Busca por número de matrícula (só dígitos, curto) → CPFs do sócio
-  useEffect(() => {
-    const termo = buscaAluno.trim()
-    const dig = digits(termo)
-    const isMatricula = dig.length > 0 && dig.length === termo.length && dig.length <= 6
-    if (!isMatricula) {
-      setCpfsMatricula([])
-      return
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
     }
-    let ativo = true
-    cpfsPorMatricula(dig).then((cpfs) => {
-      if (ativo) setCpfsMatricula(cpfs)
-    })
-    return () => {
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+      </div>) => {
       ativo = false
     }
-  }, [buscaAluno])
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+          🖊️
+        </button>
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Controle do Pilates</h1>
+            <p className="text-sm text-slate-500">
+              Grade semanal de turmas • matrículas • lista de espera • faltas do mês
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            Competência {mesCorrente()}
+          </Badge>
+          <Button variant="outline" size="sm" onClick={carregar} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+        </div>
+      </div>) => {
+      ativo = false
+    }
+  }, [mesFaltas])
+=======
+  }, [mesFaltas])
 
   /** Alunos de um horário, com faltas do mês. */
   const alunosDoHorario = (slotId: string): LinhaAluno[] => {
@@ -425,27 +2384,22 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
     }
   }
 
-  /** Indicadores de presença ao lado do nome: 🎫 acesso • 🖊️ manual (clicável). */
+  /** Indicadores de presença ao lado do nome: 🎫 acesso • 🖊️ manual — SEMPRE em cor viva, sem opacity/grayscale. */
   const IndicadoresPresenca = ({ m }: { m: PilatesMatricula }) => {
     const est = estadoPresenca(m)
     return (
       <span className="flex shrink-0 items-center gap-1 text-sm leading-none">
-        {est.porAcesso ? (
-          <span
-            aria-label="Presença pelo controle de acesso"
-            title={`Entrada no controle de acesso${est.hora ? ` às ${est.hora}` : ''} (vale o dia inteiro da aula)`}
-          >
-            🎫
-          </span>
-        ) : (
-          <span
-            aria-label="Presença pelo controle de acesso"
-            title="Sem entrada no controle de acesso (destino Pilates) na data"
-            className="opacity-30 grayscale"
-          >
-            🎫
-          </span>
-        )}
+        <span
+          aria-label="Presença pelo controle de acesso"
+          title={
+            est.porAcesso
+              ? `Entrada no controle de acesso${est.hora ? ` às ${est.hora}` : ''} (vale o dia inteiro da aula)`
+              : 'Sem entrada no controle de acesso (destino Pilates) na data'
+          }
+          className={est.porAcesso ? 'font-bold text-emerald-600' : 'font-bold text-slate-400'}
+        >
+          🎫
+        </span>
         <button
           type="button"
           disabled={busy || !podeMarcarManual}
@@ -458,15 +2412,65 @@ export default function PilatesPage({ diaSelecionado }: PilatesPageProps) {
           }
           aria-label="Presença manual"
           onClick={() => (est.manual ? handleDesmarcarPresenca(m) : handleMarcarPresenca(m))}
-          className={`cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed ${
-            est.manual || podeMarcarManual ? '' : 'opacity-30 grayscale'
-          } ${est.manual ? '' : 'opacity-40'}`}
+          className={`rounded outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed ${
+            est.manual ? 'font-bold text-blue-600' : 'font-bold text-slate-400'
+          } ${podeMarcarManual ? 'cursor-pointer hover:text-blue-500' : 'cursor-not-allowed'}`}
         >
+      </span>
+    )
+  }
+
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+      case 'presente_acesso':
+        return { texto: 'Presente (controle de acesso)', cor: 'text-emerald-700' }
+      case 'presente_manual':
+        return { texto: 'Presente (manual)', cor: 'text-teal-700' }
+      case 'ausente':
+        return { texto: 'Ausente', cor: 'text-red-700' }
+      default:
+        return { texto: 'Aguardando / sem registro', cor: 'text-slate-500' }
+    }
+  }
+
+  return (
+=======
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
           🖊️
         </button>
       </span>
     )
   }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+    switch (st) {
+=======
+      </span>
+    )
+  }
+
+  /** Rótulo da situação do aluno no dia da busca. */
+  const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
+=======
 
   /** Rótulo da situação do aluno no dia da busca. */
   const labelStatusDia = (st: StatusAula): { texto: string; cor: string } => {
