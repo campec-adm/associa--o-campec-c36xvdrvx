@@ -56,6 +56,7 @@ import {
   type EstadoPresenca,
 } from '@/services/pilatesPresencaService'
 import { nameMatches } from '@/services/accessSearch'
+import PilatesEsperaTab from '@/pages/PilatesEsperaTab'
 import {
   aplicarPerdaPorFaltas,
   buscarSocios,
@@ -149,7 +150,7 @@ export default function PilatesPage() {
     const d = new Date().getDay()
     return d >= 1 && d <= 5 ? d : 1
   })
-  const [aba, setAba] = useState<'grade' | 'busca'>('grade')
+  const [aba, setAba] = useState<'grade' | 'busca' | 'espera'>('grade')
   const [termo, setTermo] = useState('')
   const [faltososOpen, setFaltososOpen] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -472,10 +473,18 @@ export default function PilatesPage() {
         </div>
       </div>
 
-      <Tabs value={aba} onValueChange={(v) => setAba(v as 'grade' | 'busca')}>
+      <Tabs value={aba} onValueChange={(v) => setAba(v as 'grade' | 'busca' | 'espera')}>
         <TabsList>
           <TabsTrigger value="grade">Grade do dia</TabsTrigger>
           <TabsTrigger value="busca">Pesquisa de aluno</TabsTrigger>
+          <TabsTrigger value="espera">
+            Lista de Espera
+            {espera.length > 0 && (
+              <Badge variant="secondary" className="ml-1.5 px-1.5 text-[10px]">
+                {espera.length}
+              </Badge>
+            )}
+          </TabsTrigger>
         </TabsList>
       </Tabs>
 
@@ -752,6 +761,8 @@ export default function PilatesPage() {
           </CardContent>
         </Card>
       )}
+
+      {aba === 'espera' && <PilatesEsperaTab podeMarcar={podeMarcar} recarregarPai={carregar} />}
 
       {/* Modal de matrícula */}
       <Dialog open={matriculaOpen} onOpenChange={setMatriculaOpen}>

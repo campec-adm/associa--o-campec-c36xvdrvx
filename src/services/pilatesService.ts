@@ -493,6 +493,29 @@ export async function removerDaEspera(esperaId: string): Promise<void> {
   await pb.collection('pilates_espera').update(esperaId, { status: 'desistente' })
 }
 
+/** Dados de contato (telefone/e-mail) do cadastro de um pretendente associado, por CPF. */
+export async function contatoPorCpf(
+  cpfs: string[],
+): Promise<Record<string, { telefone: string; email: string }>> {
+  const unicos = [...new Set(cpfs.map(normalizeCpf).filter(Boolean))]
+  const out: Record<string, { telefone: string; email: string }> = {}
+  for (const cpf of unicos) {
+    try {
+      const list = await pb.collection('members').getList(1, 1, {
+        filter: `cpf = '${cpf}'`,
+        requestKey: null,
+      })
+      const m = list.items[0] as unknown as { telefone?: string; email?: string } | undefined
+      if (m) {
+        out[cpf] = { telefone: m.telefone || '', email: m.email || '' }
+      }
+    } catch (err) {
+      console.warn('[pilates] Erro ao buscar contato por CPF:', err)
+    }
+  }
+  return out
+}
+
 /**
  * Marca a perda do horário (>4 faltas) ou libera a vaga (desistência):
  * matrícula sai do quadro ativo e o próximo da lista de espera é promovido.
