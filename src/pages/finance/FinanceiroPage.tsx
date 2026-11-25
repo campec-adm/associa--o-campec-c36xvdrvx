@@ -85,6 +85,25 @@ export function FinanceiroPage() {
   const [filtroMes, setFiltroMes] = useState<number>(now0.getMonth() + 1)
   const [filtroAno, setFiltroAno] = useState<number>(now0.getFullYear())
 
+  const [carregandoListas, setCarregandoListas] = useState<boolean>(false)
+
+  const loadListasCategorias = async () => {
+    try {
+      setCarregandoListas(true)
+      const [cats, subs] = await Promise.all([getFinanceCategories(), getFinanceSubcategories()])
+      setCategories(cats)
+      setSubcategories(subs)
+    } catch (_) {
+      toast({
+        title: 'Erro ao atualizar categorias',
+        description: 'Falha ao recarregar o plano de contas.',
+        variant: 'destructive',
+      })
+    } finally {
+      setCarregandoListas(false)
+    }
+  }
+
   const loadData = async () => {
     try {
       setLoading(true)
@@ -695,6 +714,7 @@ export function FinanceiroPage() {
             categories={categories}
             subcategories={subcategories}
             onResolved={loadData}
+            onRefreshListas={loadListasCategorias}
           />
         </TabsContent>
       </Tabs>

@@ -11,6 +11,7 @@ import {
   AlertCircle,
   Loader2,
   Search,
+  Settings2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -50,6 +51,7 @@ import {
 } from '@/types/association'
 import { resolverExtratoRevisao } from '@/services/financeService'
 import { getAllMembersSimple } from '@/services/members'
+import { GestaoCategoriasRapida } from '@/components/finance/GestaoCategoriasRapida'
 
 export interface ExtratoRevisaoTabProps {
   revisoes: ExtratoRevisaoItem[]
@@ -57,6 +59,8 @@ export interface ExtratoRevisaoTabProps {
   categories: FinanceCategory[]
   subcategories: FinanceSubcategory[]
   onResolved: () => void
+  /** Recarrega as listas de categorias/subcategorias no pai (após criar/renomear ali mesmo). */
+  onRefreshListas?: () => void | Promise<unknown>
 }
 
 export function ExtratoRevisaoTab({
@@ -65,11 +69,13 @@ export function ExtratoRevisaoTab({
   categories,
   subcategories,
   onResolved,
+  onRefreshListas,
 }: ExtratoRevisaoTabProps) {
   const [selectedItem, setSelectedItem] = useState<ExtratoRevisaoItem | null>(null)
   const [modalAcao, setModalAcao] = useState<'baixar' | 'receita' | 'despesa' | 'descartar' | null>(
     null,
   )
+  const [gestaoCategoriasOpen, setGestaoCategoriasOpen] = useState(false)
 
   // Estados de resolução
   const [resolvendo, setResolvendo] = useState(false)
@@ -476,7 +482,19 @@ export function ExtratoRevisaoTab({
 
                 <div className="grid grid-cols-2 gap-2">
                   <div className="grid gap-1.5">
-                    <Label className="text-xs">Categoria *</Label>
+                    <div className="flex items-center justify-between gap-1">
+                      <Label className="text-xs">Categoria *</Label>
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 text-[10px] font-semibold text-teal-700 hover:text-teal-900 hover:underline"
+                        aria-label="Gerenciar categorias (criar ou renomear)"
+                        title="Criar ou renomear categoria"
+                        onClick={() => setGestaoCategoriasOpen(true)}
+                      >
+                        <Settings2 className="h-3 w-3" />
+                        Gerenciar
+                      </button>
+                    </div>
                     <Select value={catId} onValueChange={setCatId}>
                       <SelectTrigger className="h-9 text-xs">
                         <SelectValue placeholder="Selecione" />
@@ -496,7 +514,19 @@ export function ExtratoRevisaoTab({
                   </div>
 
                   <div className="grid gap-1.5">
-                    <Label className="text-xs">Subcategoria</Label>
+                    <div className="flex items-center justify-between gap-1">
+                      <Label className="text-xs">Subcategoria</Label>
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 text-[10px] font-semibold text-teal-700 hover:text-teal-900 hover:underline"
+                        aria-label="Gerenciar subcategorias (criar ou renomear)"
+                        title="Criar ou renomear subcategoria"
+                        onClick={() => setGestaoCategoriasOpen(true)}
+                      >
+                        <Settings2 className="h-3 w-3" />
+                        Gerenciar
+                      </button>
+                    </div>
                     <Select
                       value={subId}
                       onValueChange={setSubId}
@@ -517,7 +547,6 @@ export function ExtratoRevisaoTab({
                 </div>
               </div>
             )}
-
             {modalAcao === 'descartar' && (
               <div className="space-y-2">
                 <p className="text-xs text-slate-600">
@@ -568,6 +597,15 @@ export function ExtratoRevisaoTab({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Gestão rápida de categorias/subcategorias (criar/renomear sem sair do fluxo) */}
+      <GestaoCategoriasRapida
+        open={gestaoCategoriasOpen}
+        onOpenChange={setGestaoCategoriasOpen}
+        categories={categories}
+        subcategories={subcategories}
+        onListasAtualizadas={() => onRefreshListas?.()}
+      />
     </Card>
   )
 }
