@@ -13,15 +13,15 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useToast } from '@/hooks/use-toast'
-import { formatCpf, normalizeCpf, validarCpf } from '@/lib/cpf'
+import { formatCpf, isValidCpf, normalizeCpf } from '@/lib/cpf'
 import {
   PILATES_DIAS,
   PILATES_SLOTS,
-  slotLabel,
   ehNaoSocio,
   STATUS_INTERESSADO_OPTIONS,
   type StatusInteressado,
 } from '@/services/pilates'
+import { slotLabel } from '@/services/pilatesPresencaService'
 import { entrarListaEspera, editarPretendente, contatoPorCpf } from '@/services/pilatesService'
 import type { PilatesEspera } from '@/services/pilates'
 
@@ -195,7 +195,7 @@ export default function PilatesEsperaFormModal({
           return
         }
         const cpfNorm = normalizeCpf(cpf)
-        if (!cpfNorm || !validarCpf(cpfNorm)) {
+        if (!cpfNorm || !isValidCpf(cpfNorm)) {
           toast({
             title: 'CPF inválido',
             description: 'Informe um CPF válido com 11 dígitos.',

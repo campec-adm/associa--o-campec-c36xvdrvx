@@ -57,6 +57,7 @@ import {
 } from '@/services/pilatesPresencaService'
 import { nameMatches } from '@/services/accessSearch'
 import PilatesEsperaTab from '@/pages/PilatesEsperaTab'
+import PilatesEsperaFormModal from '@/pages/PilatesEsperaFormModal'
 import {
   aplicarPerdaPorFaltas,
   buscarSocios,
@@ -169,6 +170,7 @@ export default function PilatesPage() {
   const [obsOpen, setObsOpen] = useState(false)
   const [obsTexto, setObsTexto] = useState('')
   const [esperaOpen, setEsperaOpen] = useState(false)
+  const [esperaFormOpen, setEsperaFormOpen] = useState(false)
 
   const dataRef = dataLocal()
   const podeMarcarHoje = (() => {
@@ -416,17 +418,24 @@ export default function PilatesPage() {
     const lotacao = linhas.filter(
       (l) => l.matricula.dia_semana === diaSemanaNum && l.matricula.slot === slot,
     ).length
-    const prom = await promoverDaEspera(esp, lotacao, cap)
+    try {
+      const prom = await promoverDaEspera(esp, lotacao, cap)
+      if (prom.ok && 'adesaoEncaminhada' in prom && prom.adesaoEncaminhada) {
+        toast({
+          title: 'Pedido de adesão encaminhado',
+          description:
+            'Pretendente não sócio: ele só inicia o pilates após a adesão ser aprovada e a matrícula ser feita.',
+        })
+      } else if (prom.ok) {
+        toast({ title: 'Sócio promovido da lista de espera' })
+      } else {
+        toast({ title: 'Turma cheia', description: prom.erro, variant: 'destructive' })
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Não foi possível promover.'
+      toast({ title: 'Erro', description: msg, variant: 'destructive' })
+    }
     await carregar()
-    toast(
-      prom
-        ? { title: 'Sócio promovido da lista de espera' }
-        : {
-            title: 'Turma cheia',
-            description: 'Não há vaga para promover agora.',
-            variant: 'destructive',
-          },
-    )
   }
 
   const lotacaoDoSlot = (slot: string) =>
@@ -469,6 +478,14 @@ export default function PilatesPage() {
             }}
           >
             <UserPlus className="mr-1 h-4 w-4" /> Matricular
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setEsperaFormOpen(true)}
+            title="Cadastrar pretendente na lista de espera (sócio ou não sócio), sem exigir turma cheia"
+          >
+            <Clock className="mr-1 h-4 w-4" /> Lista de espera
           </Button>
         </div>
       </div>
@@ -762,7 +779,7 @@ export default function PilatesPage() {
         </Card>
       )}
 
-      {aba === 'espera' && <PilatesEsperaTab podeMarcar={podeMarcar} recarregarPai={carregar} />}
+      {aba === 'espera' && <PilatesEsperaTab podeMarcar={podeMarcar} />}
 
       {/* Modal de matrícula */}
       <Dialog open={matriculaOpen} onOpenChange={setMatriculaOpen}>
@@ -932,6 +949,15 @@ export default function PilatesPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Cadastro direto de pretendente na lista de espera (sócio ou não sócio) */}
+      <PilatesEsperaFormModal
+        open={esperaFormOpen}
+        onOpenChange={setEsperaFormOpen}
+        podeMarcar={podeMarcar}
+        onSalvo={carregar}
+        recarregarPai={carregar}
+      />
     </div>
   )
 }

@@ -15,11 +15,13 @@ import { useToast } from '@/hooks/use-toast'
 import { formatCpf } from '@/lib/cpf'
 import { ehNaoSocio, STATUS_INTERESSADO_LABELS, type PilatesEspera } from '@/services/pilates'
 import {
-  listarEspera,
+  listEspera,
+  listMatriculas,
   promoverDaEspera,
-  desistirDaEspera,
+  removerDaEspera,
   contatoPorCpf,
 } from '@/services/pilatesService'
+import { SLOT_BY_ID } from '@/services/pilates'
 import PilatesEsperaFormModal from '@/pages/PilatesEsperaFormModal'
 
 const DIAS_LABEL: Record<number, string> = {
@@ -60,7 +62,7 @@ export default function PilatesEsperaTab({ podeMarcar }: { podeMarcar: boolean }
   const carregar = useCallback(async () => {
     setCarregando(true)
     try {
-      const lista = await listarEspera()
+      const lista = await listEspera()
       setItens(lista)
     } catch (err) {
       console.error('Erro ao carregar lista de espera:', err)
@@ -95,7 +97,12 @@ export default function PilatesEsperaTab({ podeMarcar }: { podeMarcar: boolean }
     if (promovendoId) return
     setPromovendoId(registro.id)
     try {
-      const r = await promoverDaEspera(registro.id)
+      // Lotação atual do dia/horário é recalculada no momento da promoção
+      const matriculas = (await listMatriculas()).filter(
+        (m) => m.dia_semana === registro.dia_semana && m.slot === registro.slot,
+      )
+      const cap = SLOT_BY_ID[registro.slot]?.capacidade || 0
+      const r = await promoverDaEspera(registro, matriculas.length, cap)
       if (r.ok && 'adesaoEncaminhada' in r && r.adesaoEncaminhada) {
         toast({
           title: 'Pedido de adesão encaminhado',
@@ -118,7 +125,7 @@ export default function PilatesEsperaTab({ podeMarcar }: { podeMarcar: boolean }
 
   const desistir = async (registro: PilatesEspera) => {
     try {
-      await desistirDaEspera(registro.id)
+      await removerDaEspera(registro.id)
       toast({ title: 'Marcado como desistente' })
       await carregar()
     } catch (err) {

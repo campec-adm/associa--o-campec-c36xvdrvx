@@ -6,8 +6,10 @@ import {
   SLOT_BY_ID,
   slotCorrente,
   nivelFalta,
+  ehNaoSocio,
   FALTAS_PERDA,
 } from '@/services/pilates'
+import { submitAdhesionRequest } from '@/services/adhesions'
 import type {
   MatriculaStatus,
   PilatesMatricula,
@@ -486,13 +488,51 @@ export async function editarPretendente(
   await pb.collection('pilates_espera').update(esperaId, patch)
 }
 
-/** Promove um sócio da fila de espera (qualquer posição) quando a vaga abre. */
+export type ResultadoPromocao =
+  | { ok: true; adesaoEncaminhada?: boolean; adesaoId?: string }
+  | { ok: false; erro: string }
+
+/**
+ * Promove um pretendente da fila de espera quando a vaga abre.
+ * - SÓCIO: matricula direto no dia/horário (comportamento atual).
+ * - NÃO SÓCIO: NÃO é matriculado — encaminha para pedido de adesão
+ *   (adhesion_requests, modo 'adesao') e mantém a posição na fila; ele só
+ *   inicia o pilates após a adesão ser aprovada e a matrícula ser feita.
+ */
 export async function promoverDaEspera(
   espera: PilatesEspera,
   lotacaoAtual: number,
   capacidade: number,
-): Promise<PilatesEspera | null> {
-  if (lotacaoAtual >= capacidade) return null
+): Promise<ResultadoPromocao> {
+  if (ehNaoSocio(espera)) {
+    // Não sócio: a vaga não é ocupada ainda — apenas inicia o pedido de adesão
+    const existente = await pb.collection('adhesion_requests').getList(1, 1, {
+      filter: `cpf = '${espera.member_cpf}' && modo = 'adesao'`,
+      sort: '-created',
+      requestKey: null,
+    })
+    if (existente.totalItems > 0) {
+      // Já há ficha em andamento para este CPF — só marca a intenção na fila
+      const jaTem = existente.items[0] as unknown as { id: string }
+      return { ok: true, adesaoEncaminhada: true, adesaoId: jaTem.id }
+    }
+    const ficha = await submitAdhesionRequest({
+      modo: 'adesao',
+      nome: espera.member_nome || '',
+      cpf: espera.member_cpf,
+      telefone: espera.telefone || '',
+      email: espera.email || '',
+      dependentes: [],
+      declaracao_maior_70: false,
+      declaracao_estatuto: true,
+    })
+    return { ok: true, adesaoEncaminhada: true, adesaoId: ficha.id }
+  }
+
+  // Sócio: matrícula direta, exigindo vaga real
+  if (lotacaoAtual >= capacidade) {
+    return { ok: false, erro: 'Não há vaga neste dia/horário.' }
+  }
   const res = await matricular({
     memberId: espera.member,
     nome: espera.member_nome,
@@ -504,9 +544,9 @@ export async function promoverDaEspera(
   })
   if (res.ok) {
     await pb.collection('pilates_espera').update(espera.id, { status: 'promovido' })
-    return { ...espera, status: 'promovido' }
+    return { ok: true }
   }
-  return null
+  return { ok: false, erro: 'Não foi possível matricular o sócio.' }
 }
 
 /** Promove o próximo (1º) da fila de espera quando a vaga abre. */
@@ -524,7 +564,8 @@ export async function promoverProximoDaEspera(
   })
   const proximo = fila.items[0] as unknown as PilatesEspera | undefined
   if (!proximo) return null
-  return promoverDaEspera(proximo, lotacaoAtual, capacidade)
+  const r = await promoverDaEspera(proximo, lotacaoAtual, capacidade)
+  return r.ok ? proximo : null
 }
 
 /** Remove um sócio da lista de espera (status = desistente; sai da fila). */
