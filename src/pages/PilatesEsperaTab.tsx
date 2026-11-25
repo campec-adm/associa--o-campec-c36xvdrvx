@@ -103,16 +103,16 @@ export default function PilatesEsperaTab({ podeMarcar }: { podeMarcar: boolean }
       )
       const cap = SLOT_BY_ID[registro.slot]?.capacidade || 0
       const r = await promoverDaEspera(registro, matriculas.length, cap)
-      if (r.ok && 'adesaoEncaminhada' in r && r.adesaoEncaminhada) {
+      if (!r.ok) {
+        toast({ title: 'Turma cheia', description: r.erro, variant: 'destructive' })
+      } else if (r.adesaoEncaminhada) {
         toast({
           title: 'Pedido de adesão encaminhado',
           description:
             'Pretendente não sócio: registre/acompanhe a ficha de adesão. Ele só inicia o pilates após a aprovação.',
         })
-      } else if (r.ok) {
-        toast({ title: 'Sócio matriculado no horário' })
       } else {
-        toast({ title: 'Turma cheia', description: r.erro, variant: 'destructive' })
+        toast({ title: 'Sócio matriculado no horário' })
       }
       await carregar()
     } catch (err) {

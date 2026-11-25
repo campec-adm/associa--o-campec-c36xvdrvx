@@ -420,16 +420,16 @@ export default function PilatesPage() {
     ).length
     try {
       const prom = await promoverDaEspera(esp, lotacao, cap)
-      if (prom.ok && 'adesaoEncaminhada' in prom && prom.adesaoEncaminhada) {
+      if (!prom.ok) {
+        toast({ title: 'Turma cheia', description: prom.erro, variant: 'destructive' })
+      } else if (prom.adesaoEncaminhada) {
         toast({
           title: 'Pedido de adesão encaminhado',
           description:
             'Pretendente não sócio: ele só inicia o pilates após a adesão ser aprovada e a matrícula ser feita.',
         })
-      } else if (prom.ok) {
-        toast({ title: 'Sócio promovido da lista de espera' })
       } else {
-        toast({ title: 'Turma cheia', description: prom.erro, variant: 'destructive' })
+        toast({ title: 'Sócio promovido da lista de espera' })
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Não foi possível promover.'
@@ -956,7 +956,6 @@ export default function PilatesPage() {
         onOpenChange={setEsperaFormOpen}
         podeMarcar={podeMarcar}
         onSalvo={carregar}
-        recarregarPai={carregar}
       />
     </div>
   )

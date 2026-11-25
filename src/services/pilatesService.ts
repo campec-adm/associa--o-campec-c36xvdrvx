@@ -488,9 +488,14 @@ export async function editarPretendente(
   await pb.collection('pilates_espera').update(esperaId, patch)
 }
 
-export type ResultadoPromocao =
-  | { ok: true; adesaoEncaminhada?: boolean; adesaoId?: string }
-  | { ok: false; erro: string }
+export interface ResultadoPromocao {
+  ok: boolean
+  /** NÃO sócio: pedido de adesão encaminhado em vez de matrícula direta. */
+  adesaoEncaminhada?: boolean
+  adesaoId?: string
+  /** Preenchido quando ok = false (ex.: turma cheia). */
+  erro?: string
+}
 
 /**
  * Promove um pretendente da fila de espera quando a vaga abre.
