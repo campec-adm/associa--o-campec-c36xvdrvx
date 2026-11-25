@@ -690,12 +690,20 @@ export interface ResolverRevisaoInput {
   descricao?: string
   observacao?: string
   motivo?: string
+  /** 0.0.376 — lote: aplica a mesma resolução às demais linhas pendentes idênticas (descrição, valor e tipo). */
+  aplicar_todas_iguais?: boolean
 }
 
 export interface ResolverRevisaoResponse {
   success: boolean
   message: string
   error?: string
+  /** Verdadeiro quando a resolução foi aplicada em lote (checkbox "Aplicar a todas"). */
+  lote?: boolean
+  /** Total de linhas resolvidas no lote (principal + idênticas). */
+  aplicadasCount?: number
+  /** Linhas idênticas que não puderam ser processadas no lote. */
+  erroCount?: number
 }
 
 export async function resolverExtratoRevisao(

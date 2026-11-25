@@ -49,6 +49,7 @@ import {
   FinanceSubcategory,
   Member,
 } from '@/types/association'
+import { Checkbox } from '@/components/ui/checkbox'
 import { resolverExtratoRevisao } from '@/services/financeService'
 import { getAllMembersSimple } from '@/services/members'
 import { GestaoCategoriasRapida } from '@/components/finance/GestaoCategoriasRapida'
@@ -61,6 +62,18 @@ export interface ExtratoRevisaoTabProps {
   onResolved: () => void
   /** Recarrega as listas de categorias/subcategorias no pai (após criar/renomear ali mesmo). */
   onRefreshListas?: () => void | Promise<unknown>
+}
+
+/** Chave de igualdade de uma linha pendente: descrição normalizada + valor em centavos + tipo. */
+const chaveLinhaIgual = (r: Pick<ExtratoRevisaoItem, 'descricao' | 'valor' | 'tipo'>) => {
+  const descNorm = r.descricao
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return `${descNorm}|${Math.round(Math.abs(r.valor) * 100)}|${r.tipo}`
 }
 
 export function ExtratoRevisaoTab({
@@ -76,6 +89,8 @@ export function ExtratoRevisaoTab({
     null,
   )
   const [gestaoCategoriasOpen, setGestaoCategoriasOpen] = useState(false)
+  const [aplicarTodas, setAplicarTodas] = useState(false)
+  const [resumoLote, setResumoLote] = useState<string | null>(null)
 
   // Estados de resolução
   const [resolvendo, setResolvendo] = useState(false)
@@ -113,6 +128,8 @@ export function ExtratoRevisaoTab({
     setDescricao(item.descricao)
     setObservacao('')
     setFornecedor('')
+    setAplicarTodas(false)
+    setResumoLote(null)
 
     if (acao === 'baixar') {
       setSelectedMemberId(item.candidatos_json?.[0]?.id || '')
@@ -145,6 +162,7 @@ export function ExtratoRevisaoTab({
     try {
       setResolvendo(true)
 
+      const aplicarLote = aplicarTodas
       let res
       if (modalAcao === 'baixar') {
         if (!selectedMemberId) {
@@ -159,6 +177,7 @@ export function ExtratoRevisaoTab({
           revisao_id: selectedItem.id,
           acao: 'baixar_mensalidade',
           member_id: selectedMemberId,
+          aplicar_todas_iguais: aplicarLote,
         })
       } else if (modalAcao === 'receita') {
         res = await resolverExtratoRevisao({
@@ -168,6 +187,7 @@ export function ExtratoRevisaoTab({
           subcategoria_id: subId || undefined,
           descricao: descricao.trim() || undefined,
           observacao: observacao.trim() || undefined,
+          aplicar_todas_iguais: aplicarLote,
         })
       } else if (modalAcao === 'despesa') {
         res = await resolverExtratoRevisao({
@@ -178,12 +198,14 @@ export function ExtratoRevisaoTab({
           fornecedor: fornecedor.trim() || undefined,
           descricao: descricao.trim() || undefined,
           observacao: observacao.trim() || undefined,
+          aplicar_todas_iguais: aplicarLote,
         })
       } else if (modalAcao === 'descartar') {
         res = await resolverExtratoRevisao({
           revisao_id: selectedItem.id,
           acao: 'descartar',
           motivo: observacao.trim() || 'Descartado pelo operador',
+          aplicar_todas_iguais: aplicarLote,
         })
       }
 
@@ -191,10 +213,15 @@ export function ExtratoRevisaoTab({
         throw new Error(res?.error || 'Erro ao resolver pendência')
       }
 
-      toast({
-        title: 'Pendência resolvida!',
-        description: res.message,
-      })
+      if (res.lote) {
+        // Resumo do lote aplicado (0.0.376) — modal mostra o que foi feito
+        setResumoLote(res.message || 'Lote aplicado.')
+      } else {
+        toast({
+          title: 'Pendência resolvida!',
+          description: res.message,
+        })
+      }
 
       setSelectedItem(null)
       setModalAcao(null)
@@ -218,6 +245,13 @@ export function ExtratoRevisaoTab({
       return m.nome.toLowerCase().includes(term) || m.cpf.includes(term)
     })
     .slice(0, 30)
+
+  // 0.0.376 — outras linhas pendentes idênticas à linha aberta no modal
+  const iguaisCount = selectedItem
+    ? revisoes.filter(
+        (r) => r.id !== selectedItem.id && chaveLinhaIgual(r) === chaveLinhaIgual(selectedItem),
+      ).length
+    : 0
 
   const catSubcategories = subcategories.filter((s) => s.categoria === catId)
 
@@ -244,6 +278,23 @@ export function ExtratoRevisaoTab({
       </CardHeader>
 
       <CardContent className="p-0">
+        {/* 0.0.376 — resumo do lote aplicado */}
+        {resumoLote && (
+          <div className="mx-6 mt-4 flex items-start justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900">
+            <div className="flex items-start gap-2">
+              <Check className="h-3.5 w-3.5 mt-0.5 shrink-0 text-emerald-600" />
+              <p className="font-medium">{resumoLote}</p>
+            </div>
+            <button
+              type="button"
+              className="text-emerald-700 hover:text-emerald-900 shrink-0"
+              aria-label="Fechar resumo do lote"
+              onClick={() => setResumoLote(null)}
+            >
+              ✕
+            </button>
+          </div>
+        )}
         {revisoes.length === 0 ? (
           <div className="p-10 text-center text-slate-500 text-sm">
             Nenhuma linha pendente de revisão. Todos os extratos estão 100% conciliados!
@@ -379,6 +430,35 @@ export function ExtratoRevisaoTab({
               )}
             </DialogDescription>
           </DialogHeader>
+
+          {/* 0.0.376 — aviso de linhas idênticas pendentes + opção de aplicar em lote */}
+          {selectedItem && iguaisCount > 0 && (
+            <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0 text-amber-600" />
+                <div>
+                  <p className="font-semibold">
+                    {iguaisCount === 1
+                      ? 'Mais 1 linha idêntica'
+                      : `Mais ${iguaisCount} linhas idênticas`}
+                  </p>
+                  <p className="text-[11px] text-amber-800 mt-0.5">
+                    {iguaisCount === 1
+                      ? 'Há outra linha pendente na fila com a mesma descrição, valor e tipo.'
+                      : `Há outras ${iguaisCount} linhas pendentes na fila com a mesma descrição, valor e tipo.`}
+                  </p>
+                  <label className="flex items-center gap-2 mt-1.5 cursor-pointer select-none">
+                    <Checkbox
+                      checked={aplicarTodas}
+                      onCheckedChange={(v) => setAplicarTodas(v === true)}
+                      aria-label="Aplicar esta classificação a todas as linhas idênticas"
+                    />
+                    <span className="font-medium">Aplicar a todas</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="py-4 space-y-4">
             {modalAcao === 'baixar' && (
