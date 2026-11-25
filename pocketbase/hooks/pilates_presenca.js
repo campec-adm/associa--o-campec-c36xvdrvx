@@ -8,8 +8,8 @@
 // Regras:
 // - somente entradas (horaEntrada preenchido);
 // - só gera presença se o dia for 2ª-6ª e a hora cair em alguma faixa;
-// - fora de qualquer faixa, grava aviso em system_notifications para confirmação
-//   manual em Controle do Pilates;
+// - fora de qualquer faixa, NADA é criado (o aviso no sino foi desativado na
+//   0.0.372 — as presenças e a ausência automática seguem funcionando);
 // - procura matrícula ativa do CPF naquele dia + slot; sem matrícula, grava a
 //   presença com matrícula vazia (exibida em /pilates como entrada sem matrícula);
 // - idempotente: um access_log gera no máximo uma presença.
@@ -63,22 +63,6 @@ onRecordAfterCreateSuccess((e) => {
     return null
   }
 
-  function notificarAviso(titulo, texto) {
-    try {
-      const col = app.findCollectionByNameOrId('system_notifications')
-      const n = new Record(col)
-      n.set('tipo', 'pilates_presenca')
-      n.set('titulo', titulo)
-      n.set('mensagem', texto)
-      n.set('lida', false)
-      n.set('destinatario_perfil', '')
-      n.set('dados_json', JSON.stringify({ origem: 'pilates' }))
-      app.save(n)
-    } catch (err) {
-      console.log('[pilates_presenca] Falha ao registrar aviso:', err)
-    }
-  }
-
   // ---- lógica principal ----
   try {
     const codigo = String(log.getString('codigo') || '')
@@ -119,12 +103,7 @@ onRecordAfterCreateSuccess((e) => {
     const slot = slotDaHora(horaEntrada)
 
     if (!slot) {
-      notificarAviso(
-        'Pilates: presença não confirmada',
-        'Entrada com destino Pilates às ' +
-          (horaEntrada || '—') +
-          ' fora da faixa de aula. Confirmar presença manualmente em Controle do Pilates.',
-      )
+      // Aviso no sino desativado (0.0.372): sem notificação fora da faixa de aula
       e.next()
       return
     }

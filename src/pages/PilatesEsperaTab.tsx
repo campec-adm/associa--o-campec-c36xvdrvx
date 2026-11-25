@@ -23,6 +23,10 @@ import {
 } from '@/services/pilatesService'
 import { SLOT_BY_ID } from '@/services/pilates'
 import PilatesEsperaFormModal from '@/pages/PilatesEsperaFormModal'
+import BolaAdimplencia, {
+  useBolasAdimplencia,
+  memberIdPorCpf,
+} from '@/components/pilates/BolaAdimplencia'
 
 const DIAS_LABEL: Record<number, string> = {
   1: 'Segunda',
@@ -58,6 +62,41 @@ export default function PilatesEsperaTab({ podeMarcar }: { podeMarcar: boolean }
   const [formOpen, setFormOpen] = useState(false)
   const [editando, setEditando] = useState<PilatesEspera | null>(null)
   const [promovendoId, setPromovendoId] = useState<string | null>(null)
+  const [memberIdsPorCpf, setMemberIdsPorCpf] = useState<Record<string, string>>({})
+
+  // Bola de adimplência: pretendente sócio usa a do member vinculado (mesma
+  // regra da Agenda); não sócio fica cinza.
+  useEffect(() => {
+    let active = true
+    const cpfs = [
+      ...new Set(itens.filter((e) => !ehNaoSocio(e) && e.member_cpf).map((e) => e.member_cpf)),
+    ].filter((cpf) => memberIdsPorCpf[cpf] === undefined)
+    if (cpfs.length === 0) return
+    ;(async () => {
+      const novos: Record<string, string> = {}
+      await Promise.all(
+        cpfs.map(async (cpf) => {
+          novos[cpf] = (await memberIdPorCpf(cpf)) || ''
+        }),
+      )
+      if (active) setMemberIdsPorCpf((prev) => ({ ...prev, ...novos }))
+    })()
+    return () => {
+      active = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itens])
+
+  const alvosAdimplencia = itens
+    .filter((e) => !ehNaoSocio(e) && memberIdsPorCpf[e.member_cpf])
+    .map((e) => ({ key: e.id, memberId: memberIdsPorCpf[e.member_cpf] }))
+  const bolas = useBolasAdimplencia(alvosAdimplencia, [alvosAdimplencia])
+  const bolaDe = (e: PilatesEspera) => {
+    if (ehNaoSocio(e)) return 'cinza'
+    const mid = memberIdsPorCpf[e.member_cpf]
+    if (!mid) return 'cinza'
+    return bolas[e.id] || 'cinza'
+  }
 
   const carregar = useCallback(async () => {
     setCarregando(true)
@@ -187,7 +226,10 @@ export default function PilatesEsperaTab({ podeMarcar }: { podeMarcar: boolean }
                     return (
                       <TableRow key={e.id}>
                         <TableCell className="font-medium text-slate-800">
-                          {e.member_nome || '—'}
+                          <span className="flex items-center gap-2">
+                            <BolaAdimplencia nivel={bolaDe(e)} />
+                            {e.member_nome || '—'}
+                          </span>
                           {naoSocio && (
                             <Badge variant="outline" className="ml-2 text-[10px]">
                               não sócio

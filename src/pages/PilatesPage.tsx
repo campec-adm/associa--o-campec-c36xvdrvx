@@ -58,6 +58,10 @@ import {
 import { nameMatches } from '@/services/accessSearch'
 import PilatesEsperaTab from '@/pages/PilatesEsperaTab'
 import PilatesEsperaFormModal from '@/pages/PilatesEsperaFormModal'
+import BolaAdimplencia, {
+  useBolasAdimplencia,
+  type BolaAdimplenciaNivel,
+} from '@/components/pilates/BolaAdimplencia'
 import {
   aplicarPerdaPorFaltas,
   buscarSocios,
@@ -171,6 +175,18 @@ export default function PilatesPage() {
   const [obsTexto, setObsTexto] = useState('')
   const [esperaOpen, setEsperaOpen] = useState(false)
   const [esperaFormOpen, setEsperaFormOpen] = useState(false)
+
+  // Bola de adimplência (verde/vermelho/cinza) por member — mesma regra da Agenda
+  const alvosAdimplencia = useMemo(
+    () =>
+      matriculas.map((m) => ({
+        key: m.id,
+        memberId: m.member || null,
+      })),
+    [matriculas],
+  )
+  const bolas = useBolasAdimplencia(alvosAdimplencia, [matriculas])
+  const bolaDe = (l: LinhaAluno): BolaAdimplenciaNivel => bolas[l.matricula.id] || 'cinza'
 
   const dataRef = dataLocal()
   const podeMarcarHoje = (() => {
@@ -588,6 +604,7 @@ export default function PilatesPage() {
                       className="flex items-center justify-between gap-2 rounded px-2 py-1 hover:bg-slate-50"
                     >
                       <div className="flex min-w-0 items-center gap-2">
+                        <BolaAdimplencia nivel={bolaDe(l)} />
                         <IndicadoresPresenca
                           estado={l.estado}
                           faltas={l.faltas}
@@ -681,6 +698,7 @@ export default function PilatesPage() {
                     className="flex items-center justify-between gap-2 rounded px-2 py-1 hover:bg-slate-50"
                   >
                     <div className="flex min-w-0 items-center gap-2">
+                      <BolaAdimplencia nivel={bolaDe(l)} />
                       <IndicadoresPresenca
                         estado={l.estado}
                         faltas={l.faltas}
@@ -760,12 +778,17 @@ export default function PilatesPage() {
                     onToggleManual={() => toggleManual(l)}
                     busy={busyId === l.matricula.id}
                   />
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-slate-800">{l.matricula.member_nome}</p>
-                    <p className="text-xs text-slate-500">
-                      {PILATES_DIAS.find((d) => d.valor === l.matricula.dia_semana)?.label} ·{' '}
-                      {slotLabel(l.matricula.slot)} · {l.faltas} falta(s) no mês
-                    </p>
+                  <div className="min-w-0 flex items-center gap-2">
+                    <BolaAdimplencia nivel={bolaDe(l)} />
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-slate-800">
+                        {l.matricula.member_nome}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {PILATES_DIAS.find((d) => d.valor === l.matricula.dia_semana)?.label} ·{' '}
+                        {slotLabel(l.matricula.slot)} · {l.faltas} falta(s) no mês
+                      </p>
+                    </div>
                   </div>
                 </div>
                 {l.matricula.observacao && (
