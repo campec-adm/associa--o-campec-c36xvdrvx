@@ -325,6 +325,45 @@ export const NewLegalCaseModal: React.FC<NewLegalCaseModalProps> = ({
                 <AdimplenciaBadge statusInfo={adimplencia} loading={loadingAdimplencia} />
               </div>
             )}
+
+            {/* Aviso de Carência (180 dias da adesão) se associado selecionado */}
+            {selectedMember &&
+              (() => {
+                if (!selectedMember.adesao) return null
+                const [aAno, aMes, aDia] = selectedMember.adesao.split('-').map(Number)
+                if (!aAno || !aMes || !aDia) return null
+                const dataAdesao = new Date(aAno, aMes - 1, aDia, 0, 0, 0, 0)
+                const hojeMid = new Date()
+                hojeMid.setHours(0, 0, 0, 0)
+                const diasDecorridos = Math.floor(
+                  (hojeMid.getTime() - dataAdesao.getTime()) / (1000 * 60 * 60 * 24),
+                )
+                if (diasDecorridos < 0) return null
+                const diasFaltam = 180 - diasDecorridos
+                if (diasFaltam > 0) {
+                  return (
+                    <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <UserCheck className="h-4 w-4 text-teal-700" />
+                        <span className="text-xs text-slate-600">Carência (180 dias):</span>
+                      </div>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 px-2.5 py-0.5 text-[11px] font-medium text-amber-900">
+                        ⚠️ Carência não cumprida — faltam {diasFaltam}{' '}
+                        {diasFaltam === 1 ? 'dia' : 'dias'}
+                      </span>
+                    </div>
+                  )
+                }
+                return (
+                  <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <UserCheck className="h-4 w-4 text-teal-700" />
+                      <span className="text-xs text-slate-600">Carência (180 dias):</span>
+                    </div>
+                    <span className="text-[11px] text-slate-400">Carência cumprida</span>
+                  </div>
+                )
+              })()}
           </div>
 
           {/* Seção 2: Campos de Controle Administrativo */}
