@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-24T12:59:32.255Z",
+  "generatedAt": "2026-11-25T13:57:54.539Z",
   "collections": [
     {
       "name": "users",
@@ -4571,7 +4571,7 @@
         {
           "name": "member",
           "type": "relation",
-          "required": true,
+          "required": false,
           "system": false,
           "collectionRef": "members"
         },
@@ -4619,6 +4619,30 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "telefone",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "email",
+          "type": "email",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status_interessado",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": [
+            "nao_associado",
+            "aguardando_associacao",
+            "aguardando_exclusao",
+            "excluido"
+          ]
         }
       ],
       "indexes": [

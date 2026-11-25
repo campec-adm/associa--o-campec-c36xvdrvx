@@ -85,6 +85,23 @@ export interface PilatesPresenca {
   member_nome?: string
 }
 
+export type StatusInteressado =
+  | 'nao_associado'
+  | 'aguardando_associacao'
+  | 'aguardando_exclusao'
+  | 'excluido'
+
+export const STATUS_INTERESSADO_LABELS: Record<StatusInteressado, string> = {
+  nao_associado: 'Não associado',
+  aguardando_associacao: 'Aguardando associação',
+  aguardando_exclusao: 'Aguardando exclusão',
+  excluido: 'Excluído',
+}
+
+export const STATUS_INTERESSADO_OPTIONS = (
+  Object.keys(STATUS_INTERESSADO_LABELS) as StatusInteressado[]
+).map((v) => ({ valor: v, label: STATUS_INTERESSADO_LABELS[v] }))
+
 export interface PilatesEspera {
   id: string
   member: string
@@ -93,7 +110,16 @@ export interface PilatesEspera {
   dia_semana: number
   slot: string
   status: 'aguardando' | 'promovido' | 'desistente'
+  /** Campos próprios do pretendente NÃO sócio (member vazio). */
+  telefone?: string
+  email?: string
+  status_interessado?: StatusInteressado
   created: string
+}
+
+/** Registro é de pretendente não sócio quando não há vínculo com member. */
+export function ehNaoSocio(e: Pick<PilatesEspera, 'member'>): boolean {
+  return !e.member
 }
 
 /** Alerta de faltas: 3 = aviso, > 4 = perde o horário. */

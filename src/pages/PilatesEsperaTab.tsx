@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import pb from '@/lib/pocketbase/client'
-import { Badge } from '@/components/ui/badge'
+import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Card, CardContent } from '@/components/ui/card'
 import {
   Table,
   TableBody,
@@ -11,290 +10,259 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { Pencil, UserPlus, UserCheck, UserX } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
-import { CalendarDays, Clock, Mail, Phone, RefreshCw, UserCheck, UserX } from 'lucide-react'
-import { formatCpf, normalizeCpf } from '@/lib/cpf'
-import { PILATES_DIAS, SLOT_BY_ID, type PilatesEspera } from '@/services/pilates'
+import { formatCpf } from '@/lib/cpf'
+import { ehNaoSocio, STATUS_INTERESSADO_LABELS, type PilatesEspera } from '@/services/pilates'
 import {
-  contatoPorCpf,
-  listEspera,
-  removerDaEspera,
+  listarEspera,
   promoverDaEspera,
+  desistirDaEspera,
+  contatoPorCpf,
 } from '@/services/pilatesService'
+import PilatesEsperaFormModal from '@/pages/PilatesEsperaFormModal'
 
-interface LinhaEspera {
-  espera: PilatesEspera
-  contato?: { telefone: string; email: string }
+const DIAS_LABEL: Record<number, string> = {
+  1: 'Segunda',
+  2: 'Terça',
+  3: 'Quarta',
+  4: 'Quinta',
+  5: 'Sexta',
 }
 
-const ORDEM_DIA = [1, 2, 3, 4, 5]
-
-function diaLabel(dia: number): string {
-  return PILATES_DIAS.find((d) => d.valor === dia)?.label ?? `Dia ${dia}`
+function badgeStatusInteressado(status?: PilatesEspera['status_interessado']) {
+  if (!status) return null
+  const cor =
+    status === 'excluido'
+      ? 'bg-red-100 text-red-800 border-red-200'
+      : status === 'aguardando_associacao'
+        ? 'bg-amber-100 text-amber-800 border-amber-200'
+        : status === 'aguardando_exclusao'
+          ? 'bg-orange-100 text-orange-800 border-orange-200'
+          : 'bg-slate-100 text-slate-700 border-slate-200'
+  return (
+    <Badge variant="outline" className={`text-[11px] ${cor}`}>
+      {STATUS_INTERESSADO_LABELS[status]}
+    </Badge>
+  )
 }
 
-function slotTexto(slot: string): string {
-  const s = SLOT_BY_ID[slot]
-  return s ? `${s.inicio} às ${s.fim}` : slot
-}
-
-/** Aba "Lista de Espera" — pretendentes aguardando vaga (somente leitura + ações). */
-export default function PilatesEsperaTab({
-  podeMarcar,
-  recarregarPai,
-}: {
-  podeMarcar: boolean
-  recarregarPai: () => Promise<void> | void
-}) {
+/** Aba "Lista de Espera" da tela /pilates (0.0.368: aceita não sócios). */
+export default function PilatesEsperaTab({ podeMarcar }: { podeMarcar: boolean }) {
   const { toast } = useToast()
-  const [loading, setLoading] = useState(true)
-  const [linhas, setLinhas] = useState<LinhaEspera[]>([])
-  const [busyId, setBusyId] = useState<string | null>(null)
-  const [alvoAcao, setAlvoAcao] = useState<{
-    linha: LinhaEspera
-    tipo: 'promover' | 'desistir'
-  } | null>(null)
+  const [itens, setItens] = useState<PilatesEspera[]>([])
+  const [carregando, setCarregando] = useState(true)
+  const [contatos, setContatos] = useState<Record<string, { telefone: string; email: string }>>({})
+  const [formOpen, setFormOpen] = useState(false)
+  const [editando, setEditando] = useState<PilatesEspera | null>(null)
+  const [promovendoId, setPromovendoId] = useState<string | null>(null)
 
   const carregar = useCallback(async () => {
-    setLoading(true)
+    setCarregando(true)
     try {
-      const lista = await listEspera()
-      const contatos = await contatoPorCpf(lista.map((e) => e.member_cpf))
-      setLinhas(
-        lista.map((e) => ({
-          espera: e,
-          contato: contatos[normalizeCpf(e.member_cpf)],
-        })),
-      )
+      const lista = await listarEspera()
+      setItens(lista)
     } catch (err) {
-      console.warn('[pilates] Erro ao carregar lista de espera:', err)
-      setLinhas([])
+      console.error('Erro ao carregar lista de espera:', err)
+      toast({
+        title: 'Erro',
+        description: 'Não foi possível carregar a lista de espera.',
+        variant: 'destructive',
+      })
     } finally {
-      setLoading(false)
+      setCarregando(false)
     }
-  }, [])
+  }, [toast])
 
   useEffect(() => {
     carregar()
   }, [carregar])
 
-  const ordenadas = useMemo(
-    () =>
-      [...linhas].sort(
-        (a, b) =>
-          ORDEM_DIA.indexOf(a.espera.dia_semana) - ORDEM_DIA.indexOf(b.espera.dia_semana) ||
-          (SLOT_BY_ID[a.espera.slot]?.inicio ?? a.espera.slot).localeCompare(
-            SLOT_BY_ID[b.espera.slot]?.inicio ?? b.espera.slot,
-          ),
-      ),
-    [linhas],
-  )
+  // Contato de sócios vem do cadastro (por CPF); não sócio usa os campos próprios
+  useEffect(() => {
+    const cpfsSocios = itens.filter((e) => !ehNaoSocio(e) && e.member_cpf).map((e) => e.member_cpf)
+    if (cpfsSocios.length === 0) return
+    let active = true
+    contatoPorCpf(cpfsSocios).then((c) => {
+      if (active) setContatos(c)
+    })
+    return () => {
+      active = false
+    }
+  }, [itens])
 
-  const confirmar = async () => {
-    if (!alvoAcao) return
-    const { linha, tipo } = alvoAcao
-    setBusyId(linha.espera.id)
-    setAlvoAcao(null)
+  const promover = async (registro: PilatesEspera) => {
+    if (promovendoId) return
+    setPromovendoId(registro.id)
     try {
-      if (tipo === 'desistir') {
-        await removerDaEspera(linha.espera.id)
+      const r = await promoverDaEspera(registro.id)
+      if (r.ok && 'adesaoEncaminhada' in r && r.adesaoEncaminhada) {
         toast({
-          title: 'Desistência registrada',
-          description: `${linha.espera.member_nome} saiu da fila de espera.`,
+          title: 'Pedido de adesão encaminhado',
+          description:
+            'Pretendente não sócio: registre/acompanhe a ficha de adesão. Ele só inicia o pilates após a aprovação.',
         })
+      } else if (r.ok) {
+        toast({ title: 'Sócio matriculado no horário' })
       } else {
-        const cap = SLOT_BY_ID[linha.espera.slot]?.capacidade ?? 0
-        const res = await pb.collection('pilates_matriculas').getList(1, 0, {
-          filter: `dia_semana = ${linha.espera.dia_semana} && slot = '${linha.espera.slot}' && status = 'ativo'`,
-          requestKey: null,
-        })
-        const prom = await promoverDaEspera(linha.espera, res.totalItems, cap)
-        toast(
-          prom
-            ? {
-                title: 'Sócio promovido',
-                description: `${linha.espera.member_nome} foi matriculado no horário.`,
-              }
-            : {
-                title: 'Turma cheia',
-                description: 'Não há vaga para promover agora.',
-                variant: 'destructive',
-              },
-        )
-        if (prom) await recarregarPai()
+        toast({ title: 'Turma cheia', description: r.erro, variant: 'destructive' })
       }
       await carregar()
     } catch (err) {
-      console.warn('[pilates] Erro na ação da lista de espera:', err)
-      toast({
-        title: 'Erro',
-        description: 'Não foi possível concluir a ação.',
-        variant: 'destructive',
-      })
+      const msg = err instanceof Error ? err.message : 'Não foi possível promover.'
+      toast({ title: 'Erro', description: msg, variant: 'destructive' })
     } finally {
-      setBusyId(null)
+      setPromovendoId(null)
     }
   }
 
-  if (loading) {
-    return (
-      <Card>
-        <CardContent className="py-8 text-center text-sm text-slate-400">
-          Carregando lista de espera…
-        </CardContent>
-      </Card>
-    )
+  const desistir = async (registro: PilatesEspera) => {
+    try {
+      await desistirDaEspera(registro.id)
+      toast({ title: 'Marcado como desistente' })
+      await carregar()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Não foi possível atualizar.'
+      toast({ title: 'Erro', description: msg, variant: 'destructive' })
+    }
   }
 
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-          <CalendarDays className="h-4 w-4 text-slate-500" /> Lista de espera — pretendentes
-          aguardando vaga
-          <Badge variant="secondary">{ordenadas.length}</Badge>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="ml-auto"
-            onClick={carregar}
-            disabled={loading}
-          >
-            <RefreshCw className="mr-1 h-3 w-3" /> Atualizar
-          </Button>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        {ordenadas.length === 0 ? (
-          <p className="text-sm text-slate-400">Nenhum pretendente aguardando vaga.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Nome</TableHead>
-                  <TableHead>CPF</TableHead>
-                  <TableHead>Dia da semana</TableHead>
-                  <TableHead>Horário de preferência</TableHead>
-                  <TableHead>Contato (sócio)</TableHead>
-                  {podeMarcar && <TableHead className="text-right">Ações</TableHead>}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {ordenadas.map((l) => (
-                  <TableRow key={l.espera.id}>
-                    <TableCell className="font-medium text-slate-800">
-                      {l.espera.member_nome}
-                    </TableCell>
-                    <TableCell className="text-slate-600">
-                      {formatCpf(l.espera.member_cpf) || '—'}
-                    </TableCell>
-                    <TableCell>
-                      <span className="inline-flex items-center gap-1 text-slate-700">
-                        <CalendarDays className="h-3.5 w-3.5 text-slate-400" />
-                        {diaLabel(l.espera.dia_semana)}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <span className="inline-flex items-center gap-1 text-slate-700">
-                        <Clock className="h-3.5 w-3.5 text-slate-400" />
-                        {slotTexto(l.espera.slot)}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      {l.contato ? (
-                        <div className="flex flex-col text-xs text-slate-600">
-                          <span className="inline-flex items-center gap-1">
-                            <Phone className="h-3 w-3 text-slate-400" />
-                            {l.contato.telefone || '—'}
-                          </span>
-                          <span className="inline-flex items-center gap-1">
-                            <Mail className="h-3 w-3 text-slate-400" />
-                            {l.contato.email || '—'}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-xs text-slate-400">Não associado</span>
-                      )}
-                    </TableCell>
-                    {podeMarcar && (
-                      <TableCell className="text-right">
-                        <div className="flex justify-end gap-1">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={busyId === l.espera.id}
-                            onClick={() => setAlvoAcao({ linha: l, tipo: 'promover' })}
-                          >
-                            <UserCheck className="mr-1 h-3.5 w-3.5" /> Promover
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="text-rose-600"
-                            disabled={busyId === l.espera.id}
-                            onClick={() => setAlvoAcao({ linha: l, tipo: 'desistir' })}
-                          >
-                            <UserX className="mr-1 h-3.5 w-3.5" /> Desistência
-                          </Button>
-                        </div>
-                      </TableCell>
-                    )}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-      </CardContent>
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h2 className="text-base font-semibold text-slate-800">Lista de Espera</h2>
+          <p className="text-xs text-slate-500">
+            Sócios e pretendentes não sócios, ordenados por dia e horário. Não sócio promovido entra
+            com pedido de adesão antes de iniciar o pilates.
+          </p>
+        </div>
+        <Button
+          size="sm"
+          disabled={!podeMarcar}
+          onClick={() => {
+            setEditando(null)
+            setFormOpen(true)
+          }}
+        >
+          <UserPlus className="mr-1 h-4 w-4" /> Entrar na lista
+        </Button>
+      </div>
 
-      <AlertDialog
-        open={Boolean(alvoAcao)}
-        onOpenChange={(open) => {
-          if (!open) setAlvoAcao(null)
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {alvoAcao?.tipo === 'promover' ? 'Promover sócio?' : 'Registrar desistência?'}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {alvoAcao?.tipo === 'promover' ? (
-                <>
-                  {alvoAcao.linha.espera.member_nome} será matriculado no dia{' '}
-                  {diaLabel(alvoAcao.linha.espera.dia_semana)} às{' '}
-                  {slotTexto(alvoAcao.linha.espera.slot)}. A linha sai da fila de espera.
-                </>
-              ) : (
-                <>
-                  {alvoAcao?.linha.espera.member_nome} sairá da fila de espera com status
-                  &quot;desistente&quot;. Esta ação não pode ser desfeita.
-                </>
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction
-              className={alvoAcao?.tipo === 'desistir' ? 'bg-rose-600 hover:bg-rose-700' : ''}
-              onClick={confirmar}
-            >
-              {alvoAcao?.tipo === 'promover' ? 'Promover' : 'Confirmar desistência'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </Card>
+      <Card>
+        <CardContent className="p-0">
+          {carregando ? (
+            <p className="p-6 text-center text-sm text-slate-500">Carregando…</p>
+          ) : itens.length === 0 ? (
+            <p className="p-6 text-center text-sm text-slate-500">
+              Nenhum pretendente na lista de espera.
+            </p>
+          ) : (
+            <div className="overflow-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Nome</TableHead>
+                    <TableHead>CPF</TableHead>
+                    <TableHead>Status do interessado</TableHead>
+                    <TableHead>Contato</TableHead>
+                    <TableHead>Dia</TableHead>
+                    <TableHead>Horário</TableHead>
+                    <TableHead className="text-right">Ações</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {itens.map((e) => {
+                    const naoSocio = ehNaoSocio(e)
+                    const contato = naoSocio
+                      ? { telefone: e.telefone || '', email: e.email || '' }
+                      : contatos[e.member_cpf] || { telefone: '', email: '' }
+                    return (
+                      <TableRow key={e.id}>
+                        <TableCell className="font-medium text-slate-800">
+                          {e.member_nome || '—'}
+                          {naoSocio && (
+                            <Badge variant="outline" className="ml-2 text-[10px]">
+                              não sócio
+                            </Badge>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-slate-600">{formatCpf(e.member_cpf)}</TableCell>
+                        <TableCell>
+                          {naoSocio ? (
+                            badgeStatusInteressado(e.status_interessado)
+                          ) : (
+                            <span className="text-xs text-slate-400">sócio</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-xs text-slate-600">
+                          {contato.telefone && <div>{contato.telefone}</div>}
+                          {contato.email && <div className="text-slate-400">{contato.email}</div>}
+                          {!contato.telefone && !contato.email && '—'}
+                        </TableCell>
+                        <TableCell className="text-slate-600">{DIAS_LABEL[e.dia_semana]}</TableCell>
+                        <TableCell className="text-slate-600">{e.slot}</TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-1">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              title="Editar contato e status"
+                              disabled={!podeMarcar}
+                              onClick={() => {
+                                setEditando(e)
+                                setFormOpen(true)
+                              }}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              <span className="sr-only">Editar</span>
+                            </Button>
+                            {e.status === 'aguardando' && (
+                              <>
+                                <Button
+                                  size="sm"
+                                  title={
+                                    naoSocio
+                                      ? 'Encaminhar pedido de adesão'
+                                      : 'Matricular no horário'
+                                  }
+                                  disabled={!podeMarcar || promovendoId === e.id}
+                                  onClick={() => promover(e)}
+                                >
+                                  <UserCheck className="mr-1 h-3.5 w-3.5" />
+                                  Promover
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  title="Desistir da vaga"
+                                  disabled={!podeMarcar}
+                                  onClick={() => desistir(e)}
+                                >
+                                  <UserX className="h-3.5 w-3.5" />
+                                  <span className="sr-only">Desistir</span>
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <PilatesEsperaFormModal
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        registro={editando}
+        podeMarcar={podeMarcar}
+        onSalvo={carregar}
+      />
+    </div>
   )
 }

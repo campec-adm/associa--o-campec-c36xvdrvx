@@ -13,6 +13,7 @@ import type {
   PilatesMatricula,
   PilatesPresenca,
   PilatesEspera,
+  StatusInteressado,
 } from '@/services/pilates'
 import type { AdimplenciaStatus } from '@/services/legalCases'
 import { batchGetMemberAdimplencia } from '@/services/legalCases'
@@ -420,31 +421,69 @@ export async function matricular(input: {
   return { ok: true, matricula: created as unknown as PilatesMatricula }
 }
 
-/** Entrar na lista de espera do horário (turma cheia). */
+/**
+ * Entrar na lista de espera do horário.
+ * Aceita sócio (memberId preenchido — contato puxado do cadastro como antes) e
+ * pretendente NÃO sócio (sem member: nome, CPF, telefone, e-mail e status do
+ * interessado ficam no próprio registro).
+ */
 export async function entrarListaEspera(input: {
-  memberId: string
+  memberId?: string
   nome: string
   cpf: string
   diaSemana: number
   slot: string
+  telefone?: string
+  email?: string
+  statusInteressado?: StatusInteressado
 }): Promise<PilatesEspera> {
-  if (!input.memberId) throw new Error('Somente sócios podem entrar na lista de espera.')
+  if (!SLOT_BY_ID[input.slot]) throw new Error('Horário inválido.')
+  if (input.diaSemana < 1 || input.diaSemana > 5) throw new Error('Dia inválido (2ª a 6ª-feira).')
+  const cpfNorm = normalizeCpf(input.cpf || '')
+  if (!cpfNorm) throw new Error('CPF do pretendente é obrigatório.')
+  const socio = Boolean(input.memberId)
+
+  // Duplicidade: mesmo CPF (sócio OU não sócio) já aguardando neste dia/horário.
   const existente = await pb.collection('pilates_espera').getList(1, 1, {
-    filter: `member = '${input.memberId}' && dia_semana = ${input.diaSemana} && slot = '${input.slot}' && status = 'aguardando'`,
+    filter: `member_cpf = '${cpfNorm}' && dia_semana = ${input.diaSemana} && slot = '${input.slot}' && status = 'aguardando'`,
     requestKey: null,
   })
   if (existente.totalItems > 0) {
-    throw new Error('Sócio já está na lista de espera deste horário.')
+    throw new Error('Pretendente já está na lista de espera deste horário.')
   }
+
   const created = await pb.collection('pilates_espera').create({
-    member: input.memberId,
+    member: input.memberId || '',
     member_nome: input.nome.trim().toUpperCase(),
-    member_cpf: normalizeCpf(input.cpf || ''),
+    member_cpf: cpfNorm,
     dia_semana: input.diaSemana,
     slot: input.slot,
     status: 'aguardando',
+    telefone: socio ? '' : (input.telefone || '').trim(),
+    email: socio ? '' : (input.email || '').trim(),
+    status_interessado: socio ? 'nao_associado' : input.statusInteressado || 'nao_associado',
   })
   return created as unknown as PilatesEspera
+}
+
+/**
+ * Edita os dados do pretendente na fila (sócio OU não sócio): contato e status
+ * do interessado. Campos de dia/horário/matriculador não mudam por aqui.
+ */
+export async function editarPretendente(
+  esperaId: string,
+  dados: {
+    telefone?: string
+    email?: string
+    statusInteressado?: StatusInteressado
+  },
+): Promise<void> {
+  const patch: Record<string, unknown> = {}
+  if (dados.telefone !== undefined) patch.telefone = dados.telefone.trim()
+  if (dados.email !== undefined) patch.email = dados.email.trim()
+  if (dados.statusInteressado) patch.status_interessado = dados.statusInteressado
+  if (Object.keys(patch).length === 0) return
+  await pb.collection('pilates_espera').update(esperaId, patch)
 }
 
 /** Promove um sócio da fila de espera (qualquer posição) quando a vaga abre. */
