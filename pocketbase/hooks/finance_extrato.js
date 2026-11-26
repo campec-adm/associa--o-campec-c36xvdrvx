@@ -103,10 +103,59 @@ routerAdd(
       })
     }
 
+    // 0.0.381 — ÍNDICE DE HERANÇA POR DESCRIÇÃO NORMALIZADA
+    // Lançamentos anteriores classificados (com categoria/subcategoria) viram uma
+    // memória: uma linha nova cuja descrição, normalizada, seja igual à de um
+    // lançamento anterior herda a categoria e a subcategoria dele. Preferência
+    // por lançamentos do MESMO tipo (entrada herda de entrada); se não houver,
+    // aceita o tipo oposto. A normalização é a MESMA do recurso de lote do modal
+    // de classificação ("Aplicar a todas", v0.0.376) e do preview
+    // (normalizeTextComp).
+    const categoriasHerancaIndex = {}
+    const registrarHeranca = function (descNorm, tx) {
+      if (!descNorm) return
+      const catRelId = tx.getString('categoria_rel')
+      if (!catRelId) return
+      if (!categoriasHerancaIndex[descNorm]) {
+        categoriasHerancaIndex[descNorm] = {}
+      }
+      const bucket = categoriasHerancaIndex[descNorm]
+      const tipo = tx.getString('tipo') === 'saida' ? 'saida' : 'entrada'
+      if (bucket[tipo]) return
+      bucket[tipo] = {
+        categoria_rel: catRelId,
+        subcategoria_rel: tx.getString('subcategoria_rel') || '',
+        categoria_nome: tx.getString('categoria') || '',
+      }
+    }
+    try {
+      const txsClassif = $app.findRecordsByFilter(
+        'finance_transactions',
+        'categoria_rel != ""',
+        '',
+        10000,
+        0,
+      )
+      for (let hIdx = 0; hIdx < txsClassif.length; hIdx++) {
+        const tx = txsClassif[hIdx]
+        registrarHeranca(normalizeTextComp(tx.getString('descricao')), tx)
+      }
+    } catch (eHeranca) {
+      console.warn('[finance_extrato] Erro ao montar índice de herança:', eHeranca)
+    }
+
+    const buscarHeranca = function (descNorm, tipo) {
+      if (!descNorm) return null
+      const bucket = categoriasHerancaIndex[descNorm]
+      if (!bucket) return null
+      return bucket[tipo] || bucket['entrada'] || bucket['saida'] || null
+    }
+
     const previewLinhas = []
     let totalDuplicadas = 0
     let totalEntradas = 0
     let totalSaidas = 0
+    let totalHerdadas = 0
 
     for (let idx = 0; idx < linhas.length; idx++) {
       const item = linhas[idx]
@@ -218,6 +267,16 @@ routerAdd(
             classificacao = 'nao_identificada'
           }
         }
+
+        // 0.0.381 — HERANÇA POR DESCRIÇÃO NORMALIZADA: sem CPF/nome casado,
+        // herdar a categoria de lançamentos anteriores com a mesma descrição
+        // normalizada (mesma normalização do recurso de lote v0.0.376).
+        if (classificacao === 'nao_identificada' && candidatos.length === 0) {
+          if (buscarHeranca(descNorm, 'entrada')) {
+            classificacao = 'herdada'
+            totalHerdadas++
+          }
+        }
       }
 
       previewLinhas.push({
@@ -231,6 +290,7 @@ routerAdd(
         classificacao: isDuplicada ? 'duplicada' : classificacao,
         candidatos: candidatos,
         candidatoEscolhidoId: candidatos.length === 1 ? candidatos[0].id : null,
+        categoriaHerdada: classificacao === 'herdada' && !isDuplicada ? true : false,
       })
     }
 
@@ -329,11 +389,58 @@ routerAdd(
     const revCol = $app.findCollectionByNameOrId('finance_extrato_revisao')
     const paymentsCol = $app.findCollectionByNameOrId('payments')
 
+    // 0.0.381 — ÍNDICE DE HERANÇA POR DESCRIÇÃO NORMALIZADA
+    // Lançamentos anteriores classificados (com categoria/subcategoria) viram uma
+    // memória: uma linha nova cuja descrição, normalizada, seja igual à de um
+    // lançamento anterior herda a categoria e a subcategoria dele.
+    // A normalização é a MESMA do recurso de lote do modal de classificação
+    // ("Aplicar a todas", v0.0.376) e do preview (normalizeTextComp).
+    // Precedência mantida: baixa de mensalidade (entrada c/ associado) e casamento
+    // com despesas recorrentes (saídas) continuam avaliados ANTES da herança.
+    const categoriasHerancaIndex = {}
+    const subcategoriasHerancaIndex = {}
+    try {
+      const txsClassif = $app.findRecordsByFilter(
+        'finance_transactions',
+        'categoria_rel != ""',
+        '',
+        10000,
+        0,
+      )
+      for (let hIdx = 0; hIdx < txsClassif.length; hIdx++) {
+        const tx = txsClassif[hIdx]
+        const descNormTx = normalizeTextComp(tx.getString('descricao'))
+        if (!descNormTx) continue
+        const catRelId = tx.getString('categoria_rel')
+        const subRelId = tx.getString('subcategoria_rel')
+        if (!catRelId) continue
+        if (!categoriasHerancaIndex[descNormTx]) {
+          categoriasHerancaIndex[descNormTx] = {
+            categoria_rel: catRelId,
+            subcategoria_rel: '',
+            categoria_nome: tx.getString('categoria') || '',
+          }
+        }
+        if (subRelId) {
+          const atual = categoriasHerancaIndex[descNormTx]
+          if (!atual.subcategoria_rel) {
+            atual.subcategoria_rel = subRelId
+            atual.categoria_nome = tx.getString('categoria') || ''
+          } else if (atual.subcategoria_rel !== subRelId) {
+            atual.subcategoria_rel = ''
+          }
+        }
+      }
+    } catch (eHeranca) {
+      console.warn('[finance_extrato] Erro ao montar índice de herança:', eHeranca)
+    }
+
     let aplicadasCount = 0
     let duplicadasPuladasCount = 0
     let mensalidadesBaixadasCount = 0
     let despesasPendentesCount = 0
     let revisoesCriadasCount = 0
+    let herdadasCount = 0
 
     for (let i = 0; i < linhas.length; i++) {
       const item = linhas[i]
@@ -631,34 +738,59 @@ routerAdd(
             aplicadasCount++
           }
         } else {
-          // Linha incerta ou não identificada -> Vai para finance_extrato_revisao
-          const rev = new Record(revCol)
-          rev.set('conta', contaId)
-          rev.set('tipo', 'entrada')
-          rev.set('valor', valor)
-          rev.set('data', dataIso)
-          rev.set('descricao', descricao)
-          rev.set('extrato_fingerprint', fingerprint)
-          rev.set('status', 'pendente')
-          rev.set('motivo_revisao', classificacao === 'incerta' ? 'incerta' : 'nao_identificada')
-          if (Array.isArray(item.candidatos) && item.candidatos.length > 0) {
-            rev.set('candidatos_json', item.candidatos)
-          }
-          $app.save(rev)
+          // 0.0.381 — HERANÇA POR DESCRIÇÃO NORMALIZADA: sem casamento com
+          // associado, a entrada herda a categoria/subcategoria de lançamentos
+          // anteriores classificados com a MESMA descrição normalizada (regra do
+          // lote v0.0.376). Sem correspondência, segue para Pendentes de Revisão.
+          const herdado = buscarHeranca(normalizeTextComp(descricao), 'entrada')
 
-          revisoesCriadasCount++
-          aplicadasCount++
+          if (herdado) {
+            const ftx = new Record(txCol)
+            ftx.set('conta', contaId)
+            ftx.set('tipo', 'entrada')
+            ftx.set('valor', valor)
+            ftx.set('data', dataIso)
+            ftx.set('descricao', descricao)
+            ftx.set('origem', 'extrato')
+            ftx.set('extrato_fingerprint', fingerprint)
+            ftx.set('categoria_rel', herdado.categoria_rel)
+            if (herdado.subcategoria_rel) ftx.set('subcategoria_rel', herdado.subcategoria_rel)
+            if (herdado.categoria_nome) ftx.set('categoria', herdado.categoria_nome)
+            $app.save(ftx)
+
+            herdadasCount++
+            aplicadasCount++
+          } else {
+            // Linha incerta ou não identificada -> Vai para finance_extrato_revisao
+            const rev = new Record(revCol)
+            rev.set('conta', contaId)
+            rev.set('tipo', 'entrada')
+            rev.set('valor', valor)
+            rev.set('data', dataIso)
+            rev.set('descricao', descricao)
+            rev.set('extrato_fingerprint', fingerprint)
+            rev.set('status', 'pendente')
+            rev.set('motivo_revisao', classificacao === 'incerta' ? 'incerta' : 'nao_identificada')
+            if (Array.isArray(item.candidatos) && item.candidatos.length > 0) {
+              rev.set('candidatos_json', item.candidatos)
+            }
+            $app.save(rev)
+
+            revisoesCriadasCount++
+            aplicadasCount++
+          }
         }
       }
     }
 
     return e.json(200, {
       success: true,
-      message: `Importação processada com sucesso: ${aplicadasCount} movimentações processadas (${mensalidadesBaixadasCount} competências quitadas, ${despesasPendentesCount} despesas para classificação, ${revisoesCriadasCount} entradas na fila de revisão, ${duplicadasPuladasCount} duplicadas ignoradas).`,
+      message: `Importação processada com sucesso: ${aplicadasCount} movimentações processadas (${mensalidadesBaixadasCount} competências quitadas, ${despesasPendentesCount} despesas para classificação, ${herdadasCount} entradas herdadas de lançamentos anteriores, ${revisoesCriadasCount} entradas na fila de revisão, ${duplicadasPuladasCount} duplicadas ignoradas).`,
       aplicadasCount: aplicadasCount,
       mensalidadesBaixadasCount: mensalidadesBaixadasCount,
       despesasPendentesCount: despesasPendentesCount,
       revisoesCriadasCount: revisoesCriadasCount,
+      herdadasCount: herdadasCount,
       duplicadasPuladasCount: duplicadasPuladasCount,
     })
   },

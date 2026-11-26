@@ -587,7 +587,7 @@ export interface ExtratoPreviewItem {
   tipo: 'entrada' | 'saida'
   fingerprint: string
   isDuplicada: boolean
-  classificacao: 'casada' | 'incerta' | 'nao_identificada' | 'despesa' | 'duplicada'
+  classificacao: 'casada' | 'incerta' | 'nao_identificada' | 'despesa' | 'duplicada' | 'herdada'
   candidatos: Array<{
     id: string
     nome: string
@@ -598,6 +598,8 @@ export interface ExtratoPreviewItem {
   }>
   candidatoEscolhidoId: string | null
   forcarBaixa?: boolean
+  /** 0.0.381 — entrada herda categoria/subcategoria de lançamento anterior com a mesma descrição normalizada. */
+  categoriaHerdada?: boolean
 }
 
 export interface ExtratoPreviewResponse {
@@ -638,6 +640,8 @@ export interface ExtratoConfirmarResponse {
   mensalidadesBaixadasCount: number
   despesasPendentesCount: number
   revisoesCriadasCount: number
+  /** 0.0.381 — entradas que herdaram categoria de lançamentos anteriores (descrição normalizada). */
+  herdadasCount: number
   duplicadasPuladasCount: number
   error?: string
 }

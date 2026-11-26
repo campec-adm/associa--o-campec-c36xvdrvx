@@ -97,6 +97,7 @@ export function ExtratoImportModal({
     despesas: number
     revisoes: number
     duplicadas: number
+    herdadas: number
   } | null>(null)
 
   useEffect(() => {
@@ -300,6 +301,7 @@ export function ExtratoImportModal({
         despesas: res.despesasPendentesCount,
         revisoes: res.revisoesCriadasCount,
         duplicadas: res.duplicadasPuladasCount,
+        herdadas: res.herdadasCount || 0,
       })
       setStep('result')
       onSuccess()
@@ -588,6 +590,13 @@ export function ExtratoImportModal({
                               </Badge>
                             ) : linha.classificacao === 'casada' ? (
                               <Badge className="bg-emerald-600 text-white">Casada</Badge>
+                            ) : linha.classificacao === 'herdada' ? (
+                              <Badge
+                                variant="outline"
+                                className="bg-teal-50 text-teal-700 border-teal-300"
+                              >
+                                Categoria herdada
+                              </Badge>
                             ) : linha.classificacao === 'incerta' ? (
                               <Badge className="bg-amber-500 text-white">
                                 Incerta ({linha.candidatos.length})
@@ -614,6 +623,10 @@ export function ExtratoImportModal({
                             ) : linha.tipo === 'saida' ? (
                               <span className="text-[11px] text-rose-700">
                                 Vai para fila de Despesas para classificar
+                              </span>
+                            ) : linha.categoriaHerdada ? (
+                              <span className="text-[11px] text-teal-700">
+                                Categoria herdada de lançamento anterior — já entra classificada
                               </span>
                             ) : linha.candidatos.length > 0 ? (
                               <div className="space-y-1">
@@ -675,6 +688,12 @@ export function ExtratoImportModal({
                 <div className="flex justify-between border-b pb-1.5 col-span-2">
                   <span className="text-rose-700">Despesas enviadas para classificação:</span>
                   <strong className="text-rose-700">{resultMessage.despesas}</strong>
+                </div>
+                <div className="flex justify-between border-b pb-1.5 col-span-2">
+                  <span className="text-teal-700">
+                    Entradas com categoria herdada (lançamentos anteriores):
+                  </span>
+                  <strong className="text-teal-700">{resultMessage.herdadas}</strong>
                 </div>
                 <div className="flex justify-between border-b pb-1.5 col-span-2">
                   <span className="text-amber-700">Linhas enviadas para fila de revisão:</span>
