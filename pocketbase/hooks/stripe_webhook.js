@@ -123,14 +123,15 @@ routerAdd('POST', '/backend/v1/webhooks/stripe', (e) => {
         '[Stripe Webhook] Autorizado via Bearer STRIPE_SECRET_KEY (STRIPE_WEBHOOK_SECRET não configurado).',
       )
     } else {
-      // Como requisito especificado:
-      // "Se STRIPE_WEBHOOK_SECRET não existir nos segredos, configure a validação para logar aviso e aceitar sem verificação de assinatura apenas se token de fallback bater — e informe no relatório que o usuário precisa criar o segredo STRIPE_WEBHOOK_SECRET no painel do Stripe para segurança plena."
+      // >>> SEGURANÇA (0.0.377): modo tolerante REMOVIDO. Sem assinatura válida
+      // e sem token correspondente, a requisição é rejeitada (401).
       console.warn(
-        '[Stripe Webhook] AVISO DE SEGURANÇA: STRIPE_WEBHOOK_SECRET não configurado nos segredos do backend. ' +
-          'Processando evento em modo tolerante. Para proteção criptográfica estrita contra forjamento, ' +
-          'configure a variável STRIPE_WEBHOOK_SECRET no painel do Skip Cloud / Stripe.',
+        '[Stripe Webhook] Acesso negado: STRIPE_WEBHOOK_SECRET não configurado e nenhum token de fallback válido.',
       )
-      isAuthorized = true
+      return e.json(401, {
+        error:
+          'Unauthorized: webhook not configured (STRIPE_WEBHOOK_SECRET missing) and no valid token',
+      })
     }
   }
 

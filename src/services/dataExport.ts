@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { normalizeCpf } from '@/lib/cpf'
 
 export interface ExportColumnDef {
   field: string
@@ -481,6 +482,7 @@ export const EXPORT_COLLECTIONS: ExportCollectionConfig[] = [
     ],
     columns: [
       { field: 'cpf_titular', label: 'CPF Titular' },
+      { field: 'nome', label: 'Nome do Titular' },
       { field: 'tipo', label: 'Tipo de Documento' },
       { field: 'descricao', label: 'Descrição' },
       { field: 'arquivo', label: 'Nome do Arquivo' },
@@ -763,6 +765,10 @@ export function getActiveCompetencia(filterValues: Record<string, string> = {}):
 // pelo associado vinculado (campo `member`) — ex.: conciliações Asaas antigas.
 const COLLECTIONS_WITH_MEMBER_FALLBACK = new Set(['payments'])
 
+// Coleções que precisam do expand de member durante a exportação (documents usa
+// para preencher o nome do titular no CSV; payments, o fallback de CPF/nome).
+const COLLECTIONS_WITH_MEMBER_EXPAND = new Set(['payments', 'documents'])
+
 // Formata CPF para exibição (000.000.000-00) a partir dos dígitos
 function formatCpfDigits(cpfRaw: unknown): string {
   const digits = String(cpfRaw || '').replace(/\D/g, '')
@@ -834,6 +840,63 @@ async function aplicarFallbackMember(
   }
 }
 
+// Nome do titular quando o documento não tem member (ficha de excluído do
+// backfill 0178): extrai "Ficha de Exclusão — NOME (CPF ...)" da descrição —
+// mesmo padrão exibido na listagem de /documentos desde v0.0.351.
+function nomeExcluidoDaDescricao(descricao: unknown): string {
+  const desc = String(descricao || '').trim()
+  const m = desc.match(/^Ficha de Exclusão —\s*(.+?)\s*\(CPF/)
+  return m ? m[1] : desc
+}
+
+// Preenche a coluna nome do export de documents: associados ativos via
+// expand.member (igual à listagem); documentos sem member (excluídos) buscam
+// o nome na coleção excluidos pelo cpf_titular e, sem correspondência (ex. CPF
+// compartilhado do caso 48557), usam a própria descrição como nome.
+async function aplicarNomesDocuments(rows: Record<string, unknown>[]): Promise<void> {
+  const pendentes: Record<string, unknown>[] = []
+  for (const row of rows) {
+    const expanded = (row.expand as { member?: { nome?: string } } | undefined)?.member
+    if (row.member && expanded?.nome) {
+      row.nome = expanded.nome
+    } else {
+      pendentes.push(row)
+    }
+  }
+  if (pendentes.length === 0) return
+
+  const cpfs = Array.from(
+    new Set(pendentes.map((r) => normalizeCpf(String(r.cpf_titular || ''))).filter(Boolean)),
+  )
+
+  const excluidosMap = new Map<string, string>()
+  const pageSize = 200
+  for (let i = 0; i < cpfs.length; i += pageSize) {
+    const chunk = cpfs.slice(i, i + pageSize)
+    const filter = chunk.map((c) => `cpf = "${c}"`).join(' || ')
+    try {
+      const res = await pb.collection('excluidos').getList(1, chunk.length, {
+        filter,
+        fields: 'id,nome,cpf',
+        requestKey: null,
+      })
+      for (const e of res.items as unknown as Array<{ nome?: string; cpf?: string }>) {
+        const norm = normalizeCpf(e.cpf || '')
+        if (norm && e.nome) excluidosMap.set(norm, e.nome)
+      }
+    } catch (err) {
+      // Sem lookup disponível: cai para a descrição da ficha, mas registra o
+      // erro — silenciar esconde exatamente o bug de "CSV sai sem nome".
+      console.error(`[exportação] lookup de excluídos falhou (chunk de ${chunk.length}):`, err)
+    }
+  }
+
+  for (const row of pendentes) {
+    const norm = normalizeCpf(String(row.cpf_titular || ''))
+    row.nome = (norm && excluidosMap.get(norm)) || nomeExcluidoDaDescricao(row.descricao)
+  }
+}
+
 // Obtém contador de registros da coleção respeitando os filtros
 export async function getCollectionCount(
   config: ExportCollectionConfig,
@@ -866,8 +929,8 @@ export async function exportCollectionToCsv(
   let totalItems = 0
   const allRows: Record<string, unknown>[] = []
 
-  // Coleções com fallback de associado precisam do expand de member para o lookup em lote
-  const shouldExpandMember = COLLECTIONS_WITH_MEMBER_FALLBACK.has(config.collectionName)
+  // Coleções com fallback/nome de associado precisam do expand de member
+  const shouldExpandMember = COLLECTIONS_WITH_MEMBER_EXPAND.has(config.collectionName)
 
   let hasMore = true
   while (hasMore) {
@@ -894,6 +957,11 @@ export async function exportCollectionToCsv(
 
   // Resolve cpf/nome vazios a partir do associado vinculado (antes de gerar o CSV)
   await aplicarFallbackMember(config, allRows)
+
+  // documents: preenche a coluna Nome do Titular (member, excluído ou descrição)
+  if (config.collectionName === 'documents') {
+    await aplicarNomesDocuments(allRows)
+  }
 
   // Gerar CSV com separador ';' e cabeçalho UTF-8 com BOM (\uFEFF)
   const headers = config.columns.map((c) => escapeCsvValue(c.label)).join(';')

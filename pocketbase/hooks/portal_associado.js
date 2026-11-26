@@ -1,5 +1,6 @@
 // pocketbase/hooks/portal_associado.js
 // Endpoints públicos para o Portal do Associado (autoatendimento sem login)
+// SEGURANÇA: todas as rotas passam por rate limiting por IP (429 ao exceder).
 
 // 1. Identificação segura do associado
 // POST /backend/v1/portal/identificar
@@ -8,6 +9,10 @@
 // Retorna APENAS dados públicos básicos: nome, cpf, categoria, adimplência.
 // NUNCA retorna endereço, telefone, e-mail, dependentes, dados bancários ou mensalidades detalhadas.
 routerAdd('POST', '/backend/v1/portal/identificar', (e) => {
+  // Rate limit: 10/min por IP (protege consulta por CPF contra enumeração)
+  if (!checkRateLimit(e, 'portal_identificar', 10, 60000)) {
+    return resposta429(e, 60)
+  }
   const reqInfo = e.requestInfo()
   const body = reqInfo.body || {}
   const rawCpf = String(body.cpf || '').trim()
@@ -183,6 +188,10 @@ routerAdd('POST', '/backend/v1/portal/identificar', (e) => {
 // 2. Agendar serviço pelo Portal Público
 // POST /backend/v1/portal/agendar
 routerAdd('POST', '/backend/v1/portal/agendar', (e) => {
+  // Rate limit: 10/min por IP
+  if (!checkRateLimit(e, 'portal_agendar', 10, 60000)) {
+    return resposta429(e, 60)
+  }
   const reqInfo = e.requestInfo()
   const body = reqInfo.body || {}
 
@@ -348,6 +357,10 @@ routerAdd('POST', '/backend/v1/portal/agendar', (e) => {
 // 3. Consultar horários disponíveis do dia para o portal
 // GET /backend/v1/portal/horarios-disponiveis?serviceId=...&data=YYYY-MM-DD
 routerAdd('GET', '/backend/v1/portal/horarios-disponiveis', (e) => {
+  // Rate limit: 30/min por IP
+  if (!checkRateLimit(e, 'portal_horarios', 30, 60000)) {
+    return resposta429(e, 60)
+  }
   const reqInfo = e.requestInfo()
   const query = (reqInfo && reqInfo.query) || {}
   const serviceId = String(query.serviceId || '').trim()

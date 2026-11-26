@@ -78,12 +78,7 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
       refusalReason =
         'nenhum token configurado no ambiente (ASAAS_SECRET_KEY, ASAAS_WEBHOOK_TOKEN, ASAAS_API_KEY e ASAAS ausentes)'
     } else {
-      refusalReason =
-        'token nao correspondente (via header "' +
-        matchedHeaderName +
-        '", comprimento do token recebido: ' +
-        receivedToken.length +
-        ')'
+      refusalReason = 'token nao correspondente (via header "' + matchedHeaderName + '")'
     }
 
     console.warn('[Asaas Webhook] Acesso negado: ' + refusalReason)

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-25T16:41:41.931Z",
+  "generatedAt": "2026-11-26T10:43:16.009Z",
   "collections": [
     {
       "name": "users",
@@ -97,11 +97,11 @@
       "name": "members",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -343,11 +343,11 @@
       "name": "benefits",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -398,9 +398,9 @@
       "apiRules": {
         "list": "",
         "view": "",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "create": "@request.auth.perfil = 'admin'",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -470,11 +470,11 @@
       "name": "member_audit_log",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil = 'admin'",
+        "update": "@request.auth.perfil = 'admin'",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -535,11 +535,11 @@
       "name": "payments",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -742,11 +742,11 @@
       "name": "member_benefits",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -806,11 +806,11 @@
       "name": "appointments",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
         "create": "",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -935,11 +935,11 @@
       "name": "dependents",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -1025,11 +1025,11 @@
       "name": "documents",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -1127,11 +1127,11 @@
       "name": "diretoria",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -1198,11 +1198,11 @@
       "name": "employees",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -1275,11 +1275,11 @@
       "name": "adhesion_requests",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -1614,11 +1614,11 @@
       "name": "exclusion_reasons",
       "type": "base",
       "apiRules": {
-        "list": "",
-        "view": "",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -1664,11 +1664,11 @@
       "name": "profiles",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
-        "update": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
-        "delete": "@request.auth.id != '' && @request.auth.perfil = 'admin'"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -1710,11 +1710,11 @@
       "name": "unmatched_asaas_payments",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -1853,11 +1853,11 @@
       "name": "excluidos",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -2177,11 +2177,11 @@
       "name": "non_members",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -2234,9 +2234,9 @@
       "apiRules": {
         "list": "",
         "view": "",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "create": "@request.auth.perfil = 'admin'",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -2288,11 +2288,11 @@
       "name": "benefit_requests",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
         "create": "",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -2794,11 +2794,11 @@
       "name": "benefit_payments",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -2945,11 +2945,11 @@
       "name": "system_notifications",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil = 'admin'",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -3025,11 +3025,11 @@
       "name": "import_logs",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
-        "view": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
-        "delete": "@request.auth.id != '' && @request.auth.perfil = 'admin'"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil = 'admin'",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -3125,11 +3125,11 @@
       "name": "legal_cases",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'profissional')",
-        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'profissional')",
-        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'profissional')",
-        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'profissional')",
-        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'profissional')"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -3275,11 +3275,11 @@
       "name": "legal_case_events",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'profissional')",
-        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'profissional')",
-        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'profissional')",
-        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'profissional')",
-        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'profissional')"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -3345,11 +3345,11 @@
       "name": "solicitacoes_exclusao",
       "type": "base",
       "apiRules": {
-        "list": "",
-        "view": "",
-        "create": "",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -3586,11 +3586,11 @@
       "name": "banks",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -3629,11 +3629,11 @@
       "name": "accounts",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -3698,11 +3698,11 @@
       "name": "finance_transactions",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -3845,11 +3845,11 @@
       "name": "finance_categories",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -3901,11 +3901,11 @@
       "name": "finance_subcategories",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -3957,11 +3957,11 @@
       "name": "finance_extrato_revisao",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -4065,11 +4065,11 @@
       "name": "finance_recurring_expenses",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')",
-        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista')"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -4186,11 +4186,11 @@
       "name": "app_counters",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": null
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -4226,11 +4226,11 @@
       "name": "access_destinations",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -4286,11 +4286,11 @@
       "name": "access_logs",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -4384,11 +4384,11 @@
       "name": "pilates_matriculas",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -4478,11 +4478,11 @@
       "name": "pilates_presencas",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -4561,11 +4561,11 @@
       "name": "pilates_espera",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "create": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')",
-        "delete": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'analista' || @request.auth.perfil = 'atendente')"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil != ''",
+        "update": "@request.auth.perfil != ''",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
@@ -4653,11 +4653,11 @@
       "name": "user_menu_permissions",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
-        "update": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
-        "delete": "@request.auth.id != '' && @request.auth.perfil = 'admin'"
+        "list": "@request.auth.perfil != ''",
+        "view": "@request.auth.perfil != ''",
+        "create": "@request.auth.perfil = 'admin'",
+        "update": "@request.auth.perfil = 'admin'",
+        "delete": "@request.auth.perfil = 'admin'"
       },
       "fields": [
         {
