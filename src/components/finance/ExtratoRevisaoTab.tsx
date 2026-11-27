@@ -71,6 +71,17 @@ const isRecorrenteSugerida = (c: unknown): c is RecorrenteSugerida =>
   (c as RecorrenteSugerida).tipo === 'recorrente' &&
   typeof (c as RecorrenteSugerida).id === 'string'
 
+/** Candidato associado (tem cpf/motivo) — as sugestões de recorrente não são candidatos de baixa. */
+type CandidatoMembro = Extract<
+  NonNullable<ExtratoRevisaoItem['candidatos_json']>[number],
+  { cpf: string }
+>
+const isCandidatoMembro = (c: unknown): c is CandidatoMembro =>
+  isRecorrenteSugerida(c) === false &&
+  typeof c === 'object' &&
+  c !== null &&
+  typeof (c as CandidatoMembro).cpf === 'string'
+
 export interface ExtratoRevisaoTabProps {
   revisoes: ExtratoRevisaoItem[]
   accounts: Account[]
@@ -572,7 +583,7 @@ export function ExtratoRevisaoTab({
                       Candidatos Sugeridos pelo Sistema:
                     </Label>
                     <div className="grid gap-1.5 mt-1.5">
-                      {selectedItem.candidatos_json.map((c) => (
+                      {selectedItem.candidatos_json.filter(isCandidatoMembro).map((c) => (
                         <div
                           key={c.id}
                           onClick={() => setSelectedMemberId(c.id)}
