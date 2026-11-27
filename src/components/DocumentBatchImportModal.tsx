@@ -582,7 +582,8 @@ export function DocumentBatchImportModal({
   }
 
   const handleStartImport = () => {
-    const validItems = items.filter((it) => it.status === 'valid' && it.member)
+    // v0.0.392: inclui itens de associados EXCLUÍDOS (member null, excluido preenchido)
+    const validItems = items.filter((it) => it.status === 'valid' && (it.member || it.excluido))
     executeUploadQueue(validItems, false)
   }
 
