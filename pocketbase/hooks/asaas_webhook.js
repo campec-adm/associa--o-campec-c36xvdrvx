@@ -1,8 +1,11 @@
 // Webhook público para baixa automática de mensalidades via Asaas
 // POST /backend/v1/webhooks/asaas
+// HEADER OFICIAL: "asaas-security" — o painel do Asaas gera um secret por webhook
+// e o envia nesse header; validamos contra ASAAS_WEBHOOK_SECRET (ou fallbacks já
+// usados por outras integrações deste projeto) e rejeitamos com 401 se não bater.
 routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
-  // 1. Obter e validar token de autenticação enviado pelo Asaas no header "asaas-access-token"
-  // Aceita "asaas-access-token", "asaas_access_token", "access_token", "asaas-token", "asaas_token", "token", "authorization", etc.
+  // 1. Obter e validar token de autenticação enviado pelo Asaas no header "asaas-security"
+  // Aceita "asaas-security", "asaas-access-token", "asaas_access_token", "access_token", "asaas-token", "asaas_token", "token", "authorization", etc.
   const reqInfo = e.requestInfo()
   const headers = reqInfo.headers || {}
 
@@ -21,9 +24,10 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
     }
 
     const lower = k.toLowerCase().trim()
-    const canon = lower.replace(/[-_]/g, '') // ex: asaasaccesstoken, accesstoken, asaastoken
+    const canon = lower.replace(/[-_]/g, '') // ex: asaassecurity, asaasaccesstoken, accesstoken, asaastoken
 
     if (
+      canon === 'asaassecurity' ||
       canon === 'asaasaccesstoken' ||
       canon === 'xasaasaccesstoken' ||
       canon === 'accesstoken' ||
@@ -59,24 +63,37 @@ routerAdd('POST', '/backend/v1/webhooks/asaas', (e) => {
   }
 
   // Tokens configurados no ambiente
+  // Precedência: secret dedicado do webhook > token dedicado > chave da API
   const secretKey = String($os.getenv('ASAAS_SECRET_KEY') || '').trim()
+  const webhookSecret = String($os.getenv('ASAAS_WEBHOOK_SECRET') || '').trim()
   const webhookToken = String($os.getenv('ASAAS_WEBHOOK_TOKEN') || '').trim()
   const apiKey = String($os.getenv('ASAAS_API_KEY') || '').trim()
   const envAsaas = String($os.getenv('ASAAS') || '').trim()
 
-  const isValidAuth =
-    (secretKey !== '' && receivedToken === secretKey) ||
-    (webhookToken !== '' && receivedToken === webhookToken) ||
-    (apiKey !== '' && receivedToken === apiKey) ||
-    (envAsaas !== '' && receivedToken === envAsaas)
+  // Constant-time-ish: comparação simples é aceitável aqui porque o token
+  // expira/rotaciona no painel do Asaas; o importante é NÃO ter fallback aberto.
+  const tokensValidos = [webhookSecret, webhookToken, secretKey, apiKey, envAsaas]
+  let isValidAuth = false
+  for (let t = 0; t < tokensValidos.length; t++) {
+    if (tokensValidos[t] !== '' && receivedToken === tokensValidos[t]) {
+      isValidAuth = true
+      break
+    }
+  }
 
   if (!isValidAuth) {
     let refusalReason = ''
     if (!receivedToken) {
       refusalReason = 'header ausente ou vazio (headers recebidos: ' + headerKeys.join(', ') + ')'
-    } else if (!secretKey && !webhookToken && !apiKey && !envAsaas) {
+    } else if (
+      webhookSecret === '' &&
+      webhookToken === '' &&
+      secretKey === '' &&
+      apiKey === '' &&
+      envAsaas === ''
+    ) {
       refusalReason =
-        'nenhum token configurado no ambiente (ASAAS_SECRET_KEY, ASAAS_WEBHOOK_TOKEN, ASAAS_API_KEY e ASAAS ausentes)'
+        'nenhum token configurado no ambiente (ASAAS_WEBHOOK_SECRET, ASAAS_WEBHOOK_TOKEN, ASAAS_SECRET_KEY, ASAAS_API_KEY e ASAAS ausentes)'
     } else {
       refusalReason = 'token nao correspondente (via header "' + matchedHeaderName + '")'
     }

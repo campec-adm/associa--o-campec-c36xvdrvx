@@ -1,4 +1,4 @@
-// pocketbase/hooks/_seguranca.js
+// pocketbase/hooks/seguranca.js
 // Biblioteca compartilhada de segurança para os hooks (JSVM — Goja).
 // NÃO registra rotas: apenas exporta helpers usados por outros hooks.
 //
@@ -6,6 +6,11 @@
 //  1. exigirAdmin(e) — guarda de admin para rotas administrativas.
 //  2. exigirStaff(e) — guarda para rotas internas (qualquer perfil).
 //  3. checkRateLimit(req, chave, limite, janelaMs) — limitador por IP em memória.
+//
+// Convenção do projeto (JSVM/PocketBase): funções declaradas em arquivos
+// carregados pelo pb_hooks ficam visíveis para os outros arquivos apenas
+// quando são anexadas ao objeto global `this` (cada arquivo roda num pool
+// de VM separado; `const`/`function` de nível de topo não vaza entre eles).
 
 // ---------------------------------------------------------------------------
 // Guardas de autenticação/perfil
@@ -89,6 +94,17 @@ function __rlSweep(now) {
 }
 
 function __rlIp(req) {
+  // Primeiro tenta os proxies padrão (Go: c.RemoteIP() já resolve X-Forwarded-For/X-Real-IP
+  // quando o PocketBase está atrás do proxy do Skip Cloud)
+  try {
+    if (typeof req.remoteAddr === 'function') {
+      var ra = req.remoteAddr()
+      if (ra && String(ra).trim() && String(ra).trim() !== 'desconhecido') {
+        return String(ra).trim()
+      }
+    }
+  } catch (_) {}
+  // Fallback manual nos headers de proxy
   try {
     var h = req.getHeader('X-Forwarded-For') || ''
     if (h) {
@@ -98,11 +114,7 @@ function __rlIp(req) {
     var real = req.getHeader('X-Real-IP')
     if (real) return String(real).trim()
   } catch (_) {}
-  try {
-    return req.remoteAddr() || 'desconhecido'
-  } catch (_) {
-    return 'desconhecido'
-  }
+  return 'desconhecido'
 }
 
 /**
@@ -147,3 +159,9 @@ function resposta429(e, segundos) {
       ' segundos e tente novamente.',
   })
 }
+
+// Exporta os helpers para os outros arquivos de hook (pool de VM do JSVM).
+this.exigirAdmin = exigirAdmin
+this.exigirStaff = exigirStaff
+this.checkRateLimit = checkRateLimit
+this.resposta429 = resposta429
