@@ -1,6 +1,19 @@
 // pocketbase/hooks/portal_associado.js
 // Endpoints públicos para o Portal do Associado (autoatendimento sem login)
 // SEGURANÇA: todas as rotas passam por rate limiting por IP (429 ao exceder).
+//
+// IMPORTANTE (JSVM/goja): o rate limiter vive INLINE neste arquivo, dentro dos
+// callbacks de rota — helpers de outros arquivos (this.checkRateLimit em
+// seguranca.js) NÃO ficam visíveis aqui: cada hook roda num pool de VM
+// separado e `const`/`function` de nível de topo não vaza entre arquivos.
+// Mesmos limites de antes: identificar 10/min, agendar 10/min, horários 30/min.
+
+// ---------------------------------------------------------------------------
+// Rate limiting em memória (por IP + rota) — INLINE, visível nos callbacks
+// (o JSVM goja do PocketBase executa cada callback num pool de VM separado:
+// nada declarado fora dele — nem `function` de nível de topo deste arquivo —
+// é garantido dentro; declare TUDO dentro do próprio callback).
+// ---------------------------------------------------------------------------
 
 // 1. Identificação segura do associado
 // POST /backend/v1/portal/identificar
@@ -9,10 +22,54 @@
 // Retorna APENAS dados públicos básicos: nome, cpf, categoria, adimplência.
 // NUNCA retorna endereço, telefone, e-mail, dependentes, dados bancários ou mensalidades detalhadas.
 routerAdd('POST', '/backend/v1/portal/identificar', (e) => {
-  // Rate limit: 10/min por IP (protege consulta por CPF contra enumeração)
-  if (!checkRateLimit(e, 'portal_identificar', 10, 60000)) {
-    return resposta429(e, 60)
-  }
+  // Rate limit INLINE: 10/min por IP (protege consulta por CPF contra enumeração)
+  const __rl = (function () {
+    var now = Date.now()
+    var ip = 'desconhecido'
+    try {
+      if (typeof e.remoteAddr === 'function') {
+        var ra = e.remoteAddr()
+        if (ra && String(ra).trim() && String(ra).trim() !== 'desconhecido') ip = String(ra).trim()
+      }
+    } catch (_) {}
+    if (ip === 'desconhecido') {
+      try {
+        var h = e.get('X-Forwarded-For') || e.request.getHeader('X-Forwarded-For') || ''
+        if (h) {
+          var first = String(h).split(',')[0]
+          if (first && first.trim()) ip = first.trim()
+        }
+        if (ip === 'desconhecido') {
+          var real = e.get('X-Real-IP') || e.request.getHeader('X-Real-IP')
+          if (real) ip = String(real).trim()
+        }
+      } catch (_) {}
+    }
+    var B = globalThis.__rlPortalBuckets
+    if (!B) {
+      B = {}
+      globalThis.__rlPortalBuckets = B
+    }
+    var chave = 'portal_identificar|' + ip
+    var bucket = B[chave]
+    if (!bucket || bucket.resetAt <= now) {
+      B[chave] = { count: 1, resetAt: now + 60000 }
+      return true
+    }
+    bucket.count++
+    if (bucket.count > 10) {
+      try {
+        e.response.Header().Set('Retry-After', '60')
+      } catch (_) {}
+      e.json(429, {
+        success: false,
+        error: 'Muitas requisições em pouco tempo. Aguarde 60 segundos e tente novamente.',
+      })
+      return false
+    }
+    return true
+  })()
+  if (!__rl) return
   const reqInfo = e.requestInfo()
   const body = reqInfo.body || {}
   const rawCpf = String(body.cpf || '').trim()
@@ -188,10 +245,54 @@ routerAdd('POST', '/backend/v1/portal/identificar', (e) => {
 // 2. Agendar serviço pelo Portal Público
 // POST /backend/v1/portal/agendar
 routerAdd('POST', '/backend/v1/portal/agendar', (e) => {
-  // Rate limit: 10/min por IP
-  if (!checkRateLimit(e, 'portal_agendar', 10, 60000)) {
-    return resposta429(e, 60)
-  }
+  // Rate limit INLINE: 10/min por IP
+  const __rl = (function () {
+    var now = Date.now()
+    var ip = 'desconhecido'
+    try {
+      if (typeof e.remoteAddr === 'function') {
+        var ra = e.remoteAddr()
+        if (ra && String(ra).trim() && String(ra).trim() !== 'desconhecido') ip = String(ra).trim()
+      }
+    } catch (_) {}
+    if (ip === 'desconhecido') {
+      try {
+        var h = e.get('X-Forwarded-For') || e.request.getHeader('X-Forwarded-For') || ''
+        if (h) {
+          var first = String(h).split(',')[0]
+          if (first && first.trim()) ip = first.trim()
+        }
+        if (ip === 'desconhecido') {
+          var real = e.get('X-Real-IP') || e.request.getHeader('X-Real-IP')
+          if (real) ip = String(real).trim()
+        }
+      } catch (_) {}
+    }
+    var B = globalThis.__rlPortalBuckets
+    if (!B) {
+      B = {}
+      globalThis.__rlPortalBuckets = B
+    }
+    var chave = 'portal_agendar|' + ip
+    var bucket = B[chave]
+    if (!bucket || bucket.resetAt <= now) {
+      B[chave] = { count: 1, resetAt: now + 60000 }
+      return true
+    }
+    bucket.count++
+    if (bucket.count > 10) {
+      try {
+        e.response.Header().Set('Retry-After', '60')
+      } catch (_) {}
+      e.json(429, {
+        success: false,
+        error: 'Muitas requisições em pouco tempo. Aguarde 60 segundos e tente novamente.',
+      })
+      return false
+    }
+    return true
+  })()
+  if (!__rl) return
   const reqInfo = e.requestInfo()
   const body = reqInfo.body || {}
 
@@ -357,10 +458,54 @@ routerAdd('POST', '/backend/v1/portal/agendar', (e) => {
 // 3. Consultar horários disponíveis do dia para o portal
 // GET /backend/v1/portal/horarios-disponiveis?serviceId=...&data=YYYY-MM-DD
 routerAdd('GET', '/backend/v1/portal/horarios-disponiveis', (e) => {
-  // Rate limit: 30/min por IP
-  if (!checkRateLimit(e, 'portal_horarios', 30, 60000)) {
-    return resposta429(e, 60)
-  }
+  // Rate limit INLINE: 30/min por IP
+  const __rl = (function () {
+    var now = Date.now()
+    var ip = 'desconhecido'
+    try {
+      if (typeof e.remoteAddr === 'function') {
+        var ra = e.remoteAddr()
+        if (ra && String(ra).trim() && String(ra).trim() !== 'desconhecido') ip = String(ra).trim()
+      }
+    } catch (_) {}
+    if (ip === 'desconhecido') {
+      try {
+        var h = e.get('X-Forwarded-For') || e.request.getHeader('X-Forwarded-For') || ''
+        if (h) {
+          var first = String(h).split(',')[0]
+          if (first && first.trim()) ip = first.trim()
+        }
+        if (ip === 'desconhecido') {
+          var real = e.get('X-Real-IP') || e.request.getHeader('X-Real-IP')
+          if (real) ip = String(real).trim()
+        }
+      } catch (_) {}
+    }
+    var B = globalThis.__rlPortalBuckets
+    if (!B) {
+      B = {}
+      globalThis.__rlPortalBuckets = B
+    }
+    var chave = 'portal_horarios|' + ip
+    var bucket = B[chave]
+    if (!bucket || bucket.resetAt <= now) {
+      B[chave] = { count: 1, resetAt: now + 60000 }
+      return true
+    }
+    bucket.count++
+    if (bucket.count > 30) {
+      try {
+        e.response.Header().Set('Retry-After', '60')
+      } catch (_) {}
+      e.json(429, {
+        success: false,
+        error: 'Muitas requisições em pouco tempo. Aguarde 60 segundos e tente novamente.',
+      })
+      return false
+    }
+    return true
+  })()
+  if (!__rl) return
   const reqInfo = e.requestInfo()
   const query = (reqInfo && reqInfo.query) || {}
   const serviceId = String(query.serviceId || '').trim()
