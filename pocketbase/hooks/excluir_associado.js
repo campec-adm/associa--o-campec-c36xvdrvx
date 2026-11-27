@@ -1,4 +1,8 @@
 // Endpoint autenticado para exclusão atômica de associado:
+// v0.0.390 — (a) GUARD: se houver solicitacoes_exclusao 'pendente' para o mesmo CPF,
+// responde 409 orientando a concluir pela fila (não exclui direto);
+// (b) exclusão SEM pedido em andamento dispara sinos (padrão exclusao_sino_criacao.js)
+// e registra trilha idempotente em system_notifications.
 // Transfere o associado de `members` para `excluidos` com motivo, data_exclusao e operador,
 // e remove de `members` dentro de uma transação garantida.
 // POST /backend/v1/members/excluir
@@ -11,6 +15,56 @@
 // desvinculação/limpeza dos dependentes ANTES do delete, dentro da mesma transação.
 
 routerAdd('POST', '/backend/v1/members/excluir', (e) => {
+  // HELPERS JSVM: declarações de nível-topo não são visíveis dentro do callback
+  // (pool de VMs separado) — tudo inline aqui.
+
+  // Trilha idempotente em system_notifications (padrão exclusao_sino_criacao.js).
+  function registrarTrilhaExclusaoDireta(
+    app,
+    chave,
+    titulo,
+    mensagem,
+    detalhe,
+    excluidoId,
+    memberCpf,
+  ) {
+    try {
+      const existing = app.findRecordsByFilter(
+        'system_notifications',
+        "tipo = 'exclusao' && dados_json ~ '" + chave + "'",
+        '-created',
+        1,
+        0,
+      )
+      if (existing && existing.length > 0) {
+        console.log('[excluir_associado] trilha já existente, ignorado: ' + chave)
+        return
+      }
+    } catch (_) {}
+
+    try {
+      const col = app.findCollectionByNameOrId('system_notifications')
+      const notif = new Record(col)
+      notif.set('tipo', 'exclusao')
+      notif.set('titulo', titulo)
+      notif.set('mensagem', mensagem)
+      notif.set('detalhe', detalhe)
+      notif.set('link', '/excluidos')
+      notif.set('lida', false)
+      notif.set('destinatario_perfil', 'admin')
+      notif.set('dados_json', {
+        chave_idempotencia: chave,
+        origem_entidade: 'excluidos',
+        registro_id: excluidoId,
+        cpf: memberCpf,
+        estagio: 'efetivada',
+      })
+      app.save(notif)
+      console.log('[excluir_associado] trilha criada: ' + chave)
+    } catch (err) {
+      console.warn('[excluir_associado] erro ao criar trilha system_notifications: ' + err)
+    }
+  }
   const authUser = e.auth
   if (!authUser) {
     return e.json(401, {
@@ -66,6 +120,36 @@ routerAdd('POST', '/backend/v1/members/excluir', (e) => {
 
   try {
     $app.runInTransaction((txApp) => {
+      // 0. GUARD 409: pedido de exclusão 'pendente' já em andamento para o mesmo CPF?
+      // Nesse caso a exclusão direta é recusada — o pedido deve ser concluído pela fila.
+      if (memberCpf) {
+        let pendentes = []
+        try {
+          pendentes = txApp.findRecordsByFilter(
+            'solicitacoes_exclusao',
+            "member_cpf = '" + memberCpf + "' && status = 'pendente'",
+            '-created',
+            50,
+            0,
+          )
+        } catch (guardErr) {
+          console.error('[excluir_associado] Etapa 0: falha ao checar pedidos pendentes:', guardErr)
+        }
+        if (pendentes && pendentes.length > 0) {
+          const ids = []
+          for (let p = 0; p < pendentes.length; p++) ids.push(pendentes[p].id)
+          console.log(
+            '[excluir_associado] Etapa 0: BLOQUEADO (409) — ' +
+              ids.length +
+              ' pedido(s) pendente(s) para CPF ' +
+              memberCpf +
+              ': ' +
+              ids.join(', '),
+          )
+          // Interrompe a transação sem alterar nada; a mensagem orienta a fila.
+          throw { __bloqueioPendente: true, total: ids.length }
+        }
+      }
       // 1. Localizar o associado na coleção members
       let memberRecord = null
       try {
@@ -430,6 +514,84 @@ routerAdd('POST', '/backend/v1/members/excluir', (e) => {
           (falhasEtapa4.length > 0 ? ' — FALHAS: ' + falhasEtapa4.join(' | ') : ''),
       )
 
+      // 4b. Sinos de exclusão direta + trilha em system_notifications (idempotente).
+      // Só dispara quando a exclusão NÃO veio de um pedido da fila (sem solicitacao_id),
+      // i.e. exclusão direta de ordem judicial/balcão.
+      try {
+        const controleTxt = memberControle > 0 ? 'controle ' + memberControle : 'CPF ' + memberCpf
+        const msgBase =
+          'Exclusão efetivada diretamente (sem pedido em fila) — ' +
+          memberNome +
+          ', ' +
+          controleTxt +
+          '.'
+        const detBase =
+          'Motivo: ' + rawMotivo + '. Operador: ' + operadorNome + '. Data: ' + dataExclusaoIso
+
+        // Trilha de auditoria (uma única por excluído).
+        registrarTrilhaExclusaoDireta(
+          txApp,
+          'exclusao_direta_' + transferredId,
+          'Exclusão efetivada (sem pedido em fila)',
+          msgBase,
+          detBase,
+          transferredId,
+          memberCpf,
+        )
+
+        // Sinos por perfil (admin/atendente/analista), padrão exclusao_sino_criacao.js.
+        if (!rawSolicitacaoId) {
+          const chavesSino = [
+            { chave: 'exclusao_direta_' + transferredId + '_admin', perfil: 'admin' },
+            { chave: 'exclusao_direta_' + transferredId + '_atendente', perfil: 'atendente' },
+            { chave: 'exclusao_direta_' + transferredId + '_analista', perfil: 'analista' },
+          ]
+          for (let s = 0; s < chavesSino.length; s++) {
+            const cs = chavesSino[s]
+            let jaExiste = false
+            try {
+              const existentes = txApp.findRecordsByFilter(
+                'system_notifications',
+                "tipo = 'exclusao' && dados_json ~ '" + cs.chave + "'",
+                '-created',
+                1,
+                0,
+              )
+              if (existentes && existentes.length > 0) jaExiste = true
+            } catch (_) {}
+            if (jaExiste) continue
+            try {
+              const col = txApp.findCollectionByNameOrId('system_notifications')
+              const sino = new Record(col)
+              sino.set('tipo', 'exclusao')
+              sino.set('titulo', 'Exclusão efetivada (sem pedido em fila)')
+              sino.set('mensagem', msgBase)
+              sino.set('detalhe', detBase)
+              sino.set('link', '/excluidos')
+              sino.set('lida', false)
+              sino.set('destinatario_perfil', cs.perfil)
+              sino.set('dados_json', {
+                chave_idempotencia: cs.chave,
+                origem_entidade: 'excluidos',
+                registro_id: transferredId,
+                cpf: memberCpf,
+                estagio: 'efetivada',
+              })
+              txApp.save(sino)
+              console.log(
+                '[excluir_associado] Etapa 4b: sino criado ' + cs.chave + ' -> ' + cs.perfil,
+              )
+            } catch (sinoErr) {
+              console.warn(
+                '[excluir_associado] Etapa 4b: erro ao criar sino ' + cs.chave + ': ' + sinoErr,
+              )
+            }
+          }
+        }
+      } catch (trilhaErr) {
+        console.warn('[excluir_associado] Etapa 4b: erro ao registrar sinos/trilha: ' + trilhaErr)
+      }
+
       // 5. Remover de members
       try {
         txApp.delete(memberRecord)
@@ -462,6 +624,23 @@ routerAdd('POST', '/backend/v1/members/excluir', (e) => {
       fichaPdfPendente: true,
     })
   } catch (err) {
+    // Bloqueio 409: pedido pendente em andamento para o mesmo CPF — rollback sem
+    // alteração e resposta orientando a concluir pela fila (aceita forma send e throw).
+    if (
+      err &&
+      (err.__bloqueioPendente === true ||
+        (err.message && err.message.indexOf('__bloqueioPendente') !== -1))
+    ) {
+      console.log(
+        '[excluir_associado] respondendo 409 — exclusão direta bloqueada (pedido pendente em andamento)',
+      )
+      return e.json(409, {
+        success: false,
+        error:
+          'Existe pedido de exclusão pendente para este CPF. Conclua-o pela fila de pedidos de exclusão ' +
+          '(/excluidos → seção Pedidos de Exclusão) em vez de excluir diretamente.',
+      })
+    }
     const msg = err && err.message ? err.message : String(err)
     console.error('[excluir_associado] Exclusão falhou no fim (rollback): ' + msg, err)
     return e.json(400, {
