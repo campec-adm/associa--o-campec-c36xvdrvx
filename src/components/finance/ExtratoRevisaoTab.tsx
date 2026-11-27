@@ -92,16 +92,49 @@ export interface ExtratoRevisaoTabProps {
   onRefreshListas?: () => void | Promise<unknown>
 }
 
-/** Chave de igualdade de uma linha pendente: descrição normalizada + valor em centavos + tipo. */
-const chaveLinhaIgual = (r: Pick<ExtratoRevisaoItem, 'descricao' | 'valor' | 'tipo'>) => {
-  const descNorm = r.descricao
+/** Descrição normalizada (sem acentos, pontuação ou maiúsculas) — mesma regra do backend. */
+export const normalizarDescricaoLinha = (descricao: string) => {
+  return descricao
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toUpperCase()
     .replace(/[^A-Z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-  return `${descNorm}|${Math.round(Math.abs(r.valor) * 100)}|${r.tipo}`
+}
+
+/** Chave de igualdade por descrição normalizada + valor em centavos + tipo. */
+const chaveLinhaIgual = (r: Pick<ExtratoRevisaoItem, 'descricao' | 'valor' | 'tipo'>) => {
+  return `${normalizarDescricaoLinha(r.descricao).substring(0, 40)}|${Math.round(
+    Math.abs(r.valor) * 100,
+  )}|${r.tipo}`
+}
+
+/** 0.0.388 — chave de igualdade por descrição normalizada (ignora o valor). */
+const chaveLinhaMesmaDescricao = (r: Pick<ExtratoRevisaoItem, 'descricao' | 'tipo'>) => {
+  return `${normalizarDescricaoLinha(r.descricao).substring(0, 40)}|${r.tipo}`
+}
+
+/** Conta as linhas pendentes "iguais" à linha selecionada, em duas formas:
+ *  - por descrição + valor + tipo (chaveLinhaIgual);
+ *  - por descrição + tipo, quando os valores agrupados diferem (Enel muda todo mês). */
+const contarIguais = (
+  selectedItem: ExtratoRevisaoItem,
+  revisoes: ExtratoRevisaoItem[],
+): { total: number; mesmaDescricao: boolean } => {
+  const mesmasDesc = revisoes.filter(
+    (r) =>
+      r.id !== selectedItem.id &&
+      chaveLinhaMesmaDescricao(r) === chaveLinhaMesmaDescricao(selectedItem),
+  )
+  if (mesmasDesc.length === 0) return { total: 0, mesmaDescricao: false }
+  const mesmasDescMesmoValor = mesmasDesc.filter(
+    (r) => chaveLinhaIgual(r) === chaveLinhaIgual(selectedItem),
+  )
+  if (mesmasDescMesmoValor.length === mesmasDesc.length) {
+    return { total: mesmasDesc.length, mesmaDescricao: false }
+  }
+  return { total: mesmasDesc.length, mesmaDescricao: true }
 }
 
 export function ExtratoRevisaoTab({
@@ -360,12 +393,11 @@ export function ExtratoRevisaoTab({
     })
     .slice(0, 30)
 
-  // 0.0.376 — outras linhas pendentes idênticas à linha aberta no modal
-  const iguaisCount = selectedItem
-    ? revisoes.filter(
-        (r) => r.id !== selectedItem.id && chaveLinhaIgual(r) === chaveLinhaIgual(selectedItem),
-      ).length
-    : 0
+  // 0.0.376/0.0.388 — outras linhas pendentes com a mesma descrição (ou descrição
+  // + valor, quando todos os valores batem) à linha aberta no modal
+  const contagemIguais = selectedItem ? contarIguais(selectedItem, revisoes) : null
+  const iguaisCount = contagemIguais ? contagemIguais.total : 0
+  const iguaisValoresDiferem = contagemIguais ? contagemIguais.mesmaDescricao : false
 
   const catSubcategories = subcategories.filter((s) => s.categoria === catId)
 
@@ -552,14 +584,22 @@ export function ExtratoRevisaoTab({
                 <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0 text-amber-600" />
                 <div>
                   <p className="font-semibold">
-                    {iguaisCount === 1
-                      ? 'Mais 1 linha idêntica'
-                      : `Mais ${iguaisCount} linhas idênticas`}
+                    {iguaisValoresDiferem
+                      ? iguaisCount === 1
+                        ? 'Mais 1 linha com a mesma descrição'
+                        : `Mais ${iguaisCount} linhas com a mesma descrição`
+                      : iguaisCount === 1
+                        ? 'Mais 1 linha idêntica'
+                        : `Mais ${iguaisCount} linhas idênticas`}
                   </p>
                   <p className="text-[11px] text-amber-800 mt-0.5">
-                    {iguaisCount === 1
-                      ? 'Há outra linha pendente na fila com a mesma descrição, valor e tipo.'
-                      : `Há outras ${iguaisCount} linhas pendentes na fila com a mesma descrição, valor e tipo.`}
+                    {iguaisValoresDiferem
+                      ? iguaisCount === 1
+                        ? 'Há outra linha pendente na fila com a mesma descrição (valores podem diferir).'
+                        : `Há outras ${iguaisCount} linhas pendentes na fila com a mesma descrição (valores podem diferir).`
+                      : iguaisCount === 1
+                        ? 'Há outra linha pendente na fila com a mesma descrição, valor e tipo.'
+                        : `Há outras ${iguaisCount} linhas pendentes na fila com a mesma descrição, valor e tipo.`}
                   </p>
                   <label className="flex items-center gap-2 mt-1.5 cursor-pointer select-none">
                     <Checkbox

@@ -895,8 +895,11 @@ routerAdd(
         .trim()
     }
 
-    // Outras linhas PENDENTES idênticas (mesma descrição normalizada, valor e tipo), exceto a própria
-    const findLinhasIguais = (revBase) => {
+    // 0.0.388 — casamento de linhas do lote.
+    // Recorrentes (recorrente_nova/recorrente_existente): SÓ pela descrição
+    // normalizada (a Enel muda o valor todo mês — casar por valor nunca agrupa).
+    // Demais ações: mesma descrição normalizada + valor + tipo.
+    const findLinhasIguais = (revBase, matchSomenteDescricao) => {
       const descNorm = normalizeTextLote(revBase.getString('descricao')).substring(0, 40)
       const valorCents = Math.round(Math.abs(revBase.getFloat('valor')) * 100)
       const tipoBase = revBase.getString('tipo')
@@ -913,7 +916,11 @@ routerAdd(
           const r = todas[i]
           if (r.id === revBase.id) continue
           if (r.getString('tipo') !== tipoBase) continue
-          if (Math.round(Math.abs(r.getFloat('valor')) * 100) !== valorCents) continue
+          if (
+            !matchSomenteDescricao &&
+            Math.round(Math.abs(r.getFloat('valor')) * 100) !== valorCents
+          )
+            continue
           if (normalizeTextLote(r.getString('descricao')).substring(0, 40) !== descNorm) continue
           iguais.push(r)
         }
@@ -1377,11 +1384,15 @@ routerAdd(
       })
     }
 
-    // 2) Lote (0.0.376): aplicar a mesma resolução às demais linhas pendentes idênticas
+    // 2) Lote (0.0.376): aplicar a mesma resolução às demais linhas pendentes
+    // idênticas. 0.0.388 — nas ações de recorrente o casamento é SÓ pela
+    // descrição normalizada (cada linha usa o SEU valor e SUA competência);
+    // nas demais, descrição + valor + tipo.
     let loteOk = 0
     let loteErro = 0
     if (body.aplicar_todas_iguais === true) {
-      const iguais = findLinhasIguais(revRec)
+      const matchSomenteDescricao = acao === 'recorrente_nova' || acao === 'recorrente_existente'
+      const iguais = findLinhasIguais(revRec, matchSomenteDescricao)
       for (let i = 0; i < iguais.length; i++) {
         try {
           const r = processarLinha(iguais[i], body)
