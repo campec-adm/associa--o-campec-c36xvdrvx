@@ -73,13 +73,11 @@ routerAdd('POST', '/backend/v1/webhooks/stripe', (e) => {
         }
 
         if (timestamp && receivedSigs.length > 0) {
-          // O payload bruto é timestamp + "." + rawBody
-          // e.requestInfo().body em PocketBase goja pode ser objeto parsed ou raw.
-          // Para validação HMAC precisamos do texto. Tentamos JSON.stringify ou raw.
-          const payloadText =
-            typeof reqInfo.raw === 'string' && reqInfo.raw
-              ? reqInfo.raw
-              : JSON.stringify(reqInfo.body || {})
+          // O payload bruto é timestamp + "." + rawBody.
+          // No JSVM (goja) requestInfo() NÃO expõe .raw; o body chega já
+          // parsed como objeto — a única serialização disponível e estável
+          // para o HMAC é JSON.stringify do objeto parsed.
+          const payloadText = JSON.stringify(reqInfo.body || {})
 
           const signedPayload = timestamp + '.' + payloadText
           const expectedSig = $security.hs256(signedPayload, webhookSecret)
