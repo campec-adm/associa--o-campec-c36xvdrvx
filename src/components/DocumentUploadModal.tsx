@@ -29,7 +29,15 @@ import {
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
-import { createDocument, updateDocument, inferDocumentType } from '@/services/documents'
+import {
+  createDocument,
+  createExcluidoDocumentoExtra,
+  updateDocument,
+  inferDocumentType,
+} from '@/services/documents'
+import { formatCpf, normalizeCpf } from '@/lib/cpf'
+import pb from '@/lib/pocketbase/client'
+import { Badge } from '@/components/ui/badge'
 import { AssociationDocument, DocumentTipo, Member } from '@/types/association'
 
 interface DocumentUploadModalProps {
@@ -46,6 +54,14 @@ interface QueuedFile {
   tipo: DocumentTipo
   descricao: string
   dataDocumento: string
+}
+
+/** Destino da vinculação: associado ativo (members) OU excluído (excluidos) */
+interface DestinoOption {
+  kind: 'member' | 'excluido'
+  id: string
+  nome: string
+  cpf: string
 }
 
 const ALLOWED_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
@@ -76,6 +92,13 @@ export function DocumentUploadModal({
   const [globalDataDoc, setGlobalDataDoc] = useState('')
   const [globalDescricao, setGlobalDescricao] = useState('')
 
+  // Vinculação obrigatória (v0.0.396): o modal não salva mais sem pessoa
+  // vinculada — buscamos em members E excluidos; excluído vai para a ficha dele.
+  const [destinoQuery, setDestinoQuery] = useState('')
+  const [destinoOptions, setDestinoOptions] = useState<DestinoOption[]>([])
+  const [destinoSelecionado, setDestinoSelecionado] = useState<DestinoOption | null>(null)
+  const [buscandoDestino, setBuscandoDestino] = useState(false)
+
   const [isDragging, setIsDragging] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [uploadProgress, setUploadProgress] = useState<{ current: number; total: number } | null>(
@@ -100,8 +123,50 @@ export function DocumentUploadModal({
       setGlobalTipo('Ficha de Adesão')
       setGlobalDataDoc('')
       setGlobalDescricao('')
+      setDestinoQuery('')
+      setDestinoOptions([])
+      setDestinoSelecionado(null)
     }
   }, [documentToEdit, open])
+
+  // Busca de destino (v0.0.396): consulta members E excluidos por nome/CPF.
+  useEffect(() => {
+    if (!open || isEditing || member) return
+    const termo = destinoQuery.trim().replace(/'/g, '')
+    if (termo.length < 2) {
+      setDestinoOptions([])
+      return
+    }
+    setBuscandoDestino(true)
+    const timer = setTimeout(async () => {
+      const norm = normalizeCpf(termo)
+      const filtro =
+        norm.length === 11 ? `(cpf = '${norm}' || nome ~ '${termo}')` : `nome ~ '${termo}'`
+      try {
+        const [resMembers, resExcluidos] = await Promise.all([
+          pb
+            .collection('members')
+            .getList(1, 8, { filter: filtro, sort: 'nome', fields: 'id,nome,cpf' })
+            .catch(() => null),
+          pb
+            .collection('excluidos')
+            .getList(1, 8, { filter: filtro, sort: 'nome', fields: 'id,nome,cpf' })
+            .catch(() => null),
+        ])
+        const opts: DestinoOption[] = []
+        for (const m of resMembers?.items ?? []) {
+          opts.push({ kind: 'member', id: m.id, nome: m.nome, cpf: m.cpf || '' })
+        }
+        for (const ex of resExcluidos?.items ?? []) {
+          opts.push({ kind: 'excluido', id: ex.id, nome: ex.nome, cpf: ex.cpf || '' })
+        }
+        setDestinoOptions(opts)
+      } finally {
+        setBuscandoDestino(false)
+      }
+    }, 350)
+    return () => clearTimeout(timer)
+  }, [open, isEditing, member, destinoQuery])
 
   const validateAndAddFiles = (files: FileList | File[]) => {
     const fileList = Array.from(files)
@@ -231,6 +296,20 @@ export function DocumentUploadModal({
       return
     }
 
+    // v0.0.396: bloqueia salvamento sem pessoa vinculada (evita registros órfãos)
+    const destino: DestinoOption | null = member
+      ? { kind: 'member', id: member.id, nome: member.nome, cpf: member.cpf || '' }
+      : destinoSelecionado
+    if (!destino) {
+      toast({
+        title: 'Pessoa não vinculada',
+        description:
+          'Vincule o documento a uma pessoa antes de salvar: busque pelo nome ou CPF (associados ativos ou excluídos).',
+        variant: 'destructive',
+      })
+      return
+    }
+
     try {
       setSubmitting(true)
       let countSuccess = 0
@@ -240,15 +319,27 @@ export function DocumentUploadModal({
         const item = queuedFiles[i]
         setUploadProgress({ current: i + 1, total })
 
-        await createDocument({
-          memberId: member?.id,
-          cpf_titular: member?.cpf,
-          tipo: item.tipo,
-          arquivo: item.file,
-          descricao: item.descricao || undefined,
-          data_documento: item.dataDocumento || undefined,
-          registrado_por: userName,
-        })
+        if (destino.kind === 'excluido') {
+          // Excluído: grava na própria ficha (campo documento_extra), sem criar
+          // registro em documents (v0.0.396 — evita órfãos como os da Liduina).
+          await createExcluidoDocumentoExtra({
+            excluidoId: destino.id,
+            arquivo: item.file,
+            descricao: item.descricao || `Documento digitalizado (${item.file.name})`,
+            registradoPor: userName,
+            dataDocumento: item.dataDocumento || undefined,
+          })
+        } else {
+          await createDocument({
+            memberId: destino.id,
+            cpf_titular: destino.cpf || undefined,
+            tipo: item.tipo,
+            arquivo: item.file,
+            descricao: item.descricao || undefined,
+            data_documento: item.dataDocumento || undefined,
+            registrado_por: userName,
+          })
+        }
         countSuccess++
       }
 
@@ -390,6 +481,106 @@ export function DocumentUploadModal({
           ) : (
             /* Modo Criação com Drag & Drop e Múltiplos Arquivos */
             <div className="space-y-4">
+              {/* Vinculação obrigatória a uma pessoa (v0.0.396) */}
+              <div className="space-y-1.5">
+                <Label htmlFor="destino-doc" className="text-xs font-semibold text-slate-700">
+                  Pessoa vinculada (obrigatório) *
+                </Label>
+                {member ? (
+                  <div className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs">
+                    <span className="font-medium text-teal-900">{member.nome}</span>{' '}
+                    {member.cpf && (
+                      <span className="font-mono text-teal-800">{formatCpf(member.cpf)}</span>
+                    )}
+                  </div>
+                ) : destinoSelecionado ? (
+                  <div className="flex items-center justify-between rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Badge
+                        variant="secondary"
+                        className={`shrink-0 ${
+                          destinoSelecionado.kind === 'excluido'
+                            ? 'border-amber-200 bg-amber-100 text-amber-800'
+                            : 'border-teal-200 bg-teal-100 text-teal-800'
+                        }`}
+                      >
+                        {destinoSelecionado.kind === 'excluido' ? 'Excluído' : 'Associado'}
+                      </Badge>
+                      <span className="truncate font-medium text-slate-800">
+                        {destinoSelecionado.nome}
+                      </span>
+                      <span className="shrink-0 font-mono text-slate-500">
+                        {formatCpf(destinoSelecionado.cpf)}
+                      </span>
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 text-[11px] text-slate-500"
+                      onClick={() => {
+                        setDestinoSelecionado(null)
+                        setDestinoQuery('')
+                        setDestinoOptions([])
+                      }}
+                    >
+                      trocar
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <Input
+                      id="destino-doc"
+                      value={destinoQuery}
+                      onChange={(e) => setDestinoQuery(e.target.value)}
+                      placeholder="Buscar associado ou excluído por nome ou CPF..."
+                      autoComplete="off"
+                      className="h-8 bg-white text-xs"
+                    />
+                    {buscandoDestino && (
+                      <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                        <Loader2 className="h-3 w-3 animate-spin" /> Buscando...
+                      </p>
+                    )}
+                    {destinoOptions.length > 0 && (
+                      <div className="max-h-40 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
+                        {destinoOptions.map((opt) => (
+                          <button
+                            type="button"
+                            key={`${opt.kind}-${opt.id}`}
+                            onClick={() => setDestinoSelecionado(opt)}
+                            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-teal-50 focus-visible:bg-teal-50"
+                          >
+                            <Badge
+                              variant="secondary"
+                              className={`shrink-0 ${
+                                opt.kind === 'excluido'
+                                  ? 'border-amber-200 bg-amber-100 text-amber-800'
+                                  : 'border-teal-200 bg-teal-100 text-teal-800'
+                              }`}
+                            >
+                              {opt.kind === 'excluido' ? 'Excluído' : 'Associado'}
+                            </Badge>
+                            <span className="truncate font-medium text-slate-800">{opt.nome}</span>
+                            <span className="shrink-0 font-mono text-[10px] text-slate-500">
+                              {formatCpf(opt.cpf)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {!buscandoDestino &&
+                      destinoQuery.trim().length >= 2 &&
+                      destinoOptions.length === 0 && (
+                        <p className="text-[11px] text-slate-500">
+                          Nenhuma pessoa encontrada. O arquivo não pode ser salvo sem uma pessoa
+                          vinculada.
+                        </p>
+                      )}
+                  </div>
+                )}
+              </div>
+
               {/* Dropzone */}
               <div
                 onDragOver={handleDragOver}
