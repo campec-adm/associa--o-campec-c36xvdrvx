@@ -152,7 +152,8 @@ export function ExtratoRevisaoTab({
   // 0.0.384 — bloco Despesa Recorrente (só SAÍDA)
   const [recorrentesAtivas, setRecorrentesAtivas] = useState<FinanceRecurringExpense[]>([])
   const [loadingRecorrentes, setLoadingRecorrentes] = useState(false)
-  const [recorrenteModo, setRecorrenteModo] = useState<'nova' | 'existente'>('nova')
+  // 0.0.389 — terceira opção: despesa única (não recorrente)
+  const [recorrenteModo, setRecorrenteModo] = useState<'nova' | 'existente' | 'unica'>('unica')
   const [recorrenteId, setRecorrenteId] = useState('')
   const [descricaoRecorrente, setDescricaoRecorrente] = useState('')
   const [favorecidoRecorrente, setFavorecidoRecorrente] = useState('')
@@ -235,6 +236,8 @@ export function ExtratoRevisaoTab({
       setTipoValor('variavel')
       setRecorrentesAtivas([])
       setLoadingRecorrentes(true)
+      // 0.0.389 — pré-seleção: com sugestão válida de recorrente abre em "Já consta";
+      // sem sugestão, abre em "Despesa única (não recorrente)".
       getRecurringExpenses('ativa = true')
         .then((lista) => {
           setRecorrentesAtivas(lista)
@@ -246,11 +249,14 @@ export function ExtratoRevisaoTab({
             setRecorrenteModo('existente')
             setRecorrenteId(sugestao.id)
           } else {
-            setRecorrenteModo('nova')
+            setRecorrenteModo('unica')
             setRecorrenteId('')
           }
         })
-        .catch(() => setRecorrentesAtivas([]))
+        .catch(() => {
+          setRecorrentesAtivas([])
+          setRecorrenteModo('unica')
+        })
         .finally(() => setLoadingRecorrentes(false))
     }
   }
@@ -291,6 +297,8 @@ export function ExtratoRevisaoTab({
         // 0.0.384 — SAÍDA pode seguir o caminho antigo (despesa simples) ou
         // o novo bloco "Despesa Recorrente" (nova recorrente / já consta).
         const isSaida = selectedItem.tipo === 'saida'
+        // 0.0.389 — recorrenteModo 'unica' cai no else, que usa o caminho antigo
+        // classificar_despesa (despesa comum, sem criar nem vincular recorrente).
         if (isSaida && recorrenteModo === 'nova') {
           const dia = parseInt(diaVencimento, 10)
           if (!descricaoRecorrente.trim() || !(dia >= 1 && dia <= 31)) {
@@ -791,7 +799,7 @@ export function ExtratoRevisaoTab({
                 </div>
                 <RadioGroup
                   value={recorrenteModo}
-                  onValueChange={(v) => setRecorrenteModo(v as 'nova' | 'existente')}
+                  onValueChange={(v) => setRecorrenteModo(v as 'nova' | 'existente' | 'unica')}
                   className="gap-2"
                 >
                   <div className="flex items-start gap-2">
@@ -862,6 +870,16 @@ export function ExtratoRevisaoTab({
                       className="text-xs font-normal cursor-pointer leading-snug"
                     >
                       Já consta no cadastro
+                    </Label>
+                  </div>
+                  {/* 0.0.389 — terceira opção: despesa única (não recorrente) */}
+                  <div className="flex items-start gap-2">
+                    <RadioGroupItem value="unica" id="rec-modo-unica" className="mt-0.5" />
+                    <Label
+                      htmlFor="rec-modo-unica"
+                      className="text-xs font-normal cursor-pointer leading-snug"
+                    >
+                      Despesa única (não recorrente)
                     </Label>
                   </div>
                   {recorrenteModo === 'existente' && (
