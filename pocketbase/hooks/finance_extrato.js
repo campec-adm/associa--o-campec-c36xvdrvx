@@ -532,7 +532,6 @@ routerAdd(
 
         if (txPrevistaCasada) {
           // BAIXA AUTOMÁTICA NA DESPESA PREVISTA (Sem duplicar!)
-          txPrevistaCasada.set('status_pagamento', 'pago')
           txPrevistaCasada.set('data_pagamento_efetiva', dataIso)
           txPrevistaCasada.set('valor', valor)
           txPrevistaCasada.set('extrato_fingerprint', fingerprint)
@@ -566,6 +565,42 @@ routerAdd(
           rev.set('extrato_fingerprint', fingerprint)
           rev.set('status', 'pendente')
           rev.set('motivo_revisao', 'despesa_pendente')
+
+          // 0.0.384: sugerir a despesa recorrente provável (pré-seleção no
+          // modal Classificar). Ex.: "Energia elétrica Enel" sugere "Enel".
+          let sugestaoRec = null
+          try {
+            const previstosSug = $app.findRecordsByFilter(
+              'finance_transactions',
+              `conta = "${contaId}" && tipo = "saida" && status_pagamento = "pendente" && recorrente != ""`,
+              '-created',
+              50,
+              0,
+            )
+            const descNormSug = normalizeTextComp(descricao)
+            for (let sIdx = 0; sIdx < previstosSug.length; sIdx++) {
+              const pS = previstosSug[sIdx]
+              const recIdS = pS.getString('recorrente')
+              if (!recIdS) continue
+              const pFornS = normalizeTextComp(pS.getString('fornecedor') || '')
+              const pDescS = normalizeTextComp(pS.getString('descricao') || '')
+              const textoBate =
+                (pFornS && (descNormSug.includes(pFornS) || pFornS.includes(descNormSug))) ||
+                (pDescS && (descNormSug.includes(pDescS) || pDescS.includes(descNormSug)))
+              if (!textoBate) continue
+              try {
+                const recS = $app.findRecordById('finance_recurring_expenses', recIdS)
+                sugestaoRec = {
+                  tipo: 'recorrente',
+                  id: recIdS,
+                  nome: recS.getString('descricao') || 'Despesa recorrente',
+                }
+              } catch (_) {}
+              break
+            }
+          } catch (_) {}
+          if (sugestaoRec) rev.set('candidatos_json', [sugestaoRec])
+
           $app.save(rev)
 
           despesasPendentesCount++
@@ -844,6 +879,10 @@ routerAdd(
     const txCol = $app.findCollectionByNameOrId('finance_transactions')
     const paymentsCol = $app.findCollectionByNameOrId('payments')
 
+    // 0.0.384 — cache do lote para recorrente_nova: linhas idênticas compartilham
+    // a MESMA despesa recorrente criada (não cria N cadastros duplicados).
+    const recorrenteNovaCache = {}
+
     // Normalização de descrição p/ comparar linhas idênticas (mesma usada no preview do extrato)
     const normalizeTextLote = (str) => {
       if (!str) return ''
@@ -881,6 +920,16 @@ routerAdd(
         return iguais
       } catch (_) {
         return []
+      }
+    }
+
+    // 0.0.384 — nome da categoria/subcategoria por ID (uso comum das ações de classificação).
+    const recNomeCategoria = (id, colName) => {
+      const col = colName || 'finance_categories'
+      try {
+        return $app.findRecordById(col, id).getString('nome')
+      } catch (_) {
+        return ''
       }
     }
 
@@ -1085,6 +1134,197 @@ routerAdd(
         }
       }
 
+      // 0.0.384 — Despesa Recorrente no Classificar (modal de SAÍDA):
+      // (a) recorrente_nova: cria registro em finance_recurring_expenses e cria o
+      //     lançamento vinculado a ela (competência da data da linha, pago);
+      // (b) recorrente_existente: vincula o lançamento à recorrente escolhida e
+      //     marca a competência como paga — MESMA lógica da baixa automática do
+      //     importador de extrato: procura o lançamento pendente já previsto
+      //     (gerador/cron) para a recorrente na competência e o baixa; sem
+      //     previsão, cria o lançamento pago vinculado.
+      if (acaoL === 'recorrente_nova' || acaoL === 'recorrente_existente') {
+        const categoriaIdR = String(bodyLinha.categoria_id || '').trim()
+        const subcategoriaIdR = String(bodyLinha.subcategoria_id || '').trim()
+        const fornecedorR = String(bodyLinha.fornecedor || '').trim()
+        const obsR = String(bodyLinha.observacao || '').trim()
+        const dataIsoR = `${dataIsoL.substring(0, 10)} 12:00:00.000Z`
+        const competenciaR = dataIsoL.substring(0, 7) // 'YYYY-MM'
+
+        let recIdR = ''
+        let recCatR = ''
+        let recSubR = ''
+        let recDescricaoDetalhe = ''
+
+        if (acaoL === 'recorrente_nova') {
+          const descricaoRec = String(bodyLinha.descricao_recorrente || '').trim() || descricaoL
+          const favorecidoRec = String(bodyLinha.favorecido || '').trim() || fornecedorR
+          const tipoValorRec =
+            String(bodyLinha.tipo_valor || 'variavel').trim() === 'fixo' ? 'fixo' : 'variavel'
+          const diaVencRec = parseInt(String(bodyLinha.dia_vencimento || ''), 10)
+          if (!descricaoRec) {
+            return {
+              ok: false,
+              status: 400,
+              error: 'A descrição da despesa recorrente é obrigatória.',
+            }
+          }
+          if (!diaVencRec || diaVencRec < 1 || diaVencRec > 31) {
+            return {
+              ok: false,
+              status: 400,
+              error: 'Informe o dia de vencimento da despesa recorrente (1 a 31).',
+            }
+          }
+
+          // Lote: linhas idênticas reutilizam a recorrente criada na 1ª linha.
+          const chaveCache = normalizeTextLote(descricaoRec).substring(0, 40)
+          if (recorrenteNovaCache[chaveCache]) {
+            recIdR = recorrenteNovaCache[chaveCache].id
+            recCatR = recorrenteNovaCache[chaveCache].categoria_rel
+            recSubR = recorrenteNovaCache[chaveCache].subcategoria_rel
+            recDescricaoDetalhe = `Vinculado à despesa recorrente "${recorrenteNovaCache[chaveCache].descricao}" criada neste lote (competência ${competenciaR}).`
+          } else {
+            const recCol = $app.findCollectionByNameOrId('finance_recurring_expenses')
+            const rec = new Record(recCol)
+            rec.set('descricao', descricaoRec)
+            if (favorecidoRec) rec.set('favorecido', favorecidoRec)
+            rec.set('tipo_valor', tipoValorRec)
+            rec.set('valor_base', tipoValorRec === 'fixo' ? valorL : 0)
+            rec.set('conta', contaIdL)
+            if (categoriaIdR) rec.set('categoria_rel', categoriaIdR)
+            if (subcategoriaIdR) rec.set('subcategoria_rel', subcategoriaIdR)
+            rec.set('dia_vencimento', diaVencRec)
+            rec.set('periodicidade', 'mensal')
+            rec.set('data_inicio', dataIsoR)
+            rec.set('ativa', true)
+            rec.set('ultimo_valor_efetivado', valorL)
+            if (obsR) rec.set('observacao', obsR)
+            try {
+              $app.save(rec)
+              recIdR = rec.id
+              recCatR = categoriaIdR
+              recSubR = subcategoriaIdR
+              recorrenteNovaCache[chaveCache] = {
+                id: recIdR,
+                descricao: descricaoRec,
+                categoria_rel: recCatR,
+                subcategoria_rel: recSubR,
+              }
+              recDescricaoDetalhe = `Nova despesa recorrente "${descricaoRec}" criada e lançamento vinculado (competência ${competenciaR}).`
+            } catch (eRec) {
+              console.warn('[finance_extrato] Erro ao criar despesa recorrente:', eRec)
+              return {
+                ok: false,
+                status: 400,
+                error:
+                  'Não foi possível criar a despesa recorrente. Verifique os campos e tente novamente.',
+              }
+            }
+          }
+        } else {
+          recIdR = String(bodyLinha.recorrente_id || '').trim()
+          if (!recIdR) {
+            return { ok: false, status: 400, error: 'Selecione a despesa recorrente do cadastro.' }
+          }
+          let recExistente = null
+          try {
+            recExistente = $app.findRecordById('finance_recurring_expenses', recIdR)
+          } catch (_) {
+            return { ok: false, status: 404, error: 'Despesa recorrente não encontrada.' }
+          }
+          recCatR = recExistente.getString('categoria_rel')
+          recSubR = recExistente.getString('subcategoria_rel')
+
+          // Baixa automática: lançamento pendente previsto para ESTA recorrente
+          // nesta conta/competência vira pago (sem duplicar lançamento).
+          let baixouPrevisto = false
+          try {
+            const previstos = $app.findRecordsByFilter(
+              'finance_transactions',
+              `conta = "${contaIdL}" && tipo = "saida" && status_pagamento = "pendente" && recorrente = "${recIdR}" && competencia = "${competenciaR}"`,
+              '-created',
+              1,
+              0,
+            )
+            if (previstos.length > 0) {
+              const txPrev = previstos[0]
+              txPrev.set('status_pagamento', 'pago')
+              txPrev.set('data_pagamento_efetiva', dataIsoR)
+              txPrev.set('valor', valorL)
+              txPrev.set('extrato_fingerprint', fingerprintL)
+              txPrev.set(
+                'observacao',
+                `${txPrev.getString('observacao') || ''} [Baixado automaticamente via extrato em ${dataIsoL.substring(0, 10)}]`.trim(),
+              )
+              $app.save(txPrev)
+              baixouPrevisto = true
+            }
+          } catch (ePrev) {
+            console.warn('[finance_extrato] Erro ao buscar previsto da recorrente:', ePrev)
+          }
+
+          if (!baixouPrevisto) {
+            const ftxR = new Record(txCol)
+            ftxR.set('conta', contaIdL)
+            ftxR.set('tipo', 'saida')
+            ftxR.set('valor', valorL)
+            ftxR.set('data', dataIsoL)
+            ftxR.set('descricao', descricaoL)
+            ftxR.set('origem', 'extrato')
+            ftxR.set('extrato_fingerprint', fingerprintL)
+            ftxR.set('recorrente', recIdR)
+            ftxR.set('competencia', competenciaR)
+            ftxR.set('status_pagamento', 'pago')
+            ftxR.set('data_pagamento_efetiva', dataIsoR)
+            if (recCatR) ftxR.set('categoria_rel', recCatR)
+            if (recSubR) ftxR.set('subcategoria_rel', recSubR)
+            if (fornecedorR) ftxR.set('fornecedor', fornecedorR)
+            if (obsR) ftxR.set('observacao', obsR)
+            $app.save(ftxR)
+          }
+
+          try {
+            recExistente.set('ultimo_valor_efetivado', valorL)
+            $app.save(recExistente)
+          } catch (_) {}
+
+          recDescricaoDetalhe = `Lançamento vinculado à recorrente "${recExistente.getString('descricao')}" (competência ${competenciaR} marcada como paga).`
+        }
+
+        // Opção (a): cria o lançamento pago vinculado à recorrente criada,
+        // com a categoria/subcategoria escolhidas no modal.
+        if (acaoL === 'recorrente_nova') {
+          const catNomeR = recCatR ? recNomeCategoria(recCatR) : ''
+          const subNomeR = recSubR ? recNomeCategoria(recSubR, 'finance_subcategories') : ''
+          const ftxN = new Record(txCol)
+          ftxN.set('conta', contaIdL)
+          ftxN.set('tipo', 'saida')
+          ftxN.set('valor', valorL)
+          ftxN.set('data', dataIsoL)
+          ftxN.set('descricao', descricaoL)
+          ftxN.set('origem', 'extrato')
+          ftxN.set('extrato_fingerprint', fingerprintL)
+          ftxN.set('recorrente', recIdR)
+          ftxN.set('competencia', competenciaR)
+          ftxN.set('status_pagamento', 'pago')
+          ftxN.set('data_pagamento_efetiva', dataIsoR)
+          if (recCatR) ftxN.set('categoria_rel', recCatR)
+          if (recSubR) ftxN.set('subcategoria_rel', recSubR)
+          ftxN.set('categoria', subNomeR ? `${catNomeR} / ${subNomeR}` : catNomeR)
+          if (fornecedorR) ftxN.set('fornecedor', fornecedorR)
+          if (obsR) ftxN.set('observacao', obsR)
+          $app.save(ftxN)
+        }
+
+        revLinha.set('status', 'resolvido')
+        revLinha.set('resolvido_em', new Date().toISOString())
+        revLinha.set('resolvido_por', userName)
+        revLinha.set('detalhes_resolucao', recDescricaoDetalhe)
+        $app.save(revLinha)
+
+        return { ok: true, message: recDescricaoDetalhe }
+      }
+
       if (acaoL === 'classificar_despesa' || acaoL === 'classificar_receita') {
         const tipoTx = acaoL === 'classificar_despesa' ? 'saida' : 'entrada'
         const categoriaId = String(bodyLinha.categoria_id || '').trim()
@@ -1093,20 +1333,10 @@ routerAdd(
         const historico = String(bodyLinha.descricao || descricaoL || '').trim()
         const obs = String(bodyLinha.observacao || '').trim()
 
-        let catNome = ''
-        let subNome = ''
-        if (categoriaId) {
-          try {
-            const cRec = $app.findRecordById('finance_categories', categoriaId)
-            catNome = cRec.getString('nome')
-          } catch (_) {}
-        }
-        if (subcategoriaId) {
-          try {
-            const sRec = $app.findRecordById('finance_subcategories', subcategoriaId)
-            subNome = sRec.getString('nome')
-          } catch (_) {}
-        }
+        const catNome = categoriaId ? recNomeCategoria(categoriaId) : ''
+        const subNome = subcategoriaId
+          ? recNomeCategoria(subcategoriaId, 'finance_subcategories')
+          : ''
 
         const ftx = new Record(txCol)
         ftx.set('conta', contaIdL)

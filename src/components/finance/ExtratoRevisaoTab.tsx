@@ -50,9 +50,26 @@ import {
   Member,
 } from '@/types/association'
 import { Checkbox } from '@/components/ui/checkbox'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { resolverExtratoRevisao } from '@/services/financeService'
 import { getAllMembersSimple } from '@/services/members'
 import { GestaoCategoriasRapida } from '@/components/finance/GestaoCategoriasRapida'
+import { getRecurringExpenses } from '@/services/recurringExpensesService'
+import type { FinanceRecurringExpense } from '@/types/association'
+import { Repeat } from 'lucide-react'
+
+/** 0.0.384 — candidata sugerida gravada pelo importador em candidatos_json. */
+interface RecorrenteSugerida {
+  tipo: 'recorrente'
+  id: string
+  nome: string
+}
+
+const isRecorrenteSugerida = (c: unknown): c is RecorrenteSugerida =>
+  !!c &&
+  typeof c === 'object' &&
+  (c as RecorrenteSugerida).tipo === 'recorrente' &&
+  typeof (c as RecorrenteSugerida).id === 'string'
 
 export interface ExtratoRevisaoTabProps {
   revisoes: ExtratoRevisaoItem[]
@@ -88,6 +105,15 @@ export function ExtratoRevisaoTab({
   const [modalAcao, setModalAcao] = useState<'baixar' | 'receita' | 'despesa' | 'descartar' | null>(
     null,
   )
+  // 0.0.384 — bloco Despesa Recorrente (só SAÍDA)
+  const [recorrentesAtivas, setRecorrentesAtivas] = useState<FinanceRecurringExpense[]>([])
+  const [loadingRecorrentes, setLoadingRecorrentes] = useState(false)
+  const [recorrenteModo, setRecorrenteModo] = useState<'nova' | 'existente'>('nova')
+  const [recorrenteId, setRecorrenteId] = useState('')
+  const [descricaoRecorrente, setDescricaoRecorrente] = useState('')
+  const [favorecidoRecorrente, setFavorecidoRecorrente] = useState('')
+  const [diaVencimento, setDiaVencimento] = useState('')
+  const [tipoValor, setTipoValor] = useState<'fixo' | 'variavel'>('variavel')
   const [gestaoCategoriasOpen, setGestaoCategoriasOpen] = useState(false)
   const [aplicarTodas, setAplicarTodas] = useState(false)
   const [resumoLote, setResumoLote] = useState<string | null>(null)
@@ -153,9 +179,37 @@ export function ExtratoRevisaoTab({
       const defaultCat = categories.find((c) => c.tipo === 'despesa')
       setCatId(defaultCat ? defaultCat.id : '')
       setSubId('')
+
+      // 0.0.384 — bloco Despesa Recorrente: reset + carrega recorrentes ativas
+      // e aplica a sugestão do importador (motivo despesa_pendente com candidato
+      // do tipo "recorrente") como pré-seleção da opção (b) "Já consta".
+      setRecorrenteModo('nova')
+      setRecorrenteId('')
+      setDescricaoRecorrente(item.descricao)
+      setFavorecidoRecorrente('')
+      setDiaVencimento('')
+      setTipoValor('variavel')
+      setRecorrentesAtivas([])
+      setLoadingRecorrentes(true)
+      getRecurringExpenses('ativa = true')
+        .then((lista) => {
+          setRecorrentesAtivas(lista)
+          const sugestao = item.candidatos_json?.find(isRecorrenteSugerida)
+          const existeNaLista = sugestao
+            ? lista.some((r) => r.id === sugestao.id && r.ativa)
+            : false
+          if (sugestao && existeNaLista) {
+            setRecorrenteModo('existente')
+            setRecorrenteId(sugestao.id)
+          } else {
+            setRecorrenteModo('nova')
+            setRecorrenteId('')
+          }
+        })
+        .catch(() => setRecorrentesAtivas([]))
+        .finally(() => setLoadingRecorrentes(false))
     }
   }
-
   const handleConfirmarResolucao = async () => {
     if (!selectedItem || !modalAcao) return
 
@@ -190,16 +244,65 @@ export function ExtratoRevisaoTab({
           aplicar_todas_iguais: aplicarLote,
         })
       } else if (modalAcao === 'despesa') {
-        res = await resolverExtratoRevisao({
-          revisao_id: selectedItem.id,
-          acao: 'classificar_despesa',
-          categoria_id: catId || undefined,
-          subcategoria_id: subId || undefined,
-          fornecedor: fornecedor.trim() || undefined,
-          descricao: descricao.trim() || undefined,
-          observacao: observacao.trim() || undefined,
-          aplicar_todas_iguais: aplicarLote,
-        })
+        // 0.0.384 — SAÍDA pode seguir o caminho antigo (despesa simples) ou
+        // o novo bloco "Despesa Recorrente" (nova recorrente / já consta).
+        const isSaida = selectedItem.tipo === 'saida'
+        if (isSaida && recorrenteModo === 'nova') {
+          const dia = parseInt(diaVencimento, 10)
+          if (!descricaoRecorrente.trim() || !(dia >= 1 && dia <= 31)) {
+            toast({
+              title: 'Dados incompletos',
+              description: 'Informe a descrição da recorrente e um dia de vencimento entre 1 e 31.',
+              variant: 'destructive',
+            })
+            return
+          }
+          res = await resolverExtratoRevisao({
+            revisao_id: selectedItem.id,
+            acao: 'recorrente_nova',
+            categoria_id: catId || undefined,
+            subcategoria_id: subId || undefined,
+            fornecedor: fornecedor.trim() || undefined,
+            descricao: descricao.trim() || undefined,
+            observacao: observacao.trim() || undefined,
+            recorrente_descricao: descricaoRecorrente.trim(),
+            recorrente_favorecido: favorecidoRecorrente.trim() || undefined,
+            recorrente_dia_vencimento: dia,
+            recorrente_tipo_valor: tipoValor,
+            aplicar_todas_iguais: aplicarLote,
+          })
+        } else if (isSaida && recorrenteModo === 'existente') {
+          if (!recorrenteId) {
+            toast({
+              title: 'Recorrente obrigatória',
+              description: 'Escolha qual despesa recorrente já cadastrada esta linha pertence.',
+              variant: 'destructive',
+            })
+            return
+          }
+          res = await resolverExtratoRevisao({
+            revisao_id: selectedItem.id,
+            acao: 'recorrente_existente',
+            categoria_id: catId || undefined,
+            subcategoria_id: subId || undefined,
+            fornecedor: fornecedor.trim() || undefined,
+            descricao: descricao.trim() || undefined,
+            observacao: observacao.trim() || undefined,
+            recorrente_id: recorrenteId,
+            aplicar_todas_iguais: aplicarLote,
+          })
+        } else {
+          res = await resolverExtratoRevisao({
+            revisao_id: selectedItem.id,
+            acao: 'classificar_despesa',
+            categoria_id: catId || undefined,
+            subcategoria_id: subId || undefined,
+            fornecedor: fornecedor.trim() || undefined,
+            descricao: descricao.trim() || undefined,
+            observacao: observacao.trim() || undefined,
+            aplicar_todas_iguais: aplicarLote,
+          })
+        }
       } else if (modalAcao === 'descartar') {
         res = await resolverExtratoRevisao({
           revisao_id: selectedItem.id,
@@ -625,6 +728,117 @@ export function ExtratoRevisaoTab({
                     </Select>
                   </div>
                 </div>
+              </div>
+            )}
+
+            {/* 0.0.384 — Bloco Despesa Recorrente (só SAÍDA) */}
+            {modalAcao === 'despesa' && selectedItem?.tipo === 'saida' && (
+              <div className="space-y-3 rounded-lg border border-teal-200 bg-teal-50/50 p-3">
+                <div className="flex items-center gap-2">
+                  <Repeat className="h-4 w-4 text-teal-700" />
+                  <span className="text-xs font-semibold text-teal-900">Despesa Recorrente</span>
+                </div>
+                <RadioGroup
+                  value={recorrenteModo}
+                  onValueChange={(v) => setRecorrenteModo(v as 'nova' | 'existente')}
+                  className="gap-2"
+                >
+                  <div className="flex items-start gap-2">
+                    <RadioGroupItem value="nova" id="rec-modo-nova" className="mt-0.5" />
+                    <Label
+                      htmlFor="rec-modo-nova"
+                      className="text-xs font-normal cursor-pointer leading-snug"
+                    >
+                      Registrar como nova recorrente
+                    </Label>
+                  </div>
+                  {recorrenteModo === 'nova' && (
+                    <div className="space-y-2 pl-6">
+                      <div className="grid gap-1.5">
+                        <Label className="text-xs">Descrição da Recorrente *</Label>
+                        <Input
+                          value={descricaoRecorrente}
+                          onChange={(e) => setDescricaoRecorrente(e.target.value)}
+                          placeholder="Ex: Energia elétrica Enel"
+                          className="text-xs h-9"
+                        />
+                      </div>
+                      <div className="grid gap-1.5">
+                        <Label className="text-xs">Favorecido</Label>
+                        <Input
+                          value={favorecidoRecorrente}
+                          onChange={(e) => setFavorecidoRecorrente(e.target.value)}
+                          placeholder="Ex: Enel Distribuição"
+                          className="text-xs h-9"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="grid gap-1.5">
+                          <Label className="text-xs">Dia de Vencimento *</Label>
+                          <Input
+                            type="number"
+                            min={1}
+                            max={31}
+                            inputMode="numeric"
+                            value={diaVencimento}
+                            onChange={(e) => setDiaVencimento(e.target.value)}
+                            placeholder="Ex: 10"
+                            className="text-xs h-9"
+                          />
+                        </div>
+                        <div className="grid gap-1.5">
+                          <Label className="text-xs">Tipo de Valor</Label>
+                          <Select
+                            value={tipoValor}
+                            onValueChange={(v) => setTipoValor(v as 'fixo' | 'variavel')}
+                          >
+                            <SelectTrigger className="h-9 text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="variavel">Variável</SelectItem>
+                              <SelectItem value="fixo">Fixo</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                  <div className="flex items-start gap-2">
+                    <RadioGroupItem value="existente" id="rec-modo-existente" className="mt-0.5" />
+                    <Label
+                      htmlFor="rec-modo-existente"
+                      className="text-xs font-normal cursor-pointer leading-snug"
+                    >
+                      Já consta no cadastro
+                    </Label>
+                  </div>
+                  {recorrenteModo === 'existente' && (
+                    <div className="space-y-1.5 pl-6">
+                      {loadingRecorrentes ? (
+                        <p className="text-xs text-slate-500">Carregando recorrentes…</p>
+                      ) : recorrentesAtivas.length === 0 ? (
+                        <p className="text-xs text-slate-500">
+                          Nenhuma despesa recorrente ativa cadastrada.
+                        </p>
+                      ) : (
+                        <Select value={recorrenteId} onValueChange={setRecorrenteId}>
+                          <SelectTrigger className="h-9 text-xs">
+                            <SelectValue placeholder="Selecione a recorrente" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {recorrentesAtivas.map((r) => (
+                              <SelectItem key={r.id} value={r.id}>
+                                {r.descricao}
+                                {r.favorecido ? ` — ${r.favorecido}` : ''}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+                    </div>
+                  )}
+                </RadioGroup>
               </div>
             )}
             {modalAcao === 'descartar' && (

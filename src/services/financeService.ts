@@ -686,7 +686,13 @@ export const getExtratoRevisaoPendentes = (filtro?: { contaId?: string; motivo?:
 
 export interface ResolverRevisaoInput {
   revisao_id: string
-  acao: 'baixar_mensalidade' | 'classificar_despesa' | 'classificar_receita' | 'descartar'
+  acao:
+    | 'baixar_mensalidade'
+    | 'classificar_despesa'
+    | 'classificar_receita'
+    | 'recorrente_nova'
+    | 'recorrente_existente'
+    | 'descartar'
   member_id?: string
   categoria_id?: string
   subcategoria_id?: string
@@ -694,6 +700,13 @@ export interface ResolverRevisaoInput {
   descricao?: string
   observacao?: string
   motivo?: string
+  /** 0.0.384 — acao recorrente_nova: dados da nova despesa recorrente a criar. */
+  recorrente_descricao?: string
+  recorrente_favorecido?: string
+  recorrente_dia_vencimento?: number
+  recorrente_tipo_valor?: 'fixo' | 'variavel'
+  /** 0.0.384 — acao recorrente_existente: id da recorrente já cadastrada. */
+  recorrente_id?: string
   /** 0.0.376 — lote: aplica a mesma resolução às demais linhas pendentes idênticas (descrição, valor e tipo). */
   aplicar_todas_iguais?: boolean
 }

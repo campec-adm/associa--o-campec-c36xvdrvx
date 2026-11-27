@@ -1005,14 +1005,22 @@ export interface ExtratoRevisaoItem {
   extrato_fingerprint: string
   status: ExtratoRevisaoStatus
   motivo_revisao: ExtratoRevisaoMotivo
-  candidatos_json?: Array<{
-    id: string
-    nome: string
-    cpf: string
-    valormensal: number
-    score: number
-    motivo: string
-  }>
+  candidatos_json?: Array<
+    | {
+        id: string
+        nome: string
+        cpf: string
+        valormensal: number
+        score: number
+        motivo: string
+      }
+    | {
+        // 0.0.384 — sugestão de despesa recorrente gravada pelo importador
+        tipo: 'recorrente'
+        id: string
+        nome: string
+      }
+  >
   resolvido_em?: string
   resolvido_por?: string
   detalhes_resolucao?: string
