@@ -251,7 +251,7 @@ export function GestaoCategoriasRapida({
           {/* Nova categoria */}
           <TabsContent value="novaCategoria" className="mt-3">
             <form
-              id="form-nova-categoria"
+              id={`form-${modo}`}
               className="space-y-3"
               onSubmit={(e) => {
                 e.preventDefault()
@@ -306,7 +306,7 @@ export function GestaoCategoriasRapida({
           {/* Nova subcategoria */}
           <TabsContent value="novaSubcategoria" className="mt-3">
             <form
-              id="form-nova-subcategoria"
+              id={`form-${modo}`}
               className="space-y-3"
               onSubmit={(e) => {
                 e.preventDefault()
@@ -368,7 +368,7 @@ export function GestaoCategoriasRapida({
           {/* Renomear categoria */}
           <TabsContent value="renomearCategoria" className="mt-3">
             <form
-              id="form-renomear-categoria"
+              id={`form-${modo}`}
               className="space-y-3"
               onSubmit={(e) => {
                 e.preventDefault()
@@ -438,7 +438,7 @@ export function GestaoCategoriasRapida({
           {/* Renomear subcategoria */}
           <TabsContent value="renomearSubcategoria" className="mt-3">
             <form
-              id="form-renomear-subcategoria"
+              id={`form-${modo}`}
               className="space-y-3"
               onSubmit={(e) => {
                 e.preventDefault()
