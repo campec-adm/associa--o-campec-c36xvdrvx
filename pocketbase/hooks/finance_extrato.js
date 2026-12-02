@@ -599,6 +599,40 @@ routerAdd(
               break
             }
           } catch (_) {}
+          // 0.0.398: sem previsão pendente do mês, consulta o CATÁLOGO de despesas
+          // recorrentes ativas da mesma conta (descrição/favorecido normalizados).
+          // Casando, o item vai ao Pendente já com a opção "Já consta no cadastro"
+          // pré-marcada. NÃO baixa automaticamente (valor pode variar).
+          if (!sugestaoRec) {
+            try {
+              const catalogoRec = $app.findRecordsByFilter(
+                'finance_recurring_expenses',
+                `conta = "${contaId}" && ativa = true`,
+                '',
+                500,
+                0,
+              )
+              const textoBateRec = function (a, b) {
+                return a.length >= 4 && b.length >= 4 && (a.includes(b) || b.includes(a))
+              }
+              const descNormCat = normalizeTextComp(descricao)
+              for (let kIdx = 0; kIdx < catalogoRec.length; kIdx++) {
+                const rc = catalogoRec[kIdx]
+                const cFav = normalizeTextComp(rc.getString('favorecido') || '')
+                const cDesc = normalizeTextComp(rc.getString('descricao') || '')
+                if (textoBateRec(descNormCat, cFav) || textoBateRec(descNormCat, cDesc)) {
+                  sugestaoRec = {
+                    tipo: 'recorrente',
+                    id: rc.id,
+                    nome: rc.getString('descricao') || 'Despesa recorrente',
+                  }
+                  break
+                }
+              }
+            } catch (eCat) {
+              console.warn('[finance_extrato] Erro ao consultar catálogo de recorrentes:', eCat)
+            }
+          }
           if (sugestaoRec) rev.set('candidatos_json', [sugestaoRec])
 
           $app.save(rev)
