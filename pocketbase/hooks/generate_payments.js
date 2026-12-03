@@ -147,6 +147,11 @@ cronAdd('automacao_mensal_mensalidades', '0 9 1 * *', () => {
   }
 })
 
+// 1b. Etapa Asaas do cron mensal (0.0.399): boletos reais para associados formadesconto = 3.
+// Extraída para pocketbase/hooks/asaas_boleto_mensal.js (cron 'asaas_boleto_mensal',
+// 20 9 1 * *) para manter este arquivo intacto — roda logo após a geração local das
+// mensalidades pendentes (0 9 1 * *) e é idempotente por asaas_payment_id.
+
 // 2. Rota custom para geração manual (botão "Gerar Mensalidades" ou teste de automação)
 routerAdd(
   'POST',
