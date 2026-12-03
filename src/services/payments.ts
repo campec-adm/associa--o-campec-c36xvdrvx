@@ -481,3 +481,33 @@ export async function getInadimplenciaStats(): Promise<InadimplenciaStatsResult>
     method: 'GET',
   })
 }
+
+// ------------------------------------------------------------------
+// Boleto mensal Asaas — execução única manual (0.0.401)
+// ------------------------------------------------------------------
+
+export interface AsaasBoletoMensalResumo {
+  competencia: string
+  mes_formatado: string
+  total_alvo: number
+  criados: number
+  erros: number
+  erros_detalhe: string[]
+  fatal: string
+}
+
+/**
+ * Executa AGORA o mesmo fluxo do cron asaas_boleto_mensal (20 9 1 * *):
+ * cria boletos Asaas para as mensalidades de BOLETO pendentes da competência
+ * corrente e grava asaas_payment_id/asaas_customer_id. IDEMPOTENTE — uma
+ * mensalidade que já tem asaas_payment_id nunca é recriada (segunda chamada
+ * = no-op). Admin-only (rota protegida no backend).
+ */
+export async function executarBoletoMensalAsaas(
+  competencia?: string,
+): Promise<AsaasBoletoMensalResumo> {
+  return await pb.send<AsaasBoletoMensalResumo>('/backend/v1/asaas/boleto-mensal', {
+    method: 'POST',
+    body: competencia ? { competencia } : {},
+  })
+}
