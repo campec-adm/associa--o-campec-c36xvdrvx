@@ -1,4 +1,4 @@
-// pocketbase/hooks/asaas_boleto_oneshot.js — 0.0.402
+// pocketbase/hooks/asaas_boleto_oneshot.js — 0.0.407
 //
 // EXECUÇÃO ÚNICA (one-shot) do fluxo de boletos Asaas do cron asaas_boleto_mensal
 // (mesmas regras: mensalidades de BOLETO pendentes da competência, venc. dia 10,
@@ -28,8 +28,14 @@
 //   contada como ERRO (no cron ela é pulada em silêncio) — aqui o silêncio impediria
 //   a terminação do loop de ticks.
 // - 0.0.402: flag de sobreposição (__asaasBoletoOneshotRunning) é SEMPRE liberada
-//   em finally — antes, os return precoces deixavam a flag true para sempre e o
+//   em finally — antes, os return precoces deixavam a flag true para permanecer e o
 //   one-shot morria silenciosamente após o primeiro tick com saída precoce.
+// - 0.0.407: PARADA PERMANENTE por flag em system_notifications (chave
+//   'asaas_boleto_oneshot_desativado', tipo 'asaas_boleto_mensal', concluido=true),
+//   checada PRIMEIRA COISA em cada tick: presente → return imediato (sem tocar em
+//   payments/access_logs/Asaas). Todo caminho terminal grava essa flag antes de
+//   sair (antes, o caso "nada pendente, sem trilha ainda" saía em silêncio e o
+//   cron voltava a rodar no tick seguinte).
 //
 // Este arquivo é TEMPORÁRIO: pode ser removido em versão futura após verificação.
 
@@ -48,8 +54,28 @@ cronAdd('asaas_boleto_oneshot', '*/5 * * * *', () => {
     const mes = '12'
     const mesFormatado = '12/2026'
     const chave = 'asaas_boleto_oneshot_' + compYm
+    const chaveDesativado = 'asaas_boleto_oneshot_desativado'
 
-    // ---- 1. Trilha existente? (idempotência de nível de execução) ----
+    // ---- 0. Flag permanente de desativação (condição de parada do one-shot) ----
+    // Consulta por tipo + prefixo da chave, SEM espaços ao redor dos operadores
+    // (consultas válidas na record API; 'concluido' não é um campo, por isso o
+    // teste final é feito no JSON já carregado).
+    try {
+      const flags = $app.findRecordsByFilter(
+        'system_notifications',
+        "tipo = 'asaas_boleto_mensal' && dados_json ~ '" + chaveDesativado + "'",
+        '-created',
+        1,
+        0,
+      )
+      if (flags.length > 0) {
+        return // DESATIVADO PERMANENTEMENTE — sem mais execução
+      }
+    } catch (fErr) {
+      console.warn(TAG + ' Erro ao checar flag de desativação:', fErr)
+    }
+
+    // ---- 1. Trilha existente? (idempotência de nível de execão) ----
     let trilha = null
     let criadosAcum = 0
     let detalheAnterior = []
@@ -70,7 +96,9 @@ cronAdd('asaas_boleto_oneshot', '*/5 * * * *', () => {
             criadosAcum = Number(parsed.criados_total) || 0
             if (Array.isArray(parsed.erros_detalhe)) detalheAnterior = parsed.erros_detalhe
             if (parsed.concluido) {
-              return // já concluído — no-op permanente
+              // já concluído — grava a flag de desativação (idempotente) e sai
+              gravarTrilha(true, criadosAcum, detalheAnterior, 0)
+              return
             }
           } catch (_) {}
           break
@@ -125,8 +153,9 @@ cronAdd('asaas_boleto_oneshot', '*/5 * * * *', () => {
     }
     if (alvo.length === 0) {
       // Nada pendente e nenhuma trilha ainda — nada a fazer de fato (ex.: boletos
-      // todos criados pelo run de 01:09). Grava trilha conclusiva zerada somente
-      // se já existia trilha intermediária; senão não cria trilha vazia.
+      // todos criados pelo run de 01:09). Grava a trilha conclusiva zerada para
+      // que o próximo tick caia na checagem de concluído e pare permanentemente.
+      gravarTrilha(true, 0, [], 0)
       return
     }
 
@@ -372,6 +401,42 @@ cronAdd('asaas_boleto_oneshot', '*/5 * * * *', () => {
             concluido: !!concluidoFlag,
           })
           $app.save(notif)
+        }
+        // Flag PERMANENTE de desativação: quando concluído, grava (idempotente) o
+        // registro com a chave de desativação — os ticks seguintes caem na checagem
+        // do passo 0 e retornam sem fazer nada, encerrando o cron de vez.
+        if (concluidoFlag) {
+          try {
+            const flagsDesat = $app.findRecordsByFilter(
+              'system_notifications',
+              "tipo = 'asaas_boleto_mensal' && dados_json ~ '" + chaveDesativado + "'",
+              '-created',
+              1,
+              0,
+            )
+            if (flagsDesat.length === 0) {
+              const sysCol2 = $app.findCollectionByNameOrId('system_notifications')
+              const flagRec = new Record(sysCol2)
+              flagRec.set('tipo', 'asaas_boleto_mensal')
+              flagRec.set('titulo', 'Boletos Asaas — one-shot desativado (' + mesFormatado + ')')
+              flagRec.set(
+                'mensagem',
+                'Execução única concluída — cron asaas_boleto_oneshot desativado permanentemente.',
+              )
+              flagRec.set('link', '/financeiro')
+              flagRec.set('lida', true)
+              flagRec.set('destinatario_perfil', 'admin')
+              flagRec.set('dados_json', {
+                chave_idempotencia: chaveDesativado,
+                origem: 'oneshot',
+                competencia: compYm,
+                desativado: true,
+              })
+              $app.save(flagRec)
+            }
+          } catch (flagErr) {
+            console.warn(TAG + ' Falha ao gravar flag de desativação:', flagErr)
+          }
         }
       } catch (notifErr) {
         console.warn(TAG + ' Falha ao gravar trilha system_notifications:', notifErr)
