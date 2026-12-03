@@ -1,4 +1,4 @@
-// pocketbase/hooks/asaas_boleto_oneshot.js — 0.0.401
+// pocketbase/hooks/asaas_boleto_oneshot.js — 0.0.402
 //
 // EXECUÇÃO ÚNICA (one-shot) do fluxo de boletos Asaas do cron asaas_boleto_mensal
 // (mesmas regras: mensalidades de BOLETO pendentes da competência, venc. dia 10,
@@ -27,6 +27,9 @@
 // - Desvio consciente do cron: mensalidade sem member (ou member inexistente) é
 //   contada como ERRO (no cron ela é pulada em silêncio) — aqui o silêncio impediria
 //   a terminação do loop de ticks.
+// - 0.0.402: flag de sobreposição (__asaasBoletoOneshotRunning) é SEMPRE liberada
+//   em finally — antes, os return precoces deixavam a flag true para sempre e o
+//   one-shot morria silenciosamente após o primeiro tick com saída precoce.
 //
 // Este arquivo é TEMPORÁRIO: pode ser removido em versão futura após verificação.
 
@@ -387,7 +390,10 @@ cronAdd('asaas_boleto_oneshot', '*/5 * * * *', () => {
     }
   } catch (err) {
     console.error(TAG + ' Erro fatal no tick one-shot:', err)
+  } finally {
+    // LIBERA a flag em TODAS as saídas (return precoces, erros, conclusão):
+    // sem este finally, um único return precoce deixava __asaasBoletoOneshotRunning
+    // true para sempre e todos os ticks seguintes morriam no guard de sobreposição.
+    globalThis.__asaasBoletoOneshotRunning = false
   }
-
-  globalThis.__asaasBoletoOneshotRunning = false
 })
