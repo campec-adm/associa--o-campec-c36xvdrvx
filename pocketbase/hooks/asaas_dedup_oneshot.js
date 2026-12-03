@@ -1,4 +1,4 @@
-// pocketbase/hooks/asaas_dedup_oneshot.js — 0.0.410
+// pocketbase/hooks/asaas_dedup_oneshot.js — 0.0.411 (v4)
 //
 // EXECUÇÃO ÚNICA (one-shot) de CORREÇÃO: em 02–03/12/2026 a primeira tentativa
 // do one-shot de boletos (0.0.401, ativa desde 02/12/2026 ~18:32) criou cobranças
@@ -7,24 +7,23 @@
 // com 2 boletos; localmente cada mensalidade de 12/2026 tem exatamente 1
 // asaas_payment_id válido (lote 01:55).
 //
-// ESTRATÉGIA (v3 — 0.0.410 — remove TODAS as premissas do padrão de busca):
-// As versões anteriores (v1 por customer; v2 com dueDate=2026-12-10 +
-// billingType=BOLETO + janela 02–04/12) concluíam "nada duplicado encontrado"
-// mesmo com duplicados visíveis no painel do Asaas. Os duplicados NÃO batem com
-// o padrão buscado — pode ser vencimento diferente, billingType diferente ou
-// criação fora da janela. Agora:
-//  - LISTAR TODAS as cobranças criadas entre 2026-12-01 e 2026-12-05
-//    (GET /v3/payments?createdDate>=2026-12-01&createdDate<=2026-12-05,
-//    paginado offset/limit), SEM filtro de dueDate e SEM filtro de billingType;
-//  - LOGAR UMA LINHA POR COBRANÇA AVALIADA (id, customer, dueDate, billingType,
-//    status, dataCriação, externalReference) — auditoria para o usuário ver os
-//    duplicados com os olhos dele;
-//  - CANCELAR (DELETE /v3/payments/{id}) APENAS o que casar TODOS os critérios
-//    de segurança: (a) status não é RECEIVED/RECEIVED_IN_CASH/CONFIRMED;
-//    (b) id NÃO está no conjunto de ids válidos (asaas_payment_id dos payments
-//    locais de 12/2026); (c) customer OU externalReference vincula a uma
-//    mensalidade de 12/2026 de boleto no sistema (mapa construído dos payments
-//    locais). Fora disso → PULADA, com o motivo logado.
+// ESTRATÉGIA (v4 — 0.0.411 — causa raiz: HTTP 429 "Cota de requisições das
+// últimas 12 horas excedida"): o diagnóstico da v3 (status+corpo no stream
+// hooks) revelou que a listagem vazia NÃO era filtro nem chave — era a cota da
+// API Asaas queimada pelo próprio hook rodando a cada 5 min desde 02/12. Agora:
+//  - TODOS os console.warn/console.error viraram console.log (stream 'hooks');
+//  - PRIMEIRO request de listagem SEM NENHUM filtro
+//    (GET /v3/payments?limit=100&offset=0) — se vier vazio com HTTP 200, a
+//    trilha em system_notifications registra 'LISTAGEM VAZIA MESMO SEM FILTRO'
+//    (problema de conta/chave) em vez de falhar em silêncio;
+//  - A JANELA de criação (02/12–04/12) saiu da QUERY e entrou nos CRITÉRIOS de
+//    avaliação: cobrança só é cancelável se (a) dateCreated entre 02 e 04/12,
+//    (b) status não-pago, (c) id fora do conjunto de 271 válidos, (d) customer
+//    OU externalReference vinculado a mensalidade de 12/2026 — as cobranças
+//    antigas de adesão/agrupamento do mesmo customer ficam intocadas;
+//  - DELAY de 1200 ms entre cancelamentos (protege a cota do Asaas);
+//  - HTTP 429 na listagem → trilha informativa (sem cancelamento) e nova
+//    tentativa no próximo tick */5.
 //
 // MANTIDO:
 // - IDEMPOTENTE: trilha em system_notifications tipo 'asaas_boleto_mensal',
@@ -46,8 +45,8 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
   try {
     const compYm = '2026-12' // ESCOPO FIXO (execução única de correção em 03/12/2026)
     const mesFormatado = '12/2026'
-    const janelaInicio = '2026-12-01' // createdDate >= 01/12 (inclusive)
-    const janelaFim = '2026-12-05' // createdDate <= 05/12 (inclusive)
+    const janelaInicio = '2026-12-02' // dateCreated >= 02/12 (inclusive) — CRITÉRIO, não filtro
+    const janelaFim = '2026-12-04' // dateCreated <= 04/12 (inclusive) — CRITÉRIO, não filtro
     const chave = 'asaas_dedup_' + compYm
 
     // ---- 1. Trilha existente? (idempotência de nível de execução) ----
@@ -66,7 +65,7 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
         }
       }
     } catch (tErr) {
-      console.warn(TAG + ' Erro ao consultar trilha anterior:', tErr)
+      console.log(TAG + ' Erro ao consultar trilha anterior: ' + String(tErr))
     }
 
     // ---- 2. Conjunto de ids VÁLIDOS + mapa customer/externalReference -> mensalidade ----
@@ -105,7 +104,7 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
       if (existente) {
         // Mesmo customer com 2 mensalidades locais: preserva os DOIS ids válidos
         // (nunca cancela boleto válido de nenhuma mensalidade).
-        console.warn(
+        console.log(
           TAG +
             ' Customer ' +
             custId +
@@ -160,52 +159,83 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
       'User-Agent': 'SACCAMPEC-BoletoMensal/1.0',
     }
     if (!apiKey) {
-      console.error(TAG + ' ASAAS_API_KEY ausente — nenhuma cobrança pode ser cancelada.')
+      console.log(TAG + ' ASAAS_API_KEY ausente — nenhuma cobrança pode ser cancelada.')
       return
     }
 
-    // ---- 4. LISTAR TODAS as cobranças criadas 01/12–05/12 (paginado, SEM
-    //         filtro de dueDate, SEM filtro de billingType, SEM filtro de customer) ----
+    // ---- 4. LISTAGEM DIAGNÓSTICA: primeiro request SEM NENHUM filtro ----
+    let listagemSemFiltroFunciona = false
+    let primeiraListagemStatus = ''
+    let primeiraListagemCorpo = ''
+    try {
+      const resSemFiltro = $http.send({
+        url: asaasBaseUrl + '/v3/payments?limit=100&offset=0',
+        method: 'GET',
+        headers: asaasHeaders,
+        timeout: 20,
+      })
+      primeiraListagemStatus =
+        resSemFiltro && resSemFiltro.statusCode !== undefined
+          ? String(resSemFiltro.statusCode)
+          : 'desconhecido'
+      primeiraListagemCorpo =
+        resSemFiltro && resSemFiltro.raw ? String(resSemFiltro.raw).substring(0, 500) : ''
+      console.log(
+        TAG +
+          ' LISTAGEM SEM FILTRO — HTTP status: ' +
+          primeiraListagemStatus +
+          (primeiraListagemCorpo ? ' | corpo: ' + primeiraListagemCorpo : ''),
+      )
+      const dataSemFiltro =
+        resSemFiltro && resSemFiltro.json && resSemFiltro.json.data ? resSemFiltro.json.data : null
+      if (resSemFiltro && resSemFiltro.statusCode === 200 && dataSemFiltro) {
+        listagemSemFiltroFunciona = dataSemFiltro.length > 0
+        console.log(
+          TAG +
+            ' Listagem SEM filtro retornou ' +
+            dataSemFiltro.length +
+            ' cobrança(s) na 1ª página' +
+            (listagemSemFiltroFunciona
+              ? ''
+              : ' — VAZIA com HTTP 200 (verificar conta/chave no Asaas)'),
+        )
+      }
+    } catch (semFiltroErr) {
+      console.log(TAG + ' Erro na listagem SEM filtro: ' + String(semFiltroErr))
+    }
+
+    // ---- 5. LISTAR TODAS as cobranças (paginado, SEM filtro na query — a
+    //         janela de criação é aplicada como CRITÉRIO de avaliação) ----
     const candidatos = {} // id Asaas -> cobrança
     const limit = 100 // máximo do Asaas
     let offset = 0
     let totalListadas = 0
+    let houve429 = false
     while (true) {
       let res
       try {
         res = $http.send({
-          url:
-            asaasBaseUrl +
-            '/v3/payments?createdDate%3E=' +
-            janelaInicio +
-            '&createdDate%3C=' +
-            janelaFim +
-            '&limit=' +
-            limit +
-            '&offset=' +
-            offset,
+          url: asaasBaseUrl + '/v3/payments?limit=' + limit + '&offset=' + offset,
           method: 'GET',
           headers: asaasHeaders,
           timeout: 20,
         })
       } catch (listErr) {
-        console.warn(TAG + ' Erro ao listar cobranças (offset ' + offset + '):', listErr)
+        console.log(TAG + ' Erro ao listar cobranças (offset ' + offset + '): ' + String(listErr))
         break
       }
+      const statusCod = res && res.statusCode !== undefined ? res.statusCode : 'desconhecido'
       const data = res && res.json && res.json.data ? res.json.data : null
       if (!data || data.length === 0) {
-        // Diagnóstico: listagem vazia OU erro HTTP engolido (ex.: 401/400) —
-        // sem este log, "0 cobranças" mascara falha de autenticação/filtro.
-        const statusCod = res && res.statusCode !== undefined ? res.statusCode : 'desconhecido'
-        const bodyExcerpt = res && res.raw ? String(res.raw).substring(0, 300) : ''
-        console.warn(
+        console.log(
           TAG +
-            ' Listagem retornou vazio/erro no offset ' +
+            ' Listagem paginada vazio/erro no offset ' +
             offset +
             ' — HTTP status: ' +
             statusCod +
-            (bodyExcerpt ? ' | corpo: ' + bodyExcerpt : ''),
+            (res && res.raw ? ' | corpo: ' + String(res.raw).substring(0, 300) : ''),
         )
+        if (String(statusCod) === '429') houve429 = true
         break
       }
       totalListadas += data.length
@@ -219,18 +249,26 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
     }
     console.log(
       TAG +
-        ' Listagem Asaas (createdDate ' +
+        ' Listagem Asaas SEM filtro na query (janela ' +
         janelaInicio +
         ' a ' +
         janelaFim +
-        ', SEM filtro de dueDate/billingType/customer): ' +
+        ' aplicada nos critérios): ' +
         totalListadas +
         ' cobrança(s), ' +
         Object.keys(candidatos).length +
-        ' distinta(s).',
+        ' distinta(s)' +
+        (houve429 ? ' — HTTP 429 (cota excedida), retomando no próximo tick' : '') +
+        '.',
     )
 
-    // ---- 5. Avaliar: 1 linha de log POR cobrança + cancelar duplicados ----
+    // ---- 6. Avaliar: 1 linha de log POR cobrança + cancelar duplicados ----
+    // CRITÉRIOS (todos obrigatórios):
+    //  (a) dateCreated entre janelaInicio e janelaFim (02–04/12) — MOVEU da
+    //      query para cá: não cancela adesão/agrupamento antiga do mesmo customer;
+    //  (b) status não-pago (RECEIVED*/CONFIRMED → PULADA, proteção absoluta);
+    //  (c) id fora do conjunto de ids válidos (asaas_payment_id local de 12/2026);
+    //  (d) customer OU externalReference vinculado a mensalidade de 12/2026.
     let cancelados = 0
     const idsCancelados = []
     const errosTick = []
@@ -263,19 +301,24 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
         ' | externalReference=' +
         (extRef || '—')
 
-      // 5a. Boleto válido gravado localmente — NUNCA tocar.
+      // 6a. Boleto válido gravado localmente — NUNCA tocar.
       if (validIdSet[cobId]) {
-        console.log(linha + ' → PULADA: id válido gravado localmente.')
-        continue
+        continue // id válido: sem log por cobrança (271 linhas desnecessárias)
       }
 
-      // 5b. Proteção absoluta: nunca tocar em cobrança paga/recebida/confirmada.
+      // 6b. Proteção absoluta: nunca tocar em cobrança paga/recebida/confirmada.
       if (st === 'RECEIVED' || st === 'RECEIVED_IN_CASH' || st === 'CONFIRMED') {
         console.log(linha + ' → PULADA: cobrança PAGA — proteção absoluta.')
         continue
       }
 
-      // 5c. Vínculo com mensalidade de 12/2026 de boleto: customer conhecido dos
+      // 6c. Janela de criação (critério, não filtro de query).
+      const criadaDia = createdDate.substring(0, 10) // 'YYYY-MM-DD'
+      if (!criadaDia || criadaDia < janelaInicio || criadaDia > janelaFim) {
+        continue // fora da janela 02–04/12: sem log (centenas de cobranças antigas)
+      }
+
+      // 6d. Vínculo com mensalidade de 12/2026 de boleto: customer conhecido dos
       //     pagamentos locais OU externalReference apontando para um payment
       //     local de 12/2026 (cobre órfãos criados sob customer recriado).
       const viaExtRef = extRef && paymentIdMap[extRef] ? paymentIdMap[extRef] : null
@@ -285,7 +328,7 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
         continue
       }
 
-      // 5d. Duplicado confirmado — cancelar no Asaas (DELETE → status CANCELLED).
+      // 6e. Duplicado confirmado — cancelar no Asaas (DELETE → status CANCELLED).
       const associado = viaCustomer
         ? viaCustomer.memberNome
         : viaExtRef
@@ -308,19 +351,24 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
               (associado || '?') +
               '; id válido preservado).',
           )
+          $time.sleep(1200) // pausa após CADA cancelamento — protege a cota do Asaas
         } else {
           errosTick.push(
             cobId + ': falha ao cancelar (' + JSON.stringify(delRes && delRes.json) + ')',
           )
-          console.error(linha + ' → ERRO: Asaas recusou o cancelamento.', delRes && delRes.json)
+          console.log(
+            linha +
+              ' → ERRO: Asaas recusou o cancelamento: ' +
+              JSON.stringify(delRes && delRes.json),
+          )
         }
       } catch (delErr) {
         errosTick.push(cobId + ': erro de rede ao cancelar (' + String(delErr) + ')')
-        console.error(linha + ' → ERRO de rede ao cancelar:', delErr)
+        console.log(linha + ' → ERRO de rede ao cancelar: ' + String(delErr))
       }
     }
 
-    // ---- 6. Trilha em system_notifications — SOMENTE se algo foi cancelado ----
+    // ---- 7. Trilha em system_notifications ----
     if (cancelados > 0) {
       try {
         const mensagem =
@@ -328,11 +376,11 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
           mesFormatado +
           '): ' +
           cancelados +
-          ' cobrança(s) duplicada(s) cancelada(s) no Asaas (listagem ampla createdDate ' +
+          ' cobrança(s) duplicada(s) cancelada(s) no Asaas (listagem SEM filtro na query, janela ' +
           janelaInicio +
           ' a ' +
           janelaFim +
-          ', sem filtro de dueDate/billingType; ids válidos preservados).' +
+          ' aplicada nos critérios; ids válidos preservados).' +
           (errosTick.length > 0
             ? ' ' + errosTick.length + ' cancelamento(s) com erro (re-tentados no próximo tick).'
             : '')
@@ -356,6 +404,11 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
           origem_entidade: 'payments',
           competencia: compYm,
           acao: 'cancelamento_duplicados',
+          listagem_sem_filtro: {
+            http_status: primeiraListagemStatus,
+            corpo: primeiraListagemCorpo,
+            funcionou: listagemSemFiltroFunciona,
+          },
           janela_listagem: { inicio: janelaInicio, fim: janelaFim },
           cancelados_total: cancelados,
           ids_cancelados: idsCancelados,
@@ -365,7 +418,7 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
         })
         $app.save(notif)
       } catch (notifErr) {
-        console.warn(TAG + ' Falha ao gravar trilha system_notifications:', notifErr)
+        console.log(TAG + ' Falha ao gravar trilha system_notifications: ' + String(notifErr))
       }
     } else {
       console.log(
@@ -373,10 +426,48 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
           ' Tick sem cancelamentos (' +
           mesFormatado +
           '): 0 cancelados' +
+          (houve429 ? ' — listagem bloqueada por cota (HTTP 429), retomando no próximo tick' : '') +
           (errosTick.length > 0
             ? ' — ' + errosTick.length + ' erro(s): ' + errosTick.join(' | ')
             : ''),
       )
+
+      // Trilha informativa quando a listagem falha MESMO SEM filtro (suspeita de
+      // conta/chave — erro que antes ficava invisível e mascarava o dedup).
+      if (!listagemSemFiltroFunciona && primeiraListagemStatus === '200' && !houve429) {
+        try {
+          const sysCol = $app.findCollectionByNameOrId('system_notifications')
+          const notif = new Record(sysCol)
+          notif.set('tipo', 'asaas_boleto_mensal')
+          notif.set(
+            'titulo',
+            'Asaas Dedup — LISTAGEM VAZIA MESMO SEM FILTRO (verificar conta/chave)',
+          )
+          notif.set(
+            'mensagem',
+            'GET /v3/payments sem filtro retornou HTTP ' +
+              primeiraListagemStatus +
+              ' com corpo vazio no tick ' +
+              new Date().toISOString() +
+              '. Com 271 boletos válidos de 12/2026 esperava-se dados — possível problema de conta/chave no Asaas. Nada foi cancelado.',
+          )
+          notif.set('detalhe', 'corpo: ' + (primeiraListagemCorpo || '(vazio)'))
+          notif.set('link', '/financeiro')
+          notif.set('lida', false)
+          notif.set('destinatario_perfil', 'admin')
+          notif.set('dados_json', {
+            chave_idempotencia: chave,
+            origem: 'oneshot',
+            acao: 'diagnostico_listagem_vazia',
+            http_status: primeiraListagemStatus,
+            corpo: primeiraListagemCorpo,
+            concluido: false,
+          })
+          $app.save(notif)
+        } catch (notifErr2) {
+          console.log(TAG + ' Falha ao gravar trilha de diagnóstico: ' + String(notifErr2))
+        }
+      }
     }
   } finally {
     // LIBERA a flag em TODAS as saídas (return precoces, erros, conclusão).
