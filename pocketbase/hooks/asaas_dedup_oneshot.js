@@ -2,44 +2,37 @@
 
 /**
  * =====================================================================
- * REATIVADO (0.0.413) — ONE-SHOT de deduplicação de boletos Asaas
- * (competência 12/2026). A cota da API Asaas se recuperou (último tick
- * pré-remoção respondeu em 56s) e os boletos duplicados de 02–03/12
- * AINDA ESTÃO ATIVOS no painel do Asaas.
+ * REATIVADO (0.0.413, CORRIGIDO 0.0.414) — ONE-SHOT de deduplicação de
+ * boletos Asaas (competência 12/2026).
  *
- * HISTÓRICO: criado na 0.0.401; versões v1–v3 falharam por HTTP 429
- * ("Cota de requisições das últimas 12 horas excedida"); removido na
- * 0.0.412 porque ticks de 2–3 min travavam o balcão. Os critérios v4
- * estão documentados no topo de pocketbase/hooks/asaas_reprocess_logic.js.
+ * HISTÓRICO: criado na 0.0.401; v1–v3 falharam por HTTP 429; removido na
+ * 0.0.412 (ticks de 2–3 min travavam o balcão); reativado na 0.0.413.
+ * O 1º tick real (13:20 de 04/12) mostrou a cota RECUPERADA (listagem
+ * HTTP 200), porém a listagem SEM filtro retorna totalCount=11353 e a
+ * paginação de 100 em 100 estourou timeout de rede no offset 300
+ * ("context deadline exceeded") — e o hook se auto-removeu sem
+ * cancelar nada.
  *
- * O QUE FAZ (v4 — critérios em JS, NUNCA filtro na query):
- *   1. Lista TODAS as cobranças do Asaas (GET /v3/payments paginado
- *      limit=100&offset=..., SEM filtro de customer) e avalia cada uma:
- *        - dueDate = '2026-12-10' && billingType = 'BOLETO';
- *        - dateCreated na janela 02–04/12/2026 (critério, não query);
- *        - status NÃO-pago (RECEIVED/RECEIVED_IN_CASH/CONFIRMED são
- *          proteção ABSOLUTA — nunca cancelar);
- *        - id FORA do conjunto de ids válidos locais (asaas_payment_id
- *          + asaas_grouped_payment_id dos payments de 12/2026) e ainda
- *          não cancelado antes (asaas_canceled_payment_id);
- *        - vínculo com mensalidade de dezembro: customer ∈ conjunto de
- *          asaas_customer_id dos payments 12/2026 OU externalReference
- *          = id de payment local OU 'GROUPED_<memberId>_' de membro com
- *          mensalidade 12/2026.
- *   2. Cancela (DELETE /v3/payments/{id}) cada elegível, com pausa de
- *      1,2s ENTRE cancelamentos (não re-queimar a cota).
- *   3. Log de auditoria no console: HTTP status + corpo de TODA resposta
- *      e uma linha por cobrança avaliada (id, customer, dueDate,
- *      billingType, status, veredito PULADA/CANCELADA/ERRO + motivo).
- *   4. Trilha 'Deduplicação de boletos Asaas (dez/2026)' em
- *      system_notifications (chave asaas_dedup_2026-12), gravada
- *      SOMENTE se cancelar algo (ou na conclusão final, para marcar
- *      concluido=true = no-op permanente).
- *   5. AUTO-REMOÇÃO: ao concluir (ou erro fatal de cota), chama
- *      cronRemove('asaas_dedup_oneshot') — NÃO fica job de 5 min
- *      rodando permanentemente (padrão asaas_boleto_oneshot 0.0.406).
- *      Em deploy futuro o hook se re-registra, mas o 1º tick então é
- *      no-op idempotente (trilha concluido=true) e se auto-remove.
+ * v5 (0.0.414) — CORREÇÕES, nada mais:
+ *   1. FILTRO NO SERVIDOR na query da listagem: dueDate=2026-12-10 e
+ *      billingType=BOLETO (URL-encoded) — reduz a listagem a poucas
+ *      centenas em vez das 11353 cobranças da conta. TODOS os demais
+ *      critérios de segurança v4 permanecem (janela 02–04/12 em JS,
+ *      proteção absoluta a RECEIVED/RECEIVED_IN_CASH/CONFIRMED,
+ *      id fora dos válidos de payments 12/2026, vínculo
+ *      customer/externalReference com mensalidade de dezembro).
+ *   2. NUNCA remover o cron por erro TRANSITÓRIO: em timeout/HTTP -1/5xx
+ *      apenas loga e encerra o tick SEM cronRemove — o próximo tick
+ *      (5 min) retoma. cronRemove somente em: conclusão de verdade
+ *      (nada pendente, ou cancelamentos concluídos + trilha gravada),
+ *      cota esgotada (429) ou 3 falhas de rede consecutivas.
+ *   3. Idempotência mantida pela chave asaas_dedup_2026-12 em
+ *      system_notifications; trilha 'Deduplicação de boletos Asaas
+ *      (dez/2026)' gravada só se cancelar algo ou na conclusão.
+ *
+ * CONTADOR DE FALHAS TRANSITÓRIAS: persistido em app_counters
+ * (chave 'asaas_dedup_falhas') para sobreviver entre ticks (a JSVM não
+ * mantém estado no pool de VMs entre execuções).
  *
  * JSVM (goja): TODA a lógica é INLINE no callback do cron — declarações
  * de nível-topo não são visíveis dentro de callbacks do pool de VM.
@@ -49,14 +42,52 @@
 
 cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
   const TAG = '[Asaas Dedup One-Shot]'
+  const JOB_ID = 'asaas_dedup_oneshot'
   try {
     const CHAVE = 'asaas_dedup_2026-12'
     const COMP = '2026-12'
     const DUE_DATE = '2026-12-10'
     const JANELA_INI = '2026-12-02 00:00:00'
     const JANELA_FIM = '2026-12-04 23:59:59'
+    const MAX_FALHAS_REDE = 3
     // Proteção ABSOLUTA: nunca cancelar cobrança com dinheiro movimentado.
     const STATUS_PROTEGIDOS = { RECEIVED: true, RECEIVED_IN_CASH: true, CONFIRMED: true }
+
+    // ---- 0. Contador persistido de falhas de rede consecutivas ----
+    let falhaCount = 0
+    let counterRec = null
+    try {
+      counterRec = $app.findFirstRecordByFilter('app_counters', "chave = 'asaas_dedup_falhas'")
+      falhaCount = counterRec.getInt('valor') || 0
+    } catch (_) {
+      counterRec = null
+      falhaCount = 0
+    }
+    const gravarFalha = function (n) {
+      try {
+        if (counterRec) {
+          counterRec.set('valor', n)
+          $app.save(counterRec)
+        } else {
+          const col = $app.findCollectionByNameOrId('app_counters')
+          counterRec = new Record(col)
+          counterRec.set('chave', 'asaas_dedup_falhas')
+          counterRec.set('valor', n)
+          $app.save(counterRec)
+          // recarrega o registro para os próximos ticks do mesmo processo
+          try {
+            counterRec = $app.findFirstRecordByFilter(
+              'app_counters',
+              "chave = 'asaas_dedup_falhas'",
+            )
+          } catch (_) {
+            counterRec = null
+          }
+        }
+      } catch (errC) {
+        console.warn(TAG + ' falha ao persistir contador de erros de rede: ' + errC)
+      }
+    }
 
     // ---- 1. Idempotência: trilha com concluido=true → no-op e auto-remove ----
     try {
@@ -69,7 +100,7 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
       )
       if (concl && concl.length > 0) {
         console.log(TAG + ' deduplicação 12/2026 já concluída — nada a fazer. Encerrando cron.')
-        cronRemove('asaas_dedup_oneshot')
+        cronRemove(JOB_ID)
         return
       }
     } catch (chkErr) {
@@ -90,7 +121,7 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
     }
     if (!apiKey) {
       console.error(TAG + ' ASAAS_API_KEY ausente — sem a chave a dedup não roda. Encerrando cron.')
-      cronRemove('asaas_dedup_oneshot')
+      cronRemove(JOB_ID)
       return
     }
 
@@ -146,7 +177,10 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
         ' já cancelado(s) antes.',
     )
 
-    // ---- 4. Listagem Asaas paginada SEM filtro na query ----
+    // ---- 4. Listagem Asaas paginada COM FILTRO NO SERVIDOR ----
+    // dueDate=2026-12-10 && billingType=BOLETO (URL-encoded) — reduz a
+    // listagem de ~11353 cobranças para as poucas centenas do vencimento.
+    const FILTRO = 'dueDate=' + encodeURIComponent(DUE_DATE) + '&billingType=BOLETO'
     let todas = []
     let listagemOk = true
     let ultimoStatus = 0
@@ -157,22 +191,42 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
       try {
         res = $http.send({
           url:
-            asaasBaseUrl +
-            '/v3/payments?limit=' +
-            LIMIT_ASAAS +
-            '&offset=' +
-            offset +
-            '&order=dateCreated',
+            asaasBaseUrl + '/v3/payments?' + FILTRO + '&limit=' + LIMIT_ASAAS + '&offset=' + offset,
           method: 'GET',
           headers: asaasHeaders,
           timeout: 20,
         })
       } catch (errHttp) {
+        // Erro TRANSITÓRIO (ex. timeout "context deadline exceeded"):
+        // NÃO remove o cron — apenas contabiliza a falha e encerra o tick.
         listagemOk = false
         ultimoStatus = -1
         ultimoCorpo = String(errHttp)
-        console.error(TAG + ' ERRO de rede na listagem (offset ' + offset + '): ' + errHttp)
-        break
+        falhaCount++
+        gravarFalha(falhaCount)
+        console.error(
+          TAG +
+            ' ERRO de rede na listagem (offset ' +
+            offset +
+            ', falha consecutiva ' +
+            falhaCount +
+            '/' +
+            MAX_FALHAS_REDE +
+            '): ' +
+            errHttp,
+        )
+        if (falhaCount >= MAX_FALHAS_REDE) {
+          console.error(
+            TAG +
+              ' ' +
+              MAX_FALHAS_REDE +
+              ' falhas de rede consecutivas — removendo o cron (reativar via novo deploy).',
+          )
+          cronRemove(JOB_ID)
+        } else {
+          console.log(TAG + ' erro transitório — cron mantido; próximo tick (5 min) retoma.')
+        }
+        return
       }
       const st =
         res && res.statusCode !== undefined
@@ -184,7 +238,9 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
         res && res.raw ? String(res.raw) : JSON.stringify(res && res.json ? res.json : {})
       console.log(
         TAG +
-          ' GET /v3/payments offset=' +
+          ' GET /v3/payments?' +
+          FILTRO +
+          ' offset=' +
           offset +
           ' — HTTP status: ' +
           st +
@@ -193,9 +249,22 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
       )
       ultimoStatus = st
       ultimoCorpo = corpo
+      if (st === 429) {
+        // Cota esgotada: erro FATAL — remove o cron para não re-queimar a cota.
+        console.error(
+          TAG + ' cota Asaas esgotada (429) na listagem — removendo o cron (protege a cota).',
+        )
+        cronRemove(JOB_ID)
+        return
+      }
       if (st !== 200) {
         listagemOk = false
         break
+      }
+      // Resposta HTTP OK: zera o contador de falhas de rede consecutivas.
+      if (falhaCount > 0) {
+        falhaCount = 0
+        gravarFalha(0)
       }
       const data = res.json && res.json.data ? res.json.data : []
       for (let i = 0; i < data.length; i++) todas.push(data[i])
@@ -204,15 +273,43 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
     }
 
     if (!listagemOk) {
-      // Sem listagem não há como avaliar com segurança: NÃO cancela nada,
-      // NÃO grava conclusão — apenas encerra o cron (protege a cota do 429).
+      // HTTP 4xx/5xx (exceto 429 já tratado acima): 5xx é TRANSITÓRIO —
+      // mantém o cron e deixa o próximo tick retomar; 4xx permanente
+      // só remove após MAX_FALHAS_REDE ocorrências (mesma disciplina de rede).
+      if (ultimoStatus >= 500) {
+        falhaCount++
+        gravarFalha(falhaCount)
+        console.error(
+          TAG +
+            ' HTTP ' +
+            ultimoStatus +
+            ' na listagem — erro transitório, cron mantido (falha consecutiva ' +
+            falhaCount +
+            '/' +
+            MAX_FALHAS_REDE +
+            '); próximo tick retoma. Último corpo: ' +
+            ultimoCorpo.slice(0, 400),
+        )
+        if (falhaCount >= MAX_FALHAS_REDE) {
+          console.error(
+            TAG +
+              ' ' +
+              MAX_FALHAS_REDE +
+              ' falhas 5xx consecutivas — removendo o cron (reativar via novo deploy).',
+          )
+          cronRemove(JOB_ID)
+        }
+        return
+      }
+      // 4xx permanente: não há como avaliar com segurança — NÃO cancela
+      // nada, NÃO grava conclusão. Remove o cron (falha não é transitória).
       console.error(
         TAG +
           ' listagem Asaas indisponível (HTTP ' +
           ultimoStatus +
-          ') — nenhum cancelamento nesta passada. Encerrando cron (reativar via novo deploy).',
+          ') — nenhum cancelamento nesta passada. Removendo o cron (reativar via novo deploy).',
       )
-      cronRemove('asaas_dedup_oneshot')
+      cronRemove(JOB_ID)
       return
     }
     console.log(TAG + ' listagem Asaas: ' + todas.length + ' cobrança(s) retornada(s).')
@@ -365,7 +462,7 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
       } catch (errConcl) {
         console.error(TAG + ' erro ao gravar flag de conclusão: ' + errConcl)
       }
-      cronRemove('asaas_dedup_oneshot')
+      cronRemove(JOB_ID)
       return
     }
 
@@ -410,14 +507,92 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
           errosDetalhe.push(payId + ': ' + msg)
           console.log(TAG + ' cobrança ' + payId + ' → ERRO (' + msg + ')')
           if (st === 429) {
-            console.error(TAG + ' cota excedida (429) durante cancelamentos — interrompendo.')
-            break
+            console.error(
+              TAG +
+                ' cota excedida (429) durante cancelamentos — removendo o cron (protege a cota).',
+            )
+            cronRemove(JOB_ID)
+            return
           }
         }
       } catch (errDel) {
+        // Erro de rede TRANSITÓRIO no DELETE: loga, contabiliza e para o
+        // tick — cron mantido, próximo tick reavalia (o id fica elegível
+        // de novo, e a resposta do Asaas confirmará se já foi cancelado).
         erros++
         errosDetalhe.push(payId + ': erro de rede ao cancelar — ' + errDel)
-        console.error(TAG + ' cobrança ' + payId + ' → ERRO de rede: ' + errDel)
+        falhaCount++
+        gravarFalha(falhaCount)
+        console.error(
+          TAG +
+            ' cobrança ' +
+            payId +
+            ' → ERRO de rede: ' +
+            errDel +
+            ' (falha consecutiva ' +
+            falhaCount +
+            '/' +
+            MAX_FALHAS_REDE +
+            ') — cron mantido; próximo tick retoma.',
+        )
+        if (falhaCount >= MAX_FALHAS_REDE) {
+          console.error(
+            TAG +
+              ' ' +
+              MAX_FALHAS_REDE +
+              ' falhas de rede consecutivas — removendo o cron (reativar via novo deploy).',
+          )
+          cronRemove(JOB_ID)
+        }
+        // grava trilha parcial antes de sair (o que já foi cancelado fica registrado)
+        if (cancelados > 0) {
+          try {
+            const col = $app.findCollectionByNameOrId('system_notifications')
+            const notif = new Record(col)
+            notif.set('tipo', 'asaas_boleto_mensal')
+            notif.set('titulo', 'Boletos Asaas — deduplicação 12/2026')
+            notif.set(
+              'mensagem',
+              'Deduplicação de boletos Asaas (competência 12/2026): ' +
+                cancelados +
+                ' cobrança(s) duplicada(s) cancelada(s) no Asaas (listagem com filtro dueDate=' +
+                DUE_DATE +
+                '+billingType=BOLETO, janela 02–04/12 nos critérios; ids válidos de payments 12/2026 protegidos; ' +
+                protegidas +
+                ' cobrança(s) paga(s)/confirmada(s) intocada(s)).',
+            )
+            notif.set('detalhe', 'Cancelados: ' + canceladosIds.join(', '))
+            notif.set('link', '/financeiro')
+            notif.set('lida', false)
+            notif.set('destinatario_perfil', 'admin')
+            notif.set(
+              'dados_json',
+              JSON.stringify({
+                chave_idempotencia: CHAVE,
+                acao: 'cancelamento_duplicados',
+                competencia: COMP,
+                concluido: false,
+                cancelados_total: cancelados,
+                cancelados_ids: canceladosIds,
+                erros_total: erros,
+                erros_detalhe: errosDetalhe,
+                data_execucao: new Date().toISOString(),
+              }),
+            )
+            $app.save(notif)
+            console.log(
+              TAG +
+                ' trilha parcial gravada em system_notifications (' +
+                cancelados +
+                ' cancelado(s)).',
+            )
+          } catch (errTrilha) {
+            console.error(
+              TAG + ' falha ao gravar trilha parcial system_notifications: ' + errTrilha,
+            )
+          }
+        }
+        return // encerra o tick SEM remover o cron (a menos que >= MAX_FALHAS_REDE)
       }
     }
 
@@ -432,7 +607,9 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
           'mensagem',
           'Deduplicação de boletos Asaas (competência 12/2026): ' +
             cancelados +
-            ' cobrança(s) duplicada(s) cancelada(s) no Asaas (listagem SEM filtro na query, janela 02–04/12 nos critérios; ids válidos de payments 12/2026 protegidos; ' +
+            ' cobrança(s) duplicada(s) cancelada(s) no Asaas (listagem com filtro dueDate=' +
+            DUE_DATE +
+            '+billingType=BOLETO, janela 02–04/12 nos critérios; ids válidos de payments 12/2026 protegidos; ' +
             protegidas +
             ' cobrança(s) paga(s)/confirmada(s) intocada(s)).',
         )
@@ -463,6 +640,12 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
       }
     }
 
+    // Resposta HTTP OK nos cancelamentos: zera o contador de falhas de rede.
+    if (erros === 0 && falhaCount > 0) {
+      falhaCount = 0
+      gravarFalha(0)
+    }
+
     console.log(
       TAG +
         ' fim da passada: ' +
@@ -476,13 +659,13 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
     )
     // Se não houve erro nem 429 e tudo que era elegível foi cancelado, o
     // PRÓXIMO tick grava concluido=true e se auto-remove (caminho 6).
-    // Com erro/429, a próxima passada reavalia — o cron só para quando
-    // concluir ou em erro fatal de listagem.
+    // Com erro de rede (não consecutivo), a próxima passada reavalia — o
+    // cron só para quando concluir, em 429 ou em 3 falhas consecutivas.
   } catch (err) {
-    console.error(TAG + ' ERRO inesperado no tick do cron: ' + err)
-    try {
-      cronRemove('asaas_dedup_oneshot')
-      console.log(TAG + ' cron removido após erro inesperado (proteção).')
-    } catch (_) {}
+    // Erro inesperado (ex. banco): NÃO é falha de listagem nem de cota —
+    // mantém o cron e deixa o próximo tick retomar.
+    console.error(
+      TAG + ' ERRO inesperado no tick do cron (cron mantido; próximo tick retoma): ' + err,
+    )
   }
 })
