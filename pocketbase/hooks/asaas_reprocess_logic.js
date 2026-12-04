@@ -1,6 +1,43 @@
 /// <reference path="../pb_data/types.d.ts" />
 
 /**
+ * =====================================================================
+ * ARQUIVADO (0.0.412): crons one-shot asaas_dedup_oneshot e
+ * asaas_boleto_oneshot REMOVIDOS desta árvore (eram temporários e
+ * ocupavam o backend 2–3 min por tick (cron de 5 em 5 minutos), travando
+ * requests como a emissão de recibo no balcão).
+ *
+ * COMO REATIVAR A DEDUPLICAÇÃO DE BOLETOS (quando a cota da API Asaas
+ * se recuperar do HTTP 429 "Cota de requisições das últimas 12 horas
+ * excedida"):
+ *   1. Recuperar a lógica v4 (0.0.411) do git:
+ *      `git show 0.0.411:pocketbase/hooks/asaas_dedup_oneshot.js`
+ *      (ou o commit anterior à remoção).
+ *   2. Salvar de volta como pocketbase/hooks/asaas_dedup_oneshot.js —
+ *      ela já inclui o cronAdd do job (intervalo de 5 min).
+ *   3. Rodar 1–2 ticks e REMOVER o arquivo de novo (one-shot), pois cada
+ *      tick varre a API Asaas inteira e queima a cota (foi o que causou
+ *      o 429 original). Preferir aumento do intervalo (ex.: a cada 30 min)
+ *      enquanto durar a execução.
+ *   4. Critérios da dedup v4: listar cobranças SEM filtro na query
+ *      (GET /v3/payments?limit=100&offset=...), avaliar como CRITÉRIO
+ *      (não filtro): dateCreated entre 02–04/12/2026, status não-pago
+ *      (nunca tocar RECEIVED* nem CONFIRMED), id fora do conjunto de ids
+ *      válidos (asaas_payment_id dos payments de 12/2026), customer OU
+ *      externalReference vinculado a mensalidade de 12/2026; cancelar
+ *      via DELETE /v3/payments/{id} com $time.sleep(1200) entre cada um;
+ *      trilha em system_notifications tipo 'asaas_boleto_mensal' com
+ *      dados_json.chave_idempotencia = 'asaas_dedup_2026-12' (concluido
+ *      true = no-op permanente), gravada SOMENTE se algo foi cancelado.
+ *   5. Idempotência: a trilha 'asaas_dedup_2026-12' com concluido=true
+ *      já grava o no-op — se ela existir em system_notifications, NÃO
+ *      reativar sem antes apagar/atualizar essa trilha.
+ *
+ * (o asaas_boleto_oneshot já concluiu sua execução e tem flag permanente
+ *  de desativação em system_notifications, chave
+ *  'asaas_boleto_oneshot_desativado' — não precisa voltar.)
+ * =====================================================================
+ *
  * Limpeza do estoque antigo da fila unmatched_asaas_payments (pré-0.0.314).
  *
  * Contexto: até a 0.0.314 a importação/sync baixava competências Asaas como pago e deixava
