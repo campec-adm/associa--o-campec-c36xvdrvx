@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   FolderTree,
   Plus,
@@ -47,6 +47,8 @@ import {
 } from '@/services/financeService'
 
 export function CategoriasPage() {
+  const navigate = useNavigate()
+  const location = useLocation()
   const [categories, setCategories] = useState<FinanceCategory[]>([])
   const [subcategories, setSubcategories] = useState<FinanceSubcategory[]>([])
   const [loading, setLoading] = useState(true)
@@ -75,6 +77,28 @@ export function CategoriasPage() {
     nome: string
   } | null>(null)
   const [deleting, setDeleting] = useState(false)
+
+  // 0.0.416 — Voltar retorna à tela de onde o usuário veio (ex.: classificação
+  // de despesa em andamento na aba "Extrato Pendente de Revisão"), preservando
+  // o contexto via ?tab= (e reabrindo o modal com ?classificar=&acao= quando
+  // veio do fluxo de classificação); se aberta diretamente, cai no financeiro.
+  const handleVoltar = () => {
+    const st = (location.state ?? null) as { tab?: string } | null
+    const params = new URLSearchParams(location.search)
+    const classificar = params.get('classificar')
+    const acao = params.get('acao')
+    if (classificar && acao) {
+      navigate(
+        `/financeiro?tab=revisao&classificar=${encodeURIComponent(classificar)}&acao=${encodeURIComponent(acao)}`,
+      )
+    } else if (st?.tab && st.tab !== 'extrato') {
+      navigate(`/financeiro?tab=${encodeURIComponent(st.tab)}`)
+    } else if (location.key !== 'default' && window.history.length > 1) {
+      navigate(-1)
+    } else {
+      navigate('/financeiro')
+    }
+  }
 
   const loadData = async () => {
     try {
@@ -248,12 +272,15 @@ export function CategoriasPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <Link to="/financeiro">
-              <Button variant="ghost" size="sm" className="h-8 gap-1 text-slate-600">
-                <ArrowLeft className="h-4 w-4" />
-                Voltar
-              </Button>
-            </Link>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 gap-1 text-slate-600"
+              onClick={handleVoltar}
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Voltar
+            </Button>
             <h1 className="text-2xl font-bold text-slate-800">Plano de Contas & Categorias</h1>
           </div>
           <p className="text-sm text-slate-600 mt-1">

@@ -52,7 +52,7 @@ import { BalanceteImportModal } from '@/components/finance/BalanceteImportModal'
 import { ReceitaManualModal } from '@/components/finance/ReceitaManualModal'
 import { PlusCircle } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 
 export function FinanceiroPage() {
   const { toast } = useToast()
@@ -64,8 +64,12 @@ export function FinanceiroPage() {
   const [subcategories, setSubcategories] = useState<FinanceSubcategory[]>([])
   const [loading, setLoading] = useState<boolean>(true)
 
-  // Aba ativa: 'extrato' | 'revisao'
-  const [activeTab, setActiveTab] = useState<string>('extrato')
+  // 0.0.416 — Aba ativa: 'extrato' | 'revisao'. Aceita ?tab=revisao na URL
+  // (ex.: retorno de /financeiro/categorias no meio de uma classificação).
+  const [searchParams] = useSearchParams()
+  const [activeTab, setActiveTab] = useState<string>(
+    searchParams.get('tab') === 'revisao' ? 'revisao' : 'extrato',
+  )
 
   // Filtros de extrato
   const [contaFiltro, setContaFiltro] = useState<string>('todas')
@@ -86,6 +90,14 @@ export function FinanceiroPage() {
   const [filtroAno, setFiltroAno] = useState<number>(now0.getFullYear())
 
   const [carregandoListas, setCarregandoListas] = useState<boolean>(false)
+
+  // 0.0.416 — classificação (receita/despesa) em andamento na aba de revisão.
+  // Se existir, o link "Plano de Contas (Categorias)" leva o contexto (?classificar=
+  // &acao=) para que o retorno reabra o modal de classificação com os dados.
+  const [classificacaoAtiva, setClassificacaoAtiva] = useState<{
+    itemId: string
+    acao: 'receita' | 'despesa'
+  } | null>(null)
 
   const loadListasCategorias = async () => {
     try {
@@ -241,7 +253,17 @@ export function FinanceiroPage() {
             Gestão de Despesas
           </Button>
         </Link>
-        <Link to="/financeiro/categorias">
+        {/* 0.0.416 — leva a aba ativa no state e, quando há classificação em
+            andamento, também o item/ação (?classificar=&acao=) para que o
+            Voltar da página de categorias reabra o modal com os dados. */}
+        <Link
+          to={
+            classificacaoAtiva
+              ? `/financeiro/categorias?classificar=${encodeURIComponent(classificacaoAtiva.itemId)}&acao=${classificacaoAtiva.acao}`
+              : '/financeiro/categorias'
+          }
+          state={{ tab: activeTab }}
+        >
           <Button
             variant="outline"
             size="sm"
@@ -715,6 +737,7 @@ export function FinanceiroPage() {
             subcategories={subcategories}
             onResolved={loadData}
             onRefreshListas={loadListasCategorias}
+            onClassificacaoAtiva={setClassificacaoAtiva}
           />
         </TabsContent>
       </Tabs>

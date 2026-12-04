@@ -42,6 +42,11 @@ export interface GestaoCategoriasRapidaProps {
   subcategories: FinanceSubcategory[]
   /** Salva e devolve as listas atualizadas (o pai recarrega as coleções). */
   onListasAtualizadas: () => Promise<unknown> | void
+  /**
+   * 0.0.416 — opcional: recebe o item recém-criado (categoria ou subcategoria)
+   * para que o fluxo que abriu o gerenciador possa pré-selecioná-lo nos selects.
+   */
+  onItemCriado?: (item: { tipo: 'categoria' | 'subcategoria'; id: string }) => void
 }
 
 type Modo = 'novaCategoria' | 'novaSubcategoria' | 'renomearCategoria' | 'renomearSubcategoria'
@@ -52,6 +57,7 @@ export function GestaoCategoriasRapida({
   categories,
   subcategories,
   onListasAtualizadas,
+  onItemCriado,
 }: GestaoCategoriasRapidaProps) {
   const { toast } = useToast()
 
@@ -129,12 +135,13 @@ export function GestaoCategoriasRapida({
           })
           return
         }
-        await createFinanceCategory({
+        const novaCat = await createFinanceCategory({
           nome,
           tipo: catTipo,
           descricao: catDescricao.trim(),
           ativa: true,
         })
+        onItemCriado?.({ tipo: 'categoria', id: novaCat.id })
         toast({ title: 'Categoria criada com sucesso!' })
       } else if (modo === 'renomearCategoria') {
         const cat = catSelecionadaParaRenomear
@@ -171,12 +178,13 @@ export function GestaoCategoriasRapida({
           })
           return
         }
-        await createFinanceSubcategory({
+        const novaSub = await createFinanceSubcategory({
           categoria: subCategoriaMae,
           nome,
           descricao: subDescricao.trim(),
           ativa: true,
         })
+        onItemCriado?.({ tipo: 'subcategoria', id: novaSub.id })
         toast({ title: 'Subcategoria criada com sucesso!' })
       } else {
         // renomearSubcategoria

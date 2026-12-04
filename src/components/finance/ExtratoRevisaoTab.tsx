@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import {
   HelpCircle,
   Check,
@@ -90,6 +91,11 @@ export interface ExtratoRevisaoTabProps {
   onResolved: () => void
   /** Recarrega as listas de categorias/subcategorias no pai (após criar/renomear ali mesmo). */
   onRefreshListas?: () => void | Promise<unknown>
+  /**
+   * 0.0.416 — informa ao pai quando existe uma classificação (receita/despesa)
+   * em andamento, para preservar o contexto ao ir para "Gerenciar Categorias".
+   */
+  onClassificacaoAtiva?: (ativa: { itemId: string; acao: 'receita' | 'despesa' } | null) => void
 }
 
 /** Descrição normalizada (sem acentos, pontuação ou maiúsculas) — mesma regra do backend. */
@@ -144,6 +150,7 @@ export function ExtratoRevisaoTab({
   subcategories,
   onResolved,
   onRefreshListas,
+  onClassificacaoAtiva,
 }: ExtratoRevisaoTabProps) {
   const [selectedItem, setSelectedItem] = useState<ExtratoRevisaoItem | null>(null)
   const [modalAcao, setModalAcao] = useState<'baixar' | 'receita' | 'despesa' | 'descartar' | null>(
@@ -178,6 +185,61 @@ export function ExtratoRevisaoTab({
   const [fornecedor, setFornecedor] = useState('')
   const [descricao, setDescricao] = useState('')
   const [observacao, setObservacao] = useState('')
+
+  // 0.0.416 — restaura a classificação em andamento quando o usuário volta da
+  // tela "Gerenciar Categorias" (/financeiro?tab=revisao&classificar=<id>&acao=<acao>),
+  // com os dados preenchidos salvos na sessão ao sair.
+  const location = useLocation()
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    const classificarId = params.get('classificar')
+    if (!classificarId) return
+    const acaoParam = params.get('acao')
+    const acaoValida = acaoParam === 'receita' || acaoParam === 'despesa' ? acaoParam : null
+    const raw = sessionStorage.getItem(`classificacao_extrato_${classificarId}`)
+    if (!raw || !acaoValida) return
+    try {
+      const salvo = JSON.parse(raw) as {
+        descricao?: string
+        observacao?: string
+        fornecedor?: string
+        catId?: string
+        subId?: string
+      }
+      const item = revisoes.find((r) => r.id === classificarId)
+      if (!item) return
+      sessionStorage.removeItem(`classificacao_extrato_${classificarId}`)
+      setSelectedItem(item)
+      setModalAcao(acaoValida)
+      setDescricao(salvo.descricao ?? item.descricao)
+      setObservacao(salvo.observacao ?? '')
+      setFornecedor(salvo.fornecedor ?? '')
+      setCatId(salvo.catId ?? '')
+      setSubId(salvo.subId ?? '')
+    } catch {
+      sessionStorage.removeItem(`classificacao_extrato_${classificarId}`)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.search, revisoes])
+
+  // 0.0.416 — enquanto a classificação (receita/despesa) está em andamento,
+  // salva os dados preenchidos na sessão e informa o pai, para que o retorno
+  // da tela "Gerenciar Categorias" reabra o modal exatamente como estava.
+  useEffect(() => {
+    if ((modalAcao === 'receita' || modalAcao === 'despesa') && selectedItem) {
+      sessionStorage.setItem(
+        `classificacao_extrato_${selectedItem.id}`,
+        JSON.stringify({ descricao, observacao, fornecedor, catId, subId }),
+      )
+      onClassificacaoAtiva?.({ itemId: selectedItem.id, acao: modalAcao })
+    } else {
+      if (selectedItem) {
+        sessionStorage.removeItem(`classificacao_extrato_${selectedItem.id}`)
+      }
+      onClassificacaoAtiva?.(null)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modalAcao, selectedItem, descricao, observacao, fornecedor, catId, subId])
 
   const formatCurrency = (val: number) => {
     return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val)
@@ -961,13 +1023,23 @@ export function ExtratoRevisaoTab({
         </DialogContent>
       </Dialog>
 
-      {/* Gestão rápida de categorias/subcategorias (criar/renomear sem sair do fluxo) */}
+      {/* Gestão rápida de categorias/subcategorias (criar/renomear sem sair do fluxo).
+          0.0.416 — ao fechar, o modal de classificação permanece aberto (modalAcao
+          não é alterado) e o item recém-criado é pré-selecionado nos selects. */}
       <GestaoCategoriasRapida
         open={gestaoCategoriasOpen}
         onOpenChange={setGestaoCategoriasOpen}
         categories={categories}
         subcategories={subcategories}
         onListasAtualizadas={() => onRefreshListas?.()}
+        onItemCriado={(item) => {
+          if (item.tipo === 'categoria') {
+            setCatId(item.id)
+            setSubId('')
+          } else {
+            setSubId(item.id)
+          }
+        }}
       />
     </Card>
   )
