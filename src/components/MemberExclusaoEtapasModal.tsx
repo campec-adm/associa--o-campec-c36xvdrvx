@@ -44,6 +44,7 @@ import {
 } from '@/services/exclusionVerification'
 import { transferMemberToExcluidos } from '@/services/excluidos'
 import { getSolicitacaoFileUrl } from '@/services/solicitacoesExclusao'
+import pb from '@/lib/pocketbase/client'
 import { createSystemNotification } from '@/services/notifications'
 import { useAuth } from '@/contexts/AuthContext'
 import { openBackendFileUrl } from '@/lib/publicUrls'
@@ -210,47 +211,48 @@ export function MemberExclusaoEtapasModal({
         solicitacaoId: solicitacaoOrigem?.id,
       })
 
-      // Notificar no sino os perfis atendente e admin: remover a ficha física
+      // Notificar no sino o perfil atendente (admin vê todas as notificações, sem filtro)
+      // Idempotente: pular se já existir notificação com chave 'exclusao_ficha_<excluidoId>'
       try {
         const controleFmt = member.controle ? String(member.controle) : ''
-        await createSystemNotification({
-          tipo: 'system',
-          titulo: 'Remover a Ficha Física',
-          mensagem: `${member.nome.trim().toUpperCase()}${
-            controleFmt ? ` (controle ${controleFmt})` : ''
-          } foi excluído(a) do quadro. Remover a ficha física do arquivo.`,
-          detalhe: `Motivo: ${motivoFinal}. Efetivado por ${operadorNome || 'Operador'}.`,
-          link: '/excluidos',
-          destinatario_perfil: 'atendente',
-          registro_id: res?.excluidoId || '',
-          estagio: 'efetivada',
-          dados_json: {
-            excluidoId: res?.excluidoId || '',
-            memberId: member.id,
-            memberNome: member.nome,
-            memberControle: controleFmt,
-            motivo: motivoFinal,
-          },
-        })
-        await createSystemNotification({
-          tipo: 'system',
-          titulo: 'Remover a Ficha Física',
-          mensagem: `${member.nome.trim().toUpperCase()}${
-            controleFmt ? ` (controle ${controleFmt})` : ''
-          } foi excluído(a) do quadro. Remover a ficha física do arquivo.`,
-          detalhe: `Motivo: ${motivoFinal}. Efetivado por ${operadorNome || 'Operador'}.`,
-          link: '/excluidos',
-          destinatario_perfil: 'admin',
-          registro_id: res?.excluidoId || '',
-          estagio: 'efetivada',
-          dados_json: {
-            excluidoId: res?.excluidoId || '',
-            memberId: member.id,
-            memberNome: member.nome,
-            memberControle: controleFmt,
-            motivo: motivoFinal,
-          },
-        })
+        const excluidoId = res?.excluidoId || ''
+        const chaveIdempotencia = `exclusao_ficha_${excluidoId}`
+        let jaExiste = false
+        if (excluidoId) {
+          try {
+            const existentes = await pb.collection('system_notifications').getList(1, 1, {
+              filter: `titulo = 'Remover a Ficha Física' && dados_json ~ 'exclusao_ficha_${excluidoId}'`,
+            })
+            jaExiste = (existentes?.totalItems || 0) > 0
+          } catch (checkErr) {
+            console.warn(
+              '[MemberExclusaoEtapasModal] Falha ao verificar notificação existente de ficha física:',
+              checkErr,
+            )
+          }
+        }
+        if (!jaExiste) {
+          await createSystemNotification({
+            tipo: 'system',
+            titulo: 'Remover a Ficha Física',
+            mensagem: `${member.nome.trim().toUpperCase()}${
+              controleFmt ? ` (controle ${controleFmt})` : ''
+            } foi excluído(a) do quadro. Remover a ficha física do arquivo.`,
+            detalhe: `Motivo: ${motivoFinal}. Efetivado por ${operadorNome || 'Operador'}.`,
+            link: '/excluidos',
+            destinatario_perfil: 'atendente',
+            registro_id: excluidoId,
+            estagio: 'efetivada',
+            dados_json: {
+              excluidoId,
+              memberId: member.id,
+              memberNome: member.nome,
+              memberControle: controleFmt,
+              motivo: motivoFinal,
+              chave_idempotencia: chaveIdempotencia,
+            },
+          })
+        }
       } catch (notifErr) {
         console.warn(
           '[MemberExclusaoEtapasModal] Falha ao criar notificação de ficha física:',
