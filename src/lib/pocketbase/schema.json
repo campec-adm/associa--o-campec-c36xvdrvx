@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T16:02:46.441Z",
+  "generatedAt": "2026-12-05T16:16:15.651Z",
   "collections": [
     {
       "name": "users",
@@ -4696,6 +4696,90 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX idx_user_menu_permissions_user ON user_menu_permissions (user)"
+      ]
+    },
+    {
+      "name": "asaas_dedup_detalhes",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "cobranca_id",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "competencia",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cpf_cnpj",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "vencimento",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status_asaas",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_criacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "dados_json",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_asaas_dedup_detalhes_cobranca ON asaas_dedup_detalhes (cobranca_id)"
       ]
     }
   ]
