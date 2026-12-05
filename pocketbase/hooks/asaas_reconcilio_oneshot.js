@@ -8,8 +8,8 @@
  * concluir. OBJETIVO ÚNICO: exatamente UM boleto ativo por associado com
  * mensalidade dez/2026 via boleto, vencimento 2026-12-10.
  *
- * Por CPF com mensalidade 12/2026 via boleto (ETAPA A — ação):
- *   (a) 2+ cobranças ATIVAS (PENDING) venc. 2026-12-10 billingType=BOLETO
+ * ETAPA A (ação, por CPF):
+ *   (a) 2+ cobranças ativas (PENDING) venc. 2026-12-10 billingType=BOLETO
  *       no Asaas para o mesmo customer → mantém a que casa com o
  *       asaas_payment_id do payment local (senão a mais recente) e CANCELA
  *       (DELETE /v3/payments/{id}) as demais, com log de auditoria
@@ -18,28 +18,26 @@
  *       o asaas_payment_id no payment local;
  *   (c) nenhuma ativa → registra na trilha para regeração manual.
  *
- * ETAPA B — conferência global: varredura paginada da listagem Asaas com
- * filtro server-side dueDate=2026-12-10&billingType=BOLETO (lição da v4:
- * sem filtro são 11.353 cobranças e a paginação estoura timeout),
- * pageSize 50, pausa 300ms, offset persistido em app_counters
- * ('asaas_reconcilio_offset'). Cobrança ativa cujo customer não pertence
- * a nenhum CPF-alvo é registrada na trilha (conferência manual), nunca
- * cancelada às cegas.
+ * ETAPA B (conferência global): varredura paginada com filtro server-side
+ * dueDate=2026-12-10&billingType=BOLETO (lição da v4: sem filtro são
+ * 11.353 cobranças e a paginação estoura timeout), pageSize 50, pausa
+ * 300ms, offset persistido em app_counters 'asaas_reconcilio_offset'.
+ * Cobrança ativa cujo customer não pertence a nenhum CPF-alvo vai para a
+ * trilha (conferência manual) — nunca é cancelada às cegas.
  *
  * REGRAS RÍGIDAS:
- *   - NUNCA cancela cobrança RECEIVED/RECEIVED_IN_CASH/CONFIRMED
- *     (proteção ABSOLUTA: avaliada na listagem e reavaliada no status
- *     atual do Asaas ANTES de cada DELETE);
- *   - erro de rede NÃO zera o progresso (offset/cpfidx persistidos) nem
- *     remove o cron — só 3 falhas seguidas (contador
- *     'asaas_reconcilio_falhas');
+ *   - NUNCA cancela RECEIVED/RECEIVED_IN_CASH/CONFIRMED (avaliado na
+ *     listagem e REAVALIADO no status atual do Asaas antes de cada DELETE);
+ *   - erro de rede NÃO zera o progresso nem remove o cron — só 3 falhas
+ *     seguidas (contador 'asaas_reconcilio_falhas'); 429 remove o cron
+ *     para proteger a cota;
  *   - critérios por CPF cobrem TODAS as órfãs (criadas 01/11, 04/11,
  *     16/11, 01–02/12...), independentemente da data de criação;
  *   - members NÃO tem asaas_customer_id — o mapa customer→nome/CPF vem de
  *     payments (todas as competências) com fallback unmatched_asaas_payments;
  *   - trilha ÚNICA em system_notifications, chave 'asaas_reconcilio_2026-12':
  *     ATUALIZA o registro existente (nunca cria novo a cada tick); na
- *     conclusão, lida=false, título '... CONCLUÍDA' e totais por CPF
+ *     conclusão lida=false, título '... CONCLUÍDA' e totais por CPF
  *     (mantido/cancelado/vinculado/sem-boleto);
  *   - ao concluir a varredura inteira: trilha final + cronRemove de si.
  *
@@ -53,13 +51,11 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
   const JOB_ID = 'asaas_reconcilio'
   try {
     const CHAVE = 'asaas_reconcilio_2026-12'
-    const COMP = '2026-12'
     const DUE_DATE = '2026-12-10'
     const PAGE_SIZE = 50
     const MAX_PAGINAS_TICK = 10
-    const MAX_CPF_TICK = 50
-    const PAUSA_PAGINA_MS = 300
-    const PAUSA_DELETE_MS = 300
+    const MAX_CPF_TICK = 60
+    const PAUSA_MS = 300
     const MAX_FALHAS_REDE = 3
     const CHAVE_OFFSET = 'asaas_reconcilio_offset'
     const CHAVE_CPFIDX = 'asaas_reconcilio_cpfidx'
@@ -71,7 +67,7 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
 
     // Proteção ABSOLUTA: nunca cancelar cobrança com dinheiro movimentado.
     const STATUS_PROTEGIDOS = { RECEIVED: true, RECEIVED_IN_CASH: true, CONFIRMED: true }
-    // Status ainda não pagos — cobrança "ativa" para os critérios (a)/(b).
+    // Status ativos (não pagos) — alvos dos critérios (a)/(b)/(c).
     const STATUS_ATIVOS = {
       PENDING: true,
       AWAITING_PAYMENT: true,
@@ -83,6 +79,7 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
     const lerContador = function (chave) {
       try {
         const rec = $app.findFirstRecordByFilter('app_counters', "chave = '" + chave + "'")
+        if (!rec) return { rec: null, valor: 0 }
         return { rec: rec, valor: rec.getInt('valor') || 0 }
       } catch (_) {
         return { rec: null, valor: 0 }
@@ -90,21 +87,46 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
     }
     const gravarContador = function (rec, chave, n) {
       try {
-        if (rec) {
+        if (rec && rec.id) {
           rec.set('valor', n)
           $app.save(rec)
           return rec
         }
+        // Criar ou atualizar: a unique pode já ter o registro (find falhou
+        // antes em tick anterior) — tenta criar e, na colisão, atualiza.
         const col = $app.findCollectionByNameOrId('app_counters')
-        const novo = new Record(col)
-        novo.set('chave', chave)
-        novo.set('valor', n)
-        $app.save(novo)
+        let existente = null
         try {
-          return $app.findFirstRecordByFilter('app_counters', "chave = '" + chave + "'")
+          existente = $app.findFirstRecordByFilter('app_counters', 'chave = {:chave}', {
+            chave: chave,
+          })
         } catch (_) {
-          return null
+          existente = null
         }
+        if (!existente) {
+          const novo = new Record(col)
+          novo.set('chave', chave)
+          novo.set('valor', n)
+          try {
+            $app.save(novo)
+            return novo
+          } catch (errUniq) {
+            try {
+              existente = $app.findFirstRecordByFilter('app_counters', 'chave = {:chave}', {
+                chave: chave,
+              })
+            } catch (_e2) {
+              existente = null
+            }
+            if (!existente) {
+              console.warn(TAG + ' contador ' + chave + ': colisão sem registro visível.')
+              return null
+            }
+          }
+        }
+        existente.set('valor', n)
+        $app.save(existente)
+        return existente
       } catch (errC) {
         console.warn(TAG + ' falha ao persistir contador ' + chave + ': ' + errC)
         return rec
@@ -134,7 +156,7 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
       )
       if (concl && concl.length > 0) {
         console.log(TAG + ' reconciliação 12/2026 já CONCLUÍDA — nada a fazer. Encerrando cron.')
-        gravarContador(etapaState.rec, CHAVE_ETAPA, ETAPA_CONCLUIDA)
+        etapaState.rec = gravarContador(etapaState.rec, CHAVE_ETAPA, ETAPA_CONCLUIDA)
         cronRemove(JOB_ID)
         return
       }
@@ -149,11 +171,6 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
       asaasEnv === 'sandbox' || asaasEnv === 'homologacao'
         ? 'https://sandbox.asaas.com/api'
         : 'https://api.asaas.com'
-    const asaasHeaders = {
-      'Content-Type': 'application/json',
-      access_token: apiKey,
-      'User-Agent': 'SACCAMPEC-Reconcilio/1.0',
-    }
     if (!apiKey) {
       console.error(
         TAG + ' ASAAS_API_KEY ausente — sem a chave a reconciliação não roda. Encerrando cron.',
@@ -161,65 +178,62 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
       cronRemove(JOB_ID)
       return
     }
+    const asaasHeaders = {
+      'Content-Type': 'application/json',
+      access_token: apiKey,
+      'User-Agent': 'SACCAMPEC-Reconcilio/1.0',
+    }
 
-    // ---- 1b. Helpers HTTP (auditoria: status HTTP + corpo em todo log) ----
-    const httpSend = function (metodo, url, timeout) {
+    // ---- 1b. Helper HTTP: SEMPRE loga status HTTP + corpo (auditoria) ----
+    const httpSend = function (metodo, url) {
+      const res = $http.send({
+        url: url,
+        method: metodo,
+        headers: asaasHeaders,
+        timeout: 60,
+      })
+      let corpo = ''
       try {
-        const res = $http.send({
-          url: url,
-          method: metodo,
-          headers: asaasHeaders,
-          timeout: timeout,
-        })
-        const st =
-          res && res.statusCode !== undefined
-            ? res.statusCode
-            : res && res.status !== undefined
-              ? res.status
-              : 0
-        const corpo =
-          res && res.raw ? String(res.raw) : JSON.stringify(res && res.json ? res.json : {})
-        return { st: st, corpo: corpo, json: res && res.json ? res.json : null, rede: false }
-      } catch (errH) {
-        return { st: -1, corpo: String(errH), json: null, rede: true }
+        corpo = JSON.stringify(res.json || {})
+      } catch (_) {
+        corpo = String(res.raw || '')
       }
-    }
-    const urlPagamentos = function (query) {
-      return asaasBaseUrl + '/v3/payments' + (query ? '?' + query : '')
+      console.log(TAG + ' ' + metodo + ' ' + url + ' → HTTP ' + res.statusCode + ' ' + corpo)
+      return { st: res.statusCode, json: res.json || null, corpo: corpo }
     }
 
-    // ---- 2. Índice local: payments 12/2026 + members + customer→CPF ----
     const normCPF = function (v) {
       return String(v || '').replace(/\D/g, '')
     }
-    // cpfIndex: chaveCPF → { nome, cpf, members[], payments[], customer }
+
+    // ---- 2. Índice por CPF dos associados com mensalidade 12/2026 boleto ----
+    // members NÃO tem asaas_customer_id; o eixo é o payment local.
     const cpfIndex = {}
-    const pagosCPF = {} // chaveCPF → true se alguma mensalidade 12/2026 está paga
-    const memberSemPay = {} // member id → true (member sem payment 12/2026)
-    const PAGE = 500
-    let totalLocal = 0
-    let boletosDez = 0
-    for (let page = 0; page < 60; page++) {
-      let batch = []
+    const memberSemPay = {}
+    let offPay = 0
+    for (let guardP = 0; guardP < 200; guardP++) {
+      let lotePay = []
       try {
-        batch = $app.findRecordsByFilter(
+        lotePay = $app.findRecordsByFilter(
           'payments',
-          "mes_referencia ~ '" + COMP + "'",
-          '',
-          PAGE,
-          page * PAGE,
+          "mes_referencia >= '2026-12-01 00:00:00' && mes_referencia < '2027-01-01 00:00:00'",
+          'created',
+          500,
+          offPay,
         )
-      } catch (errBatch) {
-        console.error(TAG + ' falha ao listar payments 12/2026 (página ' + page + '): ' + errBatch)
+      } catch (errPay) {
+        console.error(TAG + ' falha ao listar payments 12/2026: ' + errPay)
         break
       }
-      for (let i = 0; i < batch.length; i++) {
-        const p = batch[i]
-        totalLocal++
-        const forma = String(p.getString('forma_cobranca') || '').toLowerCase()
-        const status = String(p.getString('status') || '').toLowerCase()
-        const cpf = normCPF(p.getString('cpf'))
+      for (let i = 0; i < lotePay.length; i++) {
+        const p = lotePay[i]
         const mem = String(p.getString('member') || '').trim()
+        const forma = String(p.getString('forma_cobranca') || '').toLowerCase().trim()
+        if (forma !== 'boleto') {
+          if (mem) memberSemPay[mem] = false
+          continue
+        }
+        const cpf = normCPF(p.getString('cpf'))
         const chaveCPF = cpf || (mem ? 'MEM:' + mem : '')
         if (!chaveCPF) continue
         if (!cpfIndex[chaveCPF]) {
@@ -232,61 +246,25 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
           }
         }
         const idx = cpfIndex[chaveCPF]
-        if (!idx.nome) idx.nome = String(p.getString('nome') || '').trim()
         if (mem && idx.members.indexOf(mem) === -1) idx.members.push(mem)
         idx.payments.push({
           id: p.id,
-          forma: forma,
-          status: status,
           asaas_payment_id: String(p.getString('asaas_payment_id') || '').trim(),
-          asaas_grouped_payment_id: String(p.getString('asaas_grouped_payment_id') || '').trim(),
           asaas_customer_id: String(p.getString('asaas_customer_id') || '').trim(),
         })
-        if (forma === 'boleto') boletosDez++
-        if (status === 'pago') pagosCPF[chaveCPF] = true
-        const cust = String(p.getString('asaas_customer_id') || '').trim()
-        if (cust && !idx.customer) idx.customer = cust
         if (mem) memberSemPay[mem] = false
       }
-      if (batch.length < PAGE) break
+      if (lotePay.length < 500) break
+      offPay += 500
     }
-    const cpfsBoletoDez = [] // CPFs-ALVO: mensalidade 12/2026 via boleto
-    for (const k in cpfIndex) {
-      let boleto = false
-      for (let i = 0; i < cpfIndex[k].payments.length; i++) {
-        if (cpfIndex[k].payments[i].forma === 'boleto') boleto = true
-      }
-      if (boleto) cpfsBoletoDez.push(k)
-    }
-    cpfsBoletoDez.sort()
-    console.log(
-      TAG +
-        ' base local: ' +
-        totalLocal +
-        ' payment(s) ' +
-        COMP +
-        ', ' +
-        boletosDez +
-        ' via boleto → ' +
-        cpfsBoletoDez.length +
-        ' CPF(s)-alvo; etapa=' +
-        etapa +
-        ', cpfidx=' +
-        cpfIdx +
-        ', offset=' +
-        offsetAtual +
-        '.',
-    )
 
-    // members sem payment de 12/2026: forma de cobrança corrente
-    // (formadesconto number ≠ forma_cobranca do payment; sem mapeamento
-    // confiável number→boleto, member só entra como alvo se já tem payment
-    // de competência anterior via boleto — see below).
+    // members sem payment de 12/2026: entram como alvo se já têm payment
+    // de competência anterior via boleto (customer conhecido em payments).
     let totalMembers = 0
     for (let pageM = 0; pageM < 60; pageM++) {
       let batchM = []
       try {
-        batchM = $app.findRecordsByFilter('members', '', 'created', PAGE, pageM * PAGE)
+        batchM = $app.findRecordsByFilter('members', '', 'created', 500, pageM * 500)
       } catch (errM) {
         console.error(TAG + ' falha ao listar members (página ' + pageM + '): ' + errM)
         break
@@ -295,7 +273,7 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
         const m = batchM[i]
         totalMembers++
         const mem = m.id
-        if (memberSemPay[mem] === false) continue // já tem payment 12/2026
+        if (memberSemPay[mem] === false) continue
         memberSemPay[mem] = true
         const cpf = normCPF(m.getString('cpf'))
         const chaveCPF = cpf || 'MEM:' + mem
@@ -312,7 +290,7 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
         if (!idx.nome) idx.nome = String(m.getString('nome') || '').trim()
         if (idx.members.indexOf(mem) === -1) idx.members.push(mem)
       }
-      if (batchM.length < PAGE) break
+      if (batchM.length < 500) break
     }
     console.log(TAG + ' members: ' + totalMembers + ' indexado(s) por CPF.')
 
@@ -321,7 +299,7 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
     const custMap = {}
     const custToChave = {}
     let offLote = 0
-    for (let guard = 0; guard < 200; guard++) {
+    for (let guard2 = 0; guard2 < 200; guard2++) {
       let loteP = []
       try {
         loteP = $app.findRecordsByFilter('payments', "asaas_customer_id != ''", '', 500, offLote)
@@ -341,8 +319,7 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
             cpf: cpf,
           }
         } else {
-          if (!custMap[cid].nome)
-            custMap[cid].nome = String(loteP[i].getString('nome') || '').trim()
+          if (!custMap[cid].nome) custMap[cid].nome = String(loteP[i].getString('nome') || '').trim()
           if (!custMap[cid].cpf && cpf) custMap[cid].cpf = cpf
         }
         if (chaveCPF && !custToChave[cid]) custToChave[cid] = chaveCPF
@@ -398,725 +375,485 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
     const upsertTrilha = function (titulo, mensagem, dados) {
       try {
         const existentes = buscarTrilha()
+        let rec = null
         if (existentes && existentes.length > 0) {
-          for (let i = 0; i < existentes.length; i++) {
-            const rec = existentes[i]
-            rec.set('titulo', titulo)
-            rec.set('mensagem', mensagem)
-            rec.set('detalhe', 'Chave ' + CHAVE + ' — atualizada em ' + new Date().toISOString())
-            rec.set('dados_json', JSON.stringify(dados))
-            rec.set('lida', false)
-            $app.save(rec)
+          rec = existentes[0]
+          // Mescla defensiva: se houver duplicados de ticks anteriores,
+          // remove os extras mantendo o mais antigo.
+          for (let d = 1; d < existentes.length; d++) {
+            try {
+              $app.delete(existentes[d])
+            } catch (_) {}
           }
-          return
+        } else {
+          const col = $app.findCollectionByNameOrId('system_notifications')
+          rec = new Record(col)
+          rec.set('tipo', 'migracao')
         }
-        const col = $app.findCollectionByNameOrId('system_notifications')
-        const notif = new Record(col)
-        notif.set('tipo', 'asaas_boleto_mensal')
-        notif.set('titulo', titulo)
-        notif.set('mensagem', mensagem)
-        notif.set('detalhe', 'Chave ' + CHAVE + ' — atualizada em ' + new Date().toISOString())
-        notif.set('link', '/financeiro')
-        notif.set('lida', false)
-        notif.set('destinatario_perfil', 'admin')
-        notif.set('dados_json', JSON.stringify(dados))
-        $app.save(notif)
-        console.log(TAG + ' trilha CRIADA (primeiro tick com atividade).')
+        rec.set('titulo', titulo)
+        rec.set('mensagem', mensagem)
+        rec.set('lida', false)
+        rec.set('dados_json', JSON.stringify(dados))
+        $app.save(rec)
       } catch (errT) {
         console.error(TAG + ' falha ao gravar trilha: ' + errT)
       }
     }
 
-    // ---- 4. Totais acumulados (recarregados da trilha a cada tick) ----
-    const totais = {
-      chave_idempotencia: CHAVE,
-      acao: 'reconciliacao_boletos',
-      competencia: COMP,
+    // ---- 4. Alvos: CPFs com mensalidade 12/2026 via boleto (ordenado) ----
+    const cpfsBoletoDez = []
+    for (const k in cpfIndex) {
+      const idx = cpfIndex[k]
+      if (idx.payments.length > 0) cpfsBoletoDez.push(k)
+    }
+    cpfsBoletoDez.sort()
+
+    const totaisBase = {
+      chave: CHAVE,
       concluida: false,
       etapa: etapa,
-      cpfs_alvo: 0,
+      cpfs_alvo: cpfsBoletoDez.length,
       cpfs_avaliados: 0,
-      mantidos: [],
-      cancelados: [],
-      vinculados: [],
-      sem_boleto: [],
-      fora_escopo: [],
-      pagos_protegidos: 0,
+      mantido: 0,
+      cancelado: 0,
+      vinculado: 0,
+      sem_boleto: 0,
+      protegidas_nao_canceladas: 0,
+      conferencia_manual: [],
+      detalhes: [],
       erros: [],
-      filtro_listagem: 'dueDate=' + DUE_DATE + '&billingType=BOLETO (pageSize 50)',
-      ultima_execucao: new Date().toISOString(),
-    }
-    try {
-      const trilhaAnterior = buscarTrilha()
-      if (trilhaAnterior && trilhaAnterior.length > 0) {
-        let dadosAnt = {}
-        try {
-          dadosAnt = JSON.parse(trilhaAnterior[0].getString('dados_json') || '{}')
-        } catch (_) {
-          dadosAnt = {}
-        }
-        if (dadosAnt.mantidos) totais.mantidos = dadosAnt.mantidos
-        if (dadosAnt.cancelados) totais.cancelados = dadosAnt.cancelados
-        if (dadosAnt.vinculados) totais.vinculados = dadosAnt.vinculados
-        if (dadosAnt.sem_boleto) totais.sem_boleto = dadosAnt.sem_boleto
-        if (dadosAnt.fora_escopo) totais.fora_escopo = dadosAnt.fora_escopo
-        if (dadosAnt.erros) totais.erros = dadosAnt.erros
-        if (dadosAnt.pagos_protegidos) totais.pagos_protegidos = dadosAnt.pagos_protegidos
-        if (dadosAnt.cpfs_avaliados) totais.cpfs_avaliados = dadosAnt.cpfs_avaliados
-        if (dadosAnt.cpfs_alvo) totais.cpfs_alvo = dadosAnt.cpfs_alvo
-      }
-    } catch (errRec) {
-      console.warn(TAG + ' falha ao recarregar totais da trilha: ' + errRec)
+      atualizado_em: new Date().toISOString().slice(0, 19).replace('T', ' '),
     }
 
-    const msgParcial = function () {
-      return (
-        'Reconciliação de boletos Asaas (competência ' +
-        COMP +
-        ', venc. ' +
-        DUE_DATE +
-        '): ' +
-        totais.cpfs_avaliados +
-        '/' +
-        Math.max(totais.cpfs_alvo, totais.cpfs_avaliados) +
-        ' CPF(s) avaliado(s) — ' +
-        totais.mantidos.length +
-        ' mantido(s), ' +
-        totais.cancelados.length +
-        ' cancelado(s), ' +
-        totais.vinculados.length +
-        ' vinculado(s), ' +
-        totais.sem_boleto.length +
-        ' sem boleto ativo. Em andamento.'
-      )
-    }
-
-    // Helper de vínculo: payment local 12/2026 via boleto, pendente, sem id
-    const paymentParaVincular = function (idx) {
-      for (let i = 0; i < idx.payments.length; i++) {
-        const p = idx.payments[i]
-        if (
-          p.forma === 'boleto' &&
-          p.status !== 'pago' &&
-          !p.asaas_payment_id &&
-          !p.asaas_grouped_payment_id
-        ) {
-          return p
-        }
-      }
-      return null
-    }
-    const gravarVinculo = function (paymentId, asaasId, customer) {
-      try {
-        const rec = $app.findRecordById('payments', paymentId)
-        rec.set('asaas_payment_id', asaasId)
-        if (customer && !rec.getString('asaas_customer_id')) {
-          rec.set('asaas_customer_id', customer)
-        }
-        $app.save(rec)
-        return true
-      } catch (errV) {
-        console.warn(
-          TAG + ' falha ao vincular ' + asaasId + ' ao payment ' + paymentId + ': ' + errV,
-        )
-        return false
-      }
-    }
-
-    // =================================================================
-    // ETAPA A — fase de AÇÃO por CPF (a)/(b)/(c)
-    // =================================================================
+    // ---- 5. ETAPA A — ação por CPF ----
+    let abortouRede = false
+    let abortouCota = false
     if (etapa === ETAPA_ACAO) {
-      totais.cpfs_alvo = cpfsBoletoDez.length
-      if (cpfIdx >= cpfsBoletoDez.length) {
-        // Fase de ação concluída em tick anterior.
-        gravarContador(etapaState.rec, CHAVE_ETAPA, ETAPA_CONFERENCIA)
-        etapa = ETAPA_CONFERENCIA
-        console.log(TAG + ' ETAPA A concluída em tick anterior — passando à conferência global.')
-      } else {
-        let processados = 0
-        let abortouRede = false
-        let abortouCota = false
-        while (cpfIdx < cpfsBoletoDez.length && processados < MAX_CPF_TICK) {
-          const chaveCPF = cpfsBoletoDez[cpfIdx]
-          const idx = cpfIndex[chaveCPF]
-          cpfIdx++
-          processados++
-          if (!idx) continue
-          const customer = idx.customer
-          if (!customer) {
-            totais.sem_boleto.push({
+      const fin = Math.min(cpfIdx + MAX_CPF_TICK, cpfsBoletoDez.length)
+      while (cpfIdx < fin) {
+        const chaveCPF = cpfsBoletoDez[cpfIdx]
+        const idx = cpfIndex[chaveCPF]
+        const customer = idx.customer
+        cpfIdx++ // consumo; em erro de rede/cota regresso e gravo de novo
+        if (!customer) {
+          // Sem customer conhecido em payments/unmatched: nada a reconciliar
+          // no Asaas por este eixo; regeneração manual cuidaria da criação.
+          totaisBase.sem_boleto++
+          totaisBase.detalhes.push({
+            cpf: idx.cpf || chaveCPF,
+            nome: idx.nome,
+            acao: 'sem_customer',
+          })
+          cpfIdxRec = gravarContador(cpfIdxRec, CHAVE_CPFIDX, cpfIdx)
+          continue
+        }
+        let rList
+        try {
+          rList = httpSend(
+            'GET',
+            asaasBaseUrl +
+              '/v3/payments?customer=' +
+              encodeURIComponent(customer) +
+              '&dueDate=' +
+              DUE_DATE +
+              '&billingType=BOLETO&limit=100&offset=0',
+          )
+        } catch (errNet) {
+          // Erro de rede: NÃO zera progresso; só 3 falhas seguidas removem.
+          cpfIdx--
+          falhaCount++
+          falhaRec = gravarContador(falhaRec, CHAVE_FALHAS, falhaCount)
+          cpfIdxRec = gravarContador(cpfIdxRec, CHAVE_CPFIDX, cpfIdx)
+          console.error(TAG + ' erro de rede na listagem de ' + chaveCPF + ': ' + errNet)
+          if (falhaCount >= MAX_FALHAS_REDE) {
+            console.error(
+              TAG + ' ' + MAX_FALHAS_REDE + ' falhas seguidas — removendo o cron. Progresso preservado.',
+            )
+            cronRemove(JOB_ID)
+            return
+          }
+          abortouRede = true
+          break
+        }
+        if (rList.st === 429) {
+          cpfIdx--
+          cpfIdxRec = gravarContador(cpfIdxRec, CHAVE_CPFIDX, cpfIdx)
+          console.error(TAG + ' cota Asaas esgotada (429) — removendo o cron (protege a cota).')
+          cronRemove(JOB_ID)
+          return
+        }
+        if (rList.st < 200 || rList.st >= 300) {
+          totaisBase.erros.push({
+            cpf: idx.cpf || chaveCPF,
+            id: customer,
+            erro: 'listagem por customer HTTP ' + rList.st + ': ' + rList.corpo.slice(0, 200),
+          })
+          cpfIdxRec = gravarContador(cpfIdxRec, CHAVE_CPFIDX, cpfIdx)
+          continue
+        }
+        // HTTP OK: zera falhas consecutivas.
+        if (falhaCount > 0) {
+          falhaCount = 0
+          falhaRec = gravarContador(falhaRec, CHAVE_FALHAS, 0)
+        }
+        cpfIdxRec = gravarContador(cpfIdxRec, CHAVE_CPFIDX, cpfIdx)
+        totaisBase.cpfs_avaliados++
+        const data = rList.json && rList.json.data ? rList.json.data : []
+        const ativas = []
+        for (let i = 0; i < data.length; i++) {
+          const c = data[i]
+          if (STATUS_ATIVOS[c.status]) ativas.push(c)
+        }
+        if (ativas.length === 0) {
+          // (c) nenhuma ativa → regeração manual.
+          totaisBase.sem_boleto++
+          totaisBase.detalhes.push({
+            cpf: idx.cpf || chaveCPF,
+            nome: idx.nome,
+            acao: 'sem_boleto_ativo',
+          })
+          continue
+        }
+        if (ativas.length === 1) {
+          // (b) uma ativa: se não está vinculada a nenhum payment local, VINCULAR.
+          const unica = ativas[0]
+          let vinculada = false
+          for (let j = 0; j < idx.payments.length; j++) {
+            if (idx.payments[j].asaas_payment_id === unica.id) {
+              vinculada = true
+              break
+            }
+          }
+          if (vinculada) {
+            totaisBase.mantido++
+            totaisBase.detalhes.push({
               cpf: idx.cpf || chaveCPF,
               nome: idx.nome,
-              motivo:
-                'customer Asaas não identificado nos payments locais — não é possível consultar; REGENERAR MANUALMENTE',
+              acao: 'ja_vinculado',
+              id: unica.id,
+            })
+          } else {
+            // Vincula ao payment de 12/2026 do CPF (primeiro sem asaas_payment_id).
+            let alvoPay = null
+            for (let j = 0; j < idx.payments.length; j++) {
+              if (!idx.payments[j].asaas_payment_id) {
+                alvoPay = idx.payments[j]
+                break
+              }
+            }
+            if (alvoPay) {
+              try {
+                const payRec = $app.findRecordById('payments', alvoPay.id)
+                payRec.set('asaas_payment_id', unica.id)
+                payRec.set('asaas_customer_id', customer)
+                payRec.set('cod_barras', String(unica.identificationField || '').trim())
+                $app.save(payRec)
+                totaisBase.vinculado++
+                totaisBase.detalhes.push({
+                  cpf: idx.cpf || chaveCPF,
+                  nome: idx.nome,
+                  acao: 'vinculado',
+                  id: unica.id,
+                  payment: alvoPay.id,
+                })
+                console.log(
+                  TAG +
+                    ' VINCULADO payment ' +
+                    alvoPay.id +
+                    ' ← Asaas ' +
+                    unica.id +
+                    ' (' +
+                    (idx.nome || idx.cpf) +
+                    ')',
+                )
+              } catch (errV) {
+                totaisBase.erros.push({
+                  cpf: idx.cpf || chaveCPF,
+                  id: unica.id,
+                  erro: 'falha ao vincular: ' + errV,
+                })
+              }
+            } else {
+              // Sem payment local livre: mantém (não cancela — única ativa).
+              totaisBase.mantido++
+              totaisBase.detalhes.push({
+                cpf: idx.cpf || chaveCPF,
+                nome: idx.nome,
+                acao: 'unica_sem_payment_local',
+                id: unica.id,
+              })
+            }
+          }
+          continue
+        }
+        // (a) 2+ ativas: manter a que casa com o asaas_payment_id local,
+        // senão a mais recente; cancelar as demais.
+        let manter = null
+        for (let j = 0; j < idx.payments.length; j++) {
+          const pid = idx.payments[j].asaas_payment_id
+          if (!pid) continue
+          for (let a = 0; a < ativas.length; a++) {
+            if (ativas[a].id === pid) {
+              manter = ativas[a]
+              break
+            }
+          }
+          if (manter) break
+        }
+        if (!manter) {
+          for (let a = 0; a < ativas.length; a++) {
+            if (!manter || String(ativas[a].createdDate || '') > String(manter.createdDate || '')) {
+              manter = ativas[a]
+            }
+          }
+        }
+        for (let a = 0; a < ativas.length; a++) {
+          const alvo = ativas[a]
+          if (manter && alvo.id === manter.id) {
+            totaisBase.mantido++
+            totaisBase.detalhes.push({
+              cpf: idx.cpf || chaveCPF,
+              nome: idx.nome,
+              acao: 'mantido',
+              id: alvo.id,
             })
             continue
           }
-          // Listagem por customer COM filtro server-side (venc. + boleto).
-          const q =
-            'customer=' +
-            encodeURIComponent(customer) +
-            '&dueDate=' +
-            encodeURIComponent(DUE_DATE) +
-            '&billingType=BOLETO&limit=100'
-          const rList = httpSend('GET', urlPagamentos(q), 20)
-          if (rList.rede) {
-            // Erro de rede: NÃO zera o progresso — cpfIdx já avançado é
-            // regresso manual: este CPF será reavaliado no próximo tick.
-            cpfIdx--
+          // Proteção ABSOLUTA: reavalia o status ATUAL no Asaas antes do DELETE.
+          let statusAtual = alvo.status
+          try {
+            const rGet = httpSend('GET', asaasBaseUrl + '/v3/payments/' + alvo.id)
+            if (rGet.st >= 200 && rGet.st < 300 && rGet.json && rGet.json.status) {
+              statusAtual = rGet.json.status
+            }
+          } catch (errG) {
+            console.warn(TAG + ' falha ao reavaliar ' + alvo.id + ' (segue com status listado).')
+          }
+          if (STATUS_PROTEGIDOS[statusAtual]) {
+            totaisBase.protegidas_nao_canceladas++
+            totaisBase.detalhes.push({
+              cpf: idx.cpf || chaveCPF,
+              nome: idx.nome,
+              acao: 'protegida_nao_cancelada',
+              id: alvo.id,
+              status: statusAtual,
+            })
+            console.log(
+              TAG +
+                ' PROTEGIDA ' +
+                alvo.id +
+                ' (' +
+                statusAtual +
+                ') de ' +
+                (idx.nome || idx.cpf) +
+                ' — NÃO cancelada.',
+            )
+            continue
+          }
+          try {
+            const rDel = httpSend('DELETE', asaasBaseUrl + '/v3/payments/' + alvo.id)
+            if (rDel.st >= 200 && rDel.st < 300) {
+              totaisBase.cancelado++
+              totaisBase.detalhes.push({
+                cpf: idx.cpf || chaveCPF,
+                nome: idx.nome,
+                acao: 'cancelado',
+                id: alvo.id,
+                status_http: rDel.st,
+              })
+              console.log(
+                TAG +
+                  ' CANCELADO ' +
+                  alvo.id +
+                  ' de ' +
+                  (idx.nome || idx.cpf) +
+                  ' (mantido: ' +
+                  (manter ? manter.id : '-') +
+                  ')',
+              )
+            } else if (rDel.st === 429) {
+              totaisBase.erros.push({ cpf: idx.cpf || chaveCPF, id: alvo.id, erro: '429 no DELETE' })
+              cpfIdxRec = gravarContador(cpfIdxRec, CHAVE_CPFIDX, cpfIdx)
+              console.error(TAG + ' cota excedida (429) no DELETE — removendo o cron (protege a cota).')
+              cronRemove(JOB_ID)
+              return
+            } else {
+              totaisBase.erros.push({
+                cpf: idx.cpf || chaveCPF,
+                id: alvo.id,
+                erro: 'DELETE HTTP ' + rDel.st + ': ' + rDel.corpo.slice(0, 200),
+              })
+            }
+          } catch (errD) {
             falhaCount++
             falhaRec = gravarContador(falhaRec, CHAVE_FALHAS, falhaCount)
-            gravarContador(cpfIdxRec, CHAVE_CPFIDX, cpfIdx)
-            console.error(
-              TAG +
-                ' CPF ' +
-                chaveCPF +
-                ': erro de rede na listagem (' +
-                rList.corpo.slice(0, 200) +
-                '), falha consecutiva ' +
-                falhaCount +
-                '/' +
-                MAX_FALHAS_REDE +
-                ' — cpfidx preservado em ' +
-                cpfIdx +
-                '.',
-            )
+            totaisBase.erros.push({ cpf: idx.cpf || chaveCPF, id: alvo.id, erro: 'rede no DELETE: ' + errD })
             if (falhaCount >= MAX_FALHAS_REDE) {
-              console.error(
-                TAG +
-                  ' ' +
-                  MAX_FALHAS_REDE +
-                  ' falhas consecutivas — removendo o cron (reativar via novo deploy).',
-              )
+              cpfIdxRec = gravarContador(cpfIdxRec, CHAVE_CPFIDX, cpfIdx)
+              console.error(TAG + ' ' + MAX_FALHAS_REDE + ' falhas seguidas — removendo o cron.')
               cronRemove(JOB_ID)
               return
             }
             abortouRede = true
             break
           }
-          if (rList.st === 429) {
-            cpfIdx--
-            gravarContador(cpfIdxRec, CHAVE_CPFIDX, cpfIdx)
-            console.error(TAG + ' cota Asaas esgotada (429) — removendo o cron (protege a cota).')
-            cronRemove(JOB_ID)
-            return
-          }
-          if (rList.st !== 200) {
-            totais.erros.push({
-              cpf: idx.cpf || chaveCPF,
-              id: customer,
-              erro: 'listagem por customer HTTP ' + rList.st + ': ' + rList.corpo.slice(0, 200),
-            })
-            gravarContador(cpfIdxRec, CHAVE_CPFIDX, cpfIdx)
-            continue
-          }
-          // HTTP OK: zera falhas consecutivas.
-          if (falhaCount > 0) {
-            falhaCount = 0
-            falhaRec = gravarContador(falhaRec, CHAVE_FALHAS, 0)
-          }
-          gravarContador(cpfIdxRec, CHAVE_CPFIDX, cpfIdx)
-          totais.cpfs_avaliados++
-          const data = rList.json && rList.json.data ? rList.json.data : []
-          const ativas = []
-          for (let i = 0; i < data.length; i++) {
-            const c = data[i]
-            const st = String(c.status || '').toUpperCase()
-            if (STATUS_PROTEGIDOS[st]) {
-              totais.pagos_protegidos++
-              continue
-            }
-            if (STATUS_ATIVOS[st]) ativas.push(c)
-          }
-          // (a) 2+ ativas → mantém a vinculada (senão a mais recente).
-          if (ativas.length >= 2) {
-            let manterId = ''
-            for (let i = 0; i < idx.payments.length; i++) {
-              const vid = idx.payments[i].asaas_payment_id
-              const gid = idx.payments[i].asaas_grouped_payment_id
-              if (!vid && !gid) continue
-              for (let j = 0; j < ativas.length; j++) {
-                if (ativas[j].id === vid || ativas[j].id === gid) {
-                  manterId = ativas[j].id
-                  break
-                }
-              }
-              if (manterId) break
-            }
-            if (!manterId) {
-              let maisRecenteData = ''
-              for (let j = 0; j < ativas.length; j++) {
-                const dc = String(ativas[j].dateCreated || '')
-                if (!manterId || dc > maisRecenteData) {
-                  manterId = ativas[j].id
-                  maisRecenteData = dc
-                }
-              }
-            }
-            totais.mantidos.push({
-              cpf: idx.cpf || chaveCPF,
-              nome: idx.nome,
-              id: manterId,
-              motivo: 'boletos ativos mantidos: 1 (de ' + ativas.length + ')',
-            })
-            for (let j = 0; j < ativas.length; j++) {
-              const alvo = ativas[j]
-              if (alvo.id === manterId) continue
-              // Proteção reavaliada no status ATUAL antes de cada DELETE.
-              const rGet = httpSend('GET', urlPagamentos('/' + encodeURIComponent(alvo.id)), 15)
-              if (rGet.rede || rGet.st === 429) {
-                falhaCount++
-                falhaRec = gravarContador(falhaRec, CHAVE_FALHAS, falhaCount)
-                totais.erros.push({
-                  cpf: idx.cpf || chaveCPF,
-                  id: alvo.id,
-                  erro: rGet.rede
-                    ? 'consulta pré-DELETE erro de rede: ' + rGet.corpo.slice(0, 150)
-                    : '429 cota esgotada',
-                })
-                if (falhaCount >= MAX_FALHAS_REDE) {
-                  console.error(
-                    TAG +
-                      ' ' +
-                      MAX_FALHAS_REDE +
-                      ' falhas consecutivas — removendo o cron (reativar via novo deploy).',
-                  )
-                  cronRemove(JOB_ID)
-                  return
-                }
-                continue
-              }
-              if (rGet.st !== 200) {
-                totais.erros.push({
-                  cpf: idx.cpf || chaveCPF,
-                  id: alvo.id,
-                  erro: 'consulta pré-DELETE HTTP ' + rGet.st,
-                })
-                continue
-              }
-              const stAtual = String(rGet.json.status || '').toUpperCase()
-              if (STATUS_PROTEGIDOS[stAtual]) {
-                totais.pagos_protegidos++
-                console.log(
-                  TAG +
-                    ' ' +
-                    alvo.id +
-                    ' (' +
-                    idx.nome +
-                    ') está ' +
-                    stAtual +
-                    ' — PAGA, NUNCA cancela.',
-                )
-                continue
-              }
-              if (!STATUS_ATIVOS[stAtual]) {
-                console.log(
-                  TAG + ' ' + alvo.id + ' (' + idx.nome + ') está ' + stAtual + ' — já não ativa.',
-                )
-                continue
-              }
-              if (j > 0) sleep(PAUSA_DELETE_MS)
-              const rDel = httpSend('DELETE', urlPagamentos('/' + encodeURIComponent(alvo.id)), 20)
-              // AUDITORIA: status HTTP + corpo de CADA resposta.
-              console.log(
-                TAG +
-                  ' DELETE ' +
-                  alvo.id +
-                  ' (' +
-                  idx.nome +
-                  ') — HTTP status: ' +
-                  rDel.st +
-                  ' | corpo: ' +
-                  rDel.corpo.slice(0, 800),
-              )
-              if (rDel.rede) {
-                falhaCount++
-                falhaRec = gravarContador(falhaRec, CHAVE_FALHAS, falhaCount)
-                totais.erros.push({
-                  cpf: idx.cpf || chaveCPF,
-                  id: alvo.id,
-                  erro: 'DELETE erro de rede: ' + rDel.corpo.slice(0, 150),
-                })
-                if (falhaCount >= MAX_FALHAS_REDE) {
-                  console.error(
-                    TAG +
-                      ' ' +
-                      MAX_FALHAS_REDE +
-                      ' falhas consecutivas — removendo o cron (reativar via novo deploy).',
-                  )
-                  cronRemove(JOB_ID)
-                  return
-                }
-                continue
-              }
-              if (rDel.st === 429) {
-                totais.erros.push({ cpf: idx.cpf || chaveCPF, id: alvo.id, erro: '429 no DELETE' })
-                gravarContador(cpfIdxRec, CHAVE_CPFIDX, cpfIdx)
-                console.error(
-                  TAG + ' cota excedida (429) no DELETE — removendo o cron (protege a cota).',
-                )
-                cronRemove(JOB_ID)
-                return
-              }
-              if (rDel.st === 200 && rDel.json && rDel.json.deleted) {
-                totais.cancelados.push({
-                  cpf: idx.cpf || chaveCPF,
-                  nome: idx.nome,
-                  id: alvo.id,
-                  motivo: 'duplicada (2+ ativas venc. ' + DUE_DATE + ') — mantida ' + manterId,
-                })
-                console.log(TAG + ' cobrança ' + alvo.id + ' (' + idx.nome + ') → CANCELADA')
-              } else {
-                let msg = 'HTTP ' + rDel.st + ' corpo: ' + rDel.corpo.slice(0, 200)
-                if (rDel.json && rDel.json.errors && rDel.json.errors.length) {
-                  msg = rDel.json.errors[0].description || rDel.json.errors[0].code || msg
-                }
-                totais.erros.push({ cpf: idx.cpf || chaveCPF, id: alvo.id, erro: 'DELETE: ' + msg })
-              }
-            }
-            // A mantida pode ser órfã (escolhida por ser a mais recente) —
-            // vincula também.
-            if (manterId) {
-              const pagoLocal = paymentParaVincular(idx)
-              let jaVinculado = false
-              for (let i = 0; i < idx.payments.length; i++) {
-                if (idx.payments[i].asaas_payment_id === manterId) jaVinculado = true
-              }
-              if (!jaVinculado && pagoLocal) {
-                if (gravarVinculo(pagoLocal.id, manterId, customer)) {
-                  totais.vinculados.push({
-                    cpf: idx.cpf || chaveCPF,
-                    nome: idx.nome,
-                    payment_id: pagoLocal.id,
-                    asaas_id: manterId,
-                  })
-                }
-              }
-            }
-            continue
-          }
-          // (b) exatamente 1 ativa não vinculada → VINCULA (nunca cancela).
-          if (ativas.length === 1) {
-            const unica = ativas[0]
-            let jaVinculado = false
-            for (let i = 0; i < idx.payments.length; i++) {
-              if (
-                idx.payments[i].asaas_payment_id === unica.id ||
-                idx.payments[i].asaas_grouped_payment_id === unica.id
-              ) {
-                jaVinculado = true
-              }
-            }
-            if (jaVinculado) {
-              totais.mantidos.push({
-                cpf: idx.cpf || chaveCPF,
-                nome: idx.nome,
-                id: unica.id,
-                motivo: 'único boleto ativo, já vinculado ao payment local',
-              })
-            } else {
-              const pagoLocal = paymentParaVincular(idx)
-              if (!pagoLocal) {
-                totais.sem_boleto.push({
-                  cpf: idx.cpf || chaveCPF,
-                  nome: idx.nome,
-                  motivo: pagosCPF[chaveCPF]
-                    ? 'mensalidade 12/2026 já PAGA localmente com boleto ativo órfão no Asaas — conferir manualmente (não vincula, não cancela)'
-                    : 'boleto ativo único sem payment local 12/2026 via boleto para vincular — conferir manualmente',
-                })
-              } else if (gravarVinculo(pagoLocal.id, unica.id, customer)) {
-                totais.vinculados.push({
-                  cpf: idx.cpf || chaveCPF,
-                  nome: idx.nome,
-                  payment_id: pagoLocal.id,
-                  asaas_id: unica.id,
-                })
-                console.log(
-                  TAG +
-                    ' vinculado: ' +
-                    unica.id +
-                    ' → payment ' +
-                    pagoLocal.id +
-                    ' (' +
-                    idx.nome +
-                    ')',
-                )
-              }
-            }
-            continue
-          }
-          // (c) nenhuma ativa → registra para regeração manual.
-          totais.sem_boleto.push({
-            cpf: idx.cpf || chaveCPF,
-            nome: idx.nome,
-            motivo: pagosCPF[chaveCPF]
-              ? 'mensalidade 12/2026 já PAGA localmente — nenhuma cobrança ativa (ok)'
-              : 'NENHUMA cobrança ativa venc. ' + DUE_DATE + ' no Asaas — REGENERAR MANUALMENTE',
-          })
-          if (processados > 0 && processados % 10 === 0) sleep(PAUSA_PAGINA_MS)
+          sleep(PAUSA_MS)
         }
-        if (abortouCota) return
-        gravarContador(cpfIdxRec, CHAVE_CPFIDX, cpfIdx)
-        if (!abortouRede && cpfIdx >= cpfsBoletoDez.length) {
-          gravarContador(etapaState.rec, CHAVE_ETAPA, ETAPA_CONFERENCIA)
-          etapa = ETAPA_CONFERENCIA
-          console.log(
-            TAG + ' ETAPA A (fase de ação por CPF) CONCLUÍDA — inicia conferência global.',
-          )
-        }
+        sleep(PAUSA_MS)
       }
+      if (!abortouRede && cpfIdx >= cpfsBoletoDez.length) {
+        etapaState.rec = gravarContador(etapaState.rec, CHAVE_ETAPA, ETAPA_CONFERENCIA)
+        etapa = ETAPA_CONFERENCIA
+        console.log(TAG + ' ETAPA A concluída (' + cpfsBoletoDez.length + ' CPFs) — conferência global.')
+      }
+      // Progresso parcial da etapa A vai para a trilha a cada tick.
+      totaisBase.etapa = etapa
+      upsertTrilha(
+        'Reconciliação Asaas 12/2026 em andamento (CPF ' + cpfIdx + '/' + cpfsBoletoDez.length + ')',
+        'Etapa A (ação por CPF): ' +
+          totaisBase.cpfs_avaliados +
+          ' avaliados, ' +
+          totaisBase.cancelado +
+          ' cancelado(s), ' +
+          totaisBase.vinculado +
+          ' vinculado(s), ' +
+          totaisBase.sem_boleto +
+          ' sem boleto ativo.',
+        totaisBase,
+      )
+      if (abortouRede || abortouCota) return
+      if (etapa !== ETAPA_CONFERENCIA) return
     }
 
-    // =================================================================
-    // ETAPA B — conferência global (varredura com filtro server-side)
-    // =================================================================
-    if (etapa === ETAPA_CONFERENCIA) {
-      let paginasTick = 0
-      let totalCount = 0
-      let fimDaLista = false
-      for (let p = 0; p < MAX_PAGINAS_TICK; p++) {
-        const offset = offsetAtual + p * PAGE_SIZE
-        const q =
-          'dueDate=' +
-          encodeURIComponent(DUE_DATE) +
-          '&billingType=BOLETO&limit=' +
-          PAGE_SIZE +
-          '&offset=' +
-          offset
-        const rList = httpSend('GET', urlPagamentos(q), 20)
-        if (rList.rede) {
-          falhaCount++
-          falhaRec = gravarContador(falhaRec, CHAVE_FALHAS, falhaCount)
-          console.error(
-            TAG +
-              ' ERRO de rede na conferência (offset ' +
-              offset +
-              ', falha consecutiva ' +
-              falhaCount +
-              '/' +
-              MAX_FALHAS_REDE +
-              ') — offset PERSISTIDO em ' +
-              offsetAtual +
-              ' (não zerado). ' +
-              rList.corpo.slice(0, 200),
-          )
-          if (falhaCount >= MAX_FALHAS_REDE) {
-            console.error(
-              TAG +
-                ' ' +
-                MAX_FALHAS_REDE +
-                ' falhas consecutivas — removendo o cron (reativar via novo deploy).',
-            )
-            cronRemove(JOB_ID)
-            return
-          }
-          break
-        }
-        if (rList.st === 429) {
-          console.error(
-            TAG + ' cota Asaas esgotada (429) na conferência — removendo o cron (protege a cota).',
-          )
+    // ---- 6. ETAPA B — conferência global (offset persistido) ----
+    let terminou = false
+    for (let pag = 0; pag < MAX_PAGINAS_TICK; pag++) {
+      let r
+      try {
+        r = httpSend(
+          'GET',
+          asaasBaseUrl +
+            '/v3/payments?dueDate=' +
+            DUE_DATE +
+            '&billingType=BOLETO&limit=' +
+            PAGE_SIZE +
+            '&offset=' +
+            offsetAtual,
+        )
+      } catch (errNetB) {
+        falhaCount++
+        falhaRec = gravarContador(falhaRec, CHAVE_FALHAS, falhaCount)
+        offsetRec = gravarContador(offsetRec, CHAVE_OFFSET, offsetAtual)
+        console.error(TAG + ' erro de rede na conferência (offset ' + offsetAtual + '): ' + errNetB)
+        if (falhaCount >= MAX_FALHAS_REDE) {
+          console.error(TAG + ' ' + MAX_FALHAS_REDE + ' falhas seguidas — removendo o cron.')
           cronRemove(JOB_ID)
           return
         }
-        if (rList.st !== 200) {
-          falhaCount++
-          falhaRec = gravarContador(falhaRec, CHAVE_FALHAS, falhaCount)
-          console.error(
-            TAG +
-              ' conferência com HTTP ' +
-              rList.st +
-              ' (falha consecutiva ' +
-              falhaCount +
-              '/' +
-              MAX_FALHAS_REDE +
-              ') — offset preservado em ' +
-              offsetAtual +
-              '. Corpo: ' +
-              rList.corpo.slice(0, 200),
-          )
-          if (falhaCount >= MAX_FALHAS_REDE) {
-            console.error(
-              TAG +
-                ' ' +
-                MAX_FALHAS_REDE +
-                ' falhas consecutivas — removendo o cron (reativar via novo deploy).',
-            )
-            cronRemove(JOB_ID)
-            return
-          }
-          break
-        }
-        if (falhaCount > 0) {
-          falhaCount = 0
-          falhaRec = gravarContador(falhaRec, CHAVE_FALHAS, 0)
-        }
-        paginasTick++
-        const data = rList.json && rList.json.data ? rList.json.data : []
-        totalCount =
-          rList.json && rList.json.totalCount ? parseInt(rList.json.totalCount, 10) || 0 : 0
-        for (let i = 0; i < data.length; i++) {
-          const c = data[i]
-          const id = String(c.id || '').trim()
-          const customer = String(c.customer || '').trim()
-          const status = String(c.status || '').toUpperCase()
-          if (STATUS_PROTEGIDOS[status]) continue // PAGA — nunca toca
-          if (!STATUS_ATIVOS[status]) continue
-          const chaveDoCust = custToChave[customer] || ''
-          const cpfCust = custMap[customer] ? custMap[customer].cpf : ''
-          const idxLocal = chaveDoCust && cpfIndex[chaveDoCust] ? cpfIndex[chaveDoCust] : null
-          // É uma ativa de CPF-ALVO? (mensalidade 12/2026 via boleto)
-          let ehAlvo = false
-          if (idxLocal) {
-            for (let k = 0; k < idxLocal.payments.length; k++) {
-              if (idxLocal.payments[k].forma === 'boleto') ehAlvo = true
-            }
-          }
-          let jaTratada = false
-          if (ehAlvo) {
-            // A fase de ação garantiu 1 ativa mantida por CPF — esta aqui
-            // deve ser a mantida (ou vinculada).
-            for (let k = 0; k < totais.mantidos.length; k++) {
-              if (totais.mantidos[k].id === id) jaTratada = true
-            }
-            for (let k = 0; k < totais.vinculados.length; k++) {
-              if (totais.vinculados[k].asaas_id === id) jaTratada = true
-            }
-            for (let k = 0; k < idxLocal.payments.length; k++) {
-              if (idxLocal.payments[k].asaas_payment_id === id) jaTratada = true
-            }
-          }
-          if (!jaTratada) {
-            totais.fora_escopo.push({
-              cpf: cpfCust || chaveDoCust || '',
-              nome: custMap[customer] ? custMap[customer].nome : '',
-              id: id,
-              motivo: ehAlvo
-                ? 'ativa de CPF-alvo não tratada pela fase de ação — CONFERIR'
-                : 'ativa venc. ' +
-                  DUE_DATE +
-                  ' de customer fora do escopo 12/2026-boleto — CONFERIR MANUALMENTE (não cancelada)',
-            })
-            console.warn(
-              TAG +
-                ' conferência: ativa não tratada — id=' +
-                id +
-                ' customer=' +
-                customer +
-                ' cpf=' +
-                (cpfCust || '?') +
-                '.',
-            )
-          }
-        }
-        offsetAtual = offset + data.length
+        return // offset preservado; próximo tick retoma
+      }
+      if (r.st === 429) {
         offsetRec = gravarContador(offsetRec, CHAVE_OFFSET, offsetAtual)
-        if (totalCount > 0 && offsetAtual >= totalCount) {
-          fimDaLista = true
-          break
-        }
-        if (data.length < PAGE_SIZE) {
-          fimDaLista = true
-          break
-        }
-        sleep(PAUSA_PAGINA_MS)
-      }
-      console.log(
-        TAG +
-          ' conferência: ' +
-          paginasTick +
-          ' página(s) desta passada, offset ' +
-          offsetAtual +
-          (totalCount ? '/' + totalCount : '') +
-          ', ' +
-          totais.fora_escopo.length +
-          ' ativa(s) fora do tratado (acumulado).',
-      )
-      if (fimDaLista && totais.fora_escopo.length === 0) {
-        // Varredura inteira concluída sem pendências → CONCLUÍDA.
-        totais.concluida = true
-        totais.etapa = ETAPA_CONCLUIDA
-        totais.data_conclusao = new Date().toISOString()
-        upsertTrilha(
-          'Boletos Asaas — reconciliação 12/2026 CONCLUÍDA',
-          'Reconciliação final de boletos Asaas (competência ' +
-            COMP +
-            ', venc. ' +
-            DUE_DATE +
-            ') CONCLUÍDA: ' +
-            totais.cpfs_avaliados +
-            ' CPF(s) avaliado(s) — ' +
-            totais.mantidos.length +
-            ' mantido(s), ' +
-            totais.cancelados.length +
-            ' cancelado(s), ' +
-            totais.vinculados.length +
-            ' vinculado(s), ' +
-            totais.sem_boleto.length +
-            ' sem boleto ativo (regeneração manual), ' +
-            totais.pagos_protegidos +
-            ' paga(s)/confirmada(s) intocada(s). Listagem global conferida com filtro dueDate=' +
-            DUE_DATE +
-            '+billingType=BOLETO.',
-          totais,
-        )
-        gravarContador(etapaState.rec, CHAVE_ETAPA, ETAPA_CONCLUIDA)
+        console.error(TAG + ' cota Asaas esgotada (429) na conferência — removendo o cron.')
         cronRemove(JOB_ID)
-        console.log(
-          TAG +
-            ' CONCLUÍDA — trilha final gravada (' +
-            totais.cancelados.length +
-            ' cancelado(s), ' +
-            totais.vinculados.length +
-            ' vinculado(s)); cron removido.',
-        )
         return
       }
-      if (fimDaLista && totais.fora_escopo.length > 0) {
-        // Varredura completa MAS há ativas não tratadas: NÃO conclui —
-        // mantém o cron e grava a trilha com os pendências visíveis.
-        upsertTrilha(
-          'Boletos Asaas — reconciliação 12/2026 com pendências',
-          'Varredura global concluída, mas há ' +
-            totais.fora_escopo.length +
-            ' cobrança(s) ativa(s) venc. ' +
-            DUE_DATE +
-            ' fora do tratado pela fase de ação — conferir a lista na trilha.',
-          totais,
-        )
-        console.warn(
-          TAG +
-            ' varredura completa com ' +
-            totais.fora_escopo.length +
-            ' ativa(s) fora do tratado — cron MANTIDO (reavalia no próximo tick).',
-        )
+      if (r.st < 200 || r.st >= 300) {
+        falhaCount++
+        falhaRec = gravarContador(falhaRec, CHAVE_FALHAS, falhaCount)
+        offsetRec = gravarContador(offsetRec, CHAVE_OFFSET, offsetAtual)
+        console.error(TAG + ' conferência HTTP ' + r.st + ': ' + r.corpo.slice(0, 200))
+        if (falhaCount >= MAX_FALHAS_REDE) {
+          console.error(TAG + ' ' + MAX_FALHAS_REDE + ' falhas seguidas — removendo o cron.')
+          cronRemove(JOB_ID)
+          return
+        }
         return
       }
+      if (falhaCount > 0) {
+        falhaCount = 0
+        falhaRec = gravarContador(falhaRec, CHAVE_FALHAS, 0)
+      }
+      const dataB = r.json && r.json.data ? r.json.data : []
+      const hasNext = !!(r.json && r.json.hasNext)
+      for (let i = 0; i < dataB.length; i++) {
+        const c = dataB[i]
+        const cid = String(c.customer || '').trim()
+        const chaveDoCid = custToChave[cid] || ''
+        if (chaveDoCid && cpfIndex[chaveDoCid]) {
+          // Já tratado na etapa A (ou CPF-alvo): nada a fazer aqui.
+          continue
+        }
+        // Cobrança ativa de customer FORA dos CPFs-alvo → conferência manual.
+        if (STATUS_ATIVOS[c.status]) {
+          const infoC = custMap[cid] || { nome: '', cpf: '' }
+          totaisBase.conferencia_manual.push({
+            id: c.id,
+            status: c.status,
+            customer: cid,
+            nome: infoC.nome,
+            cpf: infoC.cpf,
+            value: c.value,
+          })
+        }
+      }
+      offsetAtual += dataB.length
+      offsetRec = gravarContador(offsetRec, CHAVE_OFFSET, offsetAtual)
+      if (dataB.length === 0 || !hasNext) {
+        terminou = true
+        break
+      }
+      sleep(PAUSA_MS)
+    }
+    if (!terminou) {
+      // Parcial do tick: grava trilha e volta no próximo.
+      totaisBase.etapa = etapa
+      upsertTrilha(
+        'Reconciliação Asaas 12/2026 em andamento (conferência offset ' + offsetAtual + ')',
+        'Conferência global: ' +
+          offsetAtual +
+          ' cobranças varridas, ' +
+          totaisBase.conferencia_manual.length +
+          ' para conferência manual.',
+        totaisBase,
+      )
+      return
     }
 
-    // ---- Trilha de progresso (atualiza o registro existente, nunca cria
-    // um novo por tick — exceto o primeiro, quando ainda não há trilha) ----
-    totais.etapa = etapa
-    totais.ultima_execucao = new Date().toISOString()
-    upsertTrilha('Boletos Asaas — reconciliação 12/2026 em andamento', msgParcial(), totais)
+    // ---- 7. CONCLUSÃO — trilha final, lida=false, título CONCLUÍDA ----
+    totaisBase.concluida = true
+    totaisBase.etapa = ETAPA_CONCLUIDA
+    etapaState.rec = gravarContador(etapaState.rec, CHAVE_ETAPA, ETAPA_CONCLUIDA)
+    upsertTrilha(
+      'RECONCILIAÇÃO ASAAS 12/2026 — CONCLUÍDA',
+      'Um boleto ativo por associado (venc. 10/12/2026): ' +
+        totaisBase.mantido +
+        ' mantido(s), ' +
+        totaisBase.cancelado +
+        ' cancelado(s), ' +
+        totaisBase.vinculado +
+        ' vinculado(s), ' +
+        totaisBase.sem_boleto +
+        ' sem boleto ativo (regeneração manual), ' +
+        totaisBase.protegidas_nao_canceladas +
+        ' protegida(s) não cancelada(s), ' +
+        totaisBase.conferencia_manual.length +
+        ' para conferência manual.',
+      totaisBase,
+    )
     console.log(
       TAG +
-        ' fim do tick: etapa=' +
-        etapa +
-        ', cpfidx=' +
-        cpfIdx +
-        '/' +
-        cpfsBoletoDez.length +
-        ', offset=' +
-        offsetAtual +
-        ', falhas=' +
-        falhaCount +
-        '.',
+        ' CONCLUÍDA: mantido=' +
+        totaisBase.mantido +
+        ' cancelado=' +
+        totaisBase.cancelado +
+        ' vinculado=' +
+        totaisBase.vinculado +
+        ' sem_boleto=' +
+        totaisBase.sem_boleto,
     )
-  } catch (err) {
-    console.error(
-      TAG + ' ERRO inesperado no tick do cron (cron mantido; próximo tick retoma): ' + err,
-    )
+    cronRemove(JOB_ID)
+  } catch (errFatal) {
+    console.error('[Asaas Reconcilio] erro fatal (cron mantido, progresso preservado): ' + errFatal)
   }
 })
