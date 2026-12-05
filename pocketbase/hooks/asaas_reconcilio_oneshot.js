@@ -228,7 +228,9 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
       for (let i = 0; i < lotePay.length; i++) {
         const p = lotePay[i]
         const mem = String(p.getString('member') || '').trim()
-        const forma = String(p.getString('forma_cobranca') || '').toLowerCase().trim()
+        const forma = String(p.getString('forma_cobranca') || '')
+          .toLowerCase()
+          .trim()
         if (forma !== 'boleto') {
           if (mem) memberSemPay[mem] = false
           continue
@@ -319,7 +321,8 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
             cpf: cpf,
           }
         } else {
-          if (!custMap[cid].nome) custMap[cid].nome = String(loteP[i].getString('nome') || '').trim()
+          if (!custMap[cid].nome)
+            custMap[cid].nome = String(loteP[i].getString('nome') || '').trim()
           if (!custMap[cid].cpf && cpf) custMap[cid].cpf = cpf
         }
         if (chaveCPF && !custToChave[cid]) custToChave[cid] = chaveCPF
@@ -467,7 +470,10 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
           console.error(TAG + ' erro de rede na listagem de ' + chaveCPF + ': ' + errNet)
           if (falhaCount >= MAX_FALHAS_REDE) {
             console.error(
-              TAG + ' ' + MAX_FALHAS_REDE + ' falhas seguidas — removendo o cron. Progresso preservado.',
+              TAG +
+                ' ' +
+                MAX_FALHAS_REDE +
+                ' falhas seguidas — removendo o cron. Progresso preservado.',
             )
             cronRemove(JOB_ID)
             return
@@ -672,9 +678,15 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
                   ')',
               )
             } else if (rDel.st === 429) {
-              totaisBase.erros.push({ cpf: idx.cpf || chaveCPF, id: alvo.id, erro: '429 no DELETE' })
+              totaisBase.erros.push({
+                cpf: idx.cpf || chaveCPF,
+                id: alvo.id,
+                erro: '429 no DELETE',
+              })
               cpfIdxRec = gravarContador(cpfIdxRec, CHAVE_CPFIDX, cpfIdx)
-              console.error(TAG + ' cota excedida (429) no DELETE — removendo o cron (protege a cota).')
+              console.error(
+                TAG + ' cota excedida (429) no DELETE — removendo o cron (protege a cota).',
+              )
               cronRemove(JOB_ID)
               return
             } else {
@@ -687,7 +699,11 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
           } catch (errD) {
             falhaCount++
             falhaRec = gravarContador(falhaRec, CHAVE_FALHAS, falhaCount)
-            totaisBase.erros.push({ cpf: idx.cpf || chaveCPF, id: alvo.id, erro: 'rede no DELETE: ' + errD })
+            totaisBase.erros.push({
+              cpf: idx.cpf || chaveCPF,
+              id: alvo.id,
+              erro: 'rede no DELETE: ' + errD,
+            })
             if (falhaCount >= MAX_FALHAS_REDE) {
               cpfIdxRec = gravarContador(cpfIdxRec, CHAVE_CPFIDX, cpfIdx)
               console.error(TAG + ' ' + MAX_FALHAS_REDE + ' falhas seguidas — removendo o cron.')
@@ -704,12 +720,18 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
       if (!abortouRede && cpfIdx >= cpfsBoletoDez.length) {
         etapaState.rec = gravarContador(etapaState.rec, CHAVE_ETAPA, ETAPA_CONFERENCIA)
         etapa = ETAPA_CONFERENCIA
-        console.log(TAG + ' ETAPA A concluída (' + cpfsBoletoDez.length + ' CPFs) — conferência global.')
+        console.log(
+          TAG + ' ETAPA A concluída (' + cpfsBoletoDez.length + ' CPFs) — conferência global.',
+        )
       }
       // Progresso parcial da etapa A vai para a trilha a cada tick.
       totaisBase.etapa = etapa
       upsertTrilha(
-        'Reconciliação Asaas 12/2026 em andamento (CPF ' + cpfIdx + '/' + cpfsBoletoDez.length + ')',
+        'Reconciliação Asaas 12/2026 em andamento (CPF ' +
+          cpfIdx +
+          '/' +
+          cpfsBoletoDez.length +
+          ')',
         'Etapa A (ação por CPF): ' +
           totaisBase.cpfs_avaliados +
           ' avaliados, ' +
