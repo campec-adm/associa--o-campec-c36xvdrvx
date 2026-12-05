@@ -48,6 +48,7 @@ import {
 import { TransferenciaModal } from '@/components/finance/TransferenciaModal'
 import { ExtratoImportModal } from '@/components/finance/ExtratoImportModal'
 import { ExtratoRevisaoTab } from '@/components/finance/ExtratoRevisaoTab'
+import { DuplicadosCanceladosTab } from '@/components/finance/DuplicadosCanceladosTab'
 import { BalanceteImportModal } from '@/components/finance/BalanceteImportModal'
 import { ReceitaManualModal } from '@/components/finance/ReceitaManualModal'
 import { PlusCircle } from 'lucide-react'
@@ -64,11 +65,12 @@ export function FinanceiroPage() {
   const [subcategories, setSubcategories] = useState<FinanceSubcategory[]>([])
   const [loading, setLoading] = useState<boolean>(true)
 
-  // 0.0.416 — Aba ativa: 'extrato' | 'revisao'. Aceita ?tab=revisao na URL
+  // 0.0.420 — Aba ativa: 'extrato' | 'revisao' | 'duplicados'. Aceita ?tab= na URL
   // (ex.: retorno de /financeiro/categorias no meio de uma classificação).
   const [searchParams] = useSearchParams()
+  const tabParam = searchParams.get('tab')
   const [activeTab, setActiveTab] = useState<string>(
-    searchParams.get('tab') === 'revisao' ? 'revisao' : 'extrato',
+    tabParam === 'revisao' || tabParam === 'duplicados' ? tabParam : 'extrato',
   )
 
   // Filtros de extrato
@@ -524,6 +526,9 @@ export function FinanceiroPage() {
                 </Badge>
               )}
             </TabsTrigger>
+            <TabsTrigger value="duplicados" className="text-xs px-3 py-1.5">
+              Duplicados Cancelados (Asaas)
+            </TabsTrigger>
           </TabsList>
         </div>
 
@@ -739,6 +744,10 @@ export function FinanceiroPage() {
             onRefreshListas={loadListasCategorias}
             onClassificacaoAtiva={setClassificacaoAtiva}
           />
+        </TabsContent>
+
+        <TabsContent value="duplicados" className="m-0">
+          <DuplicadosCanceladosTab />
         </TabsContent>
       </Tabs>
 
