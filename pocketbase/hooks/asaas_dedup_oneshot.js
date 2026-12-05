@@ -56,6 +56,16 @@
  * gravarConclusao — fica INLINE no callback do cron; declarações de
  * nível-topo NÃO são visíveis dentro de callbacks do pool de VM.
  * sleep(ms) e cronRemove(jobId) são binds globais do pb_hooks.
+ *
+ * v0.0.418 — o sino AVISA a CONCLUSÃO: em gravarConclusao(), o ramo que
+ * ATUALIZA os registros existentes da trilha também grava
+ * dados_json.conclusao_oficial = true (marcador oficial da conclusão,
+ * usado pela idempotência), reseta lida = false (a notificação reaparece
+ * como NÃO LIDA no sino) e troca o título para
+ * 'Boletos Asaas — deduplicação 12/2026 CONCLUÍDA', mantendo a mensagem
+ * com o total cancelado. O ramo que cria registro novo já gravava
+ * lida=false. Nada mais mudou (offset, proteções, critérios,
+ * cancelamentos, cronRemove).
  * =====================================================================
  */
 
@@ -249,9 +259,12 @@ cronAdd('asaas_dedup_oneshot', '*/5 * * * *', () => {
           dados.acao = 'conclusao_deduplicacao'
           dados.competencia = COMP
           dados.concluido = true
+          dados.conclusao_oficial = true
           dados.cancelados_total = cancelados
           dados.data_conclusao = new Date().toISOString()
           rec.set('dados_json', JSON.stringify(dados))
+          rec.set('titulo', 'Boletos Asaas — deduplicação 12/2026 CONCLUÍDA')
+          rec.set('lida', false)
           rec.set(
             'mensagem',
             (rec.getString('mensagem') || '') +
