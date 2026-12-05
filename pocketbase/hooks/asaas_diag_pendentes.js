@@ -14,8 +14,13 @@
  *
  * Cada órfã é gravada na coleção asaas_dedup_detalhes (migration 0186) com
  * status_asaas='PENDING_ORFÃ': id, customer, CPF/nome (resolvidos do banco
- * local via members.asaas_customer_id — SEM chamada extra ao Asaas), valor,
- * vencimento e data de criação.
+ * local — SEM chamada extra ao Asaas), valor, vencimento e data de criação.
+ *
+ * 0.0.422 — resolução de nome/CPF corrigida (members NÃO tem
+ * asaas_customer_id): mapa asaas_customer_id → {cpf, nome} montado de
+ * payments (todas as competências), com fallback unmatched_asaas_payments
+ * (customer_name/customer_cpf); backfill: ao abrir o endpoint, registros
+ * PENDING_ORFÃ já em cache com nome/cpf_cnpj vazios são reprocessados.
  *
  * NENHUM cancelamento, NENHUMA alteração de cobrança — somente leitura no
  * Asaas e upsert no cache local. 429/erro de rede: devolve PARCIAL com
@@ -142,33 +147,98 @@ routerAdd('GET', '/backend/v1/asaas/dedup-relatorio/diagnostico', (e) => {
     } catch (_) {}
 
     // 2c. Mapa customer → nome/CPF do banco local (ZERO chamada ao Asaas).
+    // 0.0.422: members não tem asaas_customer_id — o mapa vem de payments
+    // (todas as competências; cpf/nome já preenchidos lá), com fallback em
+    // unmatched_asaas_payments (customer_name/customer_cpf).
     const custMap = {}
     offLote = 0
     while (true) {
-      let loteM = []
+      let loteP = []
       try {
-        loteM = $app.findRecordsByFilter(
-          'members',
+        loteP = $app.findRecordsByFilter(
+          'payments',
           "asaas_customer_id != ''",
           '-created',
           500,
           offLote,
         )
-      } catch (errM) {
-        console.warn(TAG + ' falha ao ler members (nomes/CPFs ficam vazios): ' + errM)
+      } catch (errP) {
+        console.warn(TAG + ' falha ao ler payments (nomes/CPFs ficam vazios): ' + errP)
         break
       }
-      for (let i = 0; i < loteM.length; i++) {
-        const cid = String(loteM[i].getString('asaas_customer_id') || '').trim()
-        if (cid) {
+      for (let i = 0; i < loteP.length; i++) {
+        const cid = String(loteP[i].getString('asaas_customer_id') || '').trim()
+        if (cid && !custMap[cid]) {
           custMap[cid] = {
-            nome: String(loteM[i].getString('nome') || '').trim(),
-            cpf: String(loteM[i].getString('cpf') || '').trim(),
+            nome: String(loteP[i].getString('nome') || '').trim(),
+            cpf: String(loteP[i].getString('cpf') || '').trim(),
           }
         }
       }
-      if (loteM.length < 500) break
+      if (loteP.length < 500) break
       offLote += 500
+    }
+    // Fallback: unmatched_asaas_payments (só completa customers ainda sem nome).
+    try {
+      const unmatched = $app.findRecordsByFilter(
+        'unmatched_asaas_payments',
+        "asaas_customer_id != '' && (customer_name != '' || customer_cpf != '')",
+        '-created',
+        10000,
+        0,
+      )
+      for (let i = 0; i < unmatched.length; i++) {
+        const cid = String(unmatched[i].getString('asaas_customer_id') || '').trim()
+        if (!cid) continue
+        const nomeU = String(unmatched[i].getString('customer_name') || '').trim()
+        const cpfU = String(unmatched[i].getString('customer_cpf') || '').trim()
+        if (!custMap[cid]) {
+          custMap[cid] = { nome: nomeU, cpf: cpfU }
+        } else {
+          if (!custMap[cid].nome && nomeU) custMap[cid].nome = nomeU
+          if (!custMap[cid].cpf && cpfU) custMap[cid].cpf = cpfU
+        }
+      }
+    } catch (errU) {
+      console.warn(TAG + ' falha ao ler unmatched_asaas_payments (fallback ignorado): ' + errU)
+    }
+
+    // ---- 2d. Backfill: reprocessa PENDING_ORFÃ em cache com nome/CPF vazios ----
+    // Nada de varredura nova: só resolve nome/cpf_cnpj com as fontes locais.
+    let backfillN = 0
+    try {
+      const pendentesCache = $app.findRecordsByFilter(
+        'asaas_dedup_detalhes',
+        "status_asaas = 'PENDING_ORFÃ' && (nome = '' || cpf_cnpj = '')",
+        '-created',
+        10000,
+        0,
+      )
+      for (let i = 0; i < pendentesCache.length; i++) {
+        const r = pendentesCache[i]
+        let cid = ''
+        try {
+          const dj = JSON.parse(r.getString('dados_json') || '{}')
+          cid = String(dj.customer || '').trim()
+        } catch (_) {
+          cid = ''
+        }
+        // (o customer só existe em dados_json.customer — não há coluna própria)
+        const loc = cid ? custMap[cid] || { nome: '', cpf: '' } : { nome: '', cpf: '' }
+        const nomeNovo = String(r.getString('nome') || '').trim() || loc.nome
+        const cpfNovo = String(r.getString('cpf_cnpj') || '').trim() || loc.cpf
+        if (
+          nomeNovo !== String(r.getString('nome') || '').trim() ||
+          cpfNovo !== String(r.getString('cpf_cnpj') || '').trim()
+        ) {
+          r.set('nome', nomeNovo)
+          r.set('cpf_cnpj', cpfNovo)
+          $app.save(r)
+          backfillN++
+        }
+      }
+    } catch (errBf) {
+      console.warn(TAG + ' falha no backfill de nome/CPF (segue sem ele): ' + errBf)
     }
 
     // ---- 3. Varredura paginada SOMENTE LEITURA no Asaas ----
