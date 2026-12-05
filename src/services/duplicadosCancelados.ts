@@ -1,9 +1,11 @@
 /**
- * 0.0.419 — Relatório de Duplicados Cancelados (Asaas)
- * Consome a rota GET /backend/v1/asaas/dedup-relatorio (hook
- * pocketbase/hooks/asaas_dedup_relatorio.js), que lê a trilha da dedup em
- * system_notifications e serve os detalhes das cobranças canceladas
- * (cache asaas_dedup_detalhes + busca incremental no Asaas).
+ * 0.0.421 — Relatório de Duplicados Cancelados (Asaas) + diagnóstico.
+ *
+ * Consumo das rotas do hook pocketbase/hooks/:
+ *  - GET /backend/v1/asaas/dedup-relatorio            (relatório de cancelados)
+ *  - GET /backend/v1/asaas/dedup-relatorio/diagnostico (modo diagnóstico —
+ *    LISTA SEM CANCELAR: cobranças PENDING de 12/2026 cujo id não consta nos
+ *    payments locais, gravadas em asaas_dedup_detalhes c/ status PENDING_ORFÃ)
  */
 import pb from '@/lib/pocketbase/client'
 
@@ -42,8 +44,47 @@ export interface DuplicadosRelatorio {
   error?: string
 }
 
+export interface PendenteOrfaoItem {
+  cobranca_id: string
+  customer: string
+  nome: string
+  cpf_cnpj: string
+  valor: number
+  vencimento: string
+  status_asaas: string
+  data_criacao: string
+  origem: string
+}
+
+export interface DiagnosticoPendentes {
+  success: boolean
+  diagnostico: {
+    competencia: string
+    em_andamento: boolean
+    finalizada: boolean
+    offset: number
+    total_count_asaas: number
+    varridas_esta_requisicao: number
+    novos_orfaos: number
+  }
+  pendentes: PendenteOrfaoItem[]
+  totalizadores_pendentes: {
+    total: number
+    soma_valores: number
+  }
+  aviso_parcial?: string
+  error?: string
+}
+
 export async function getDuplicadosCanceladosRelatorio(): Promise<DuplicadosRelatorio> {
   const res = await pb.send<DuplicadosRelatorio>('/backend/v1/asaas/dedup-relatorio', {
+    method: 'GET',
+  })
+  return res
+}
+
+export async function getDuplicadosDiagnostico(): Promise<DiagnosticoPendentes> {
+  const res = await pb.send<DiagnosticoPendentes>('/backend/v1/asaas/dedup-relatorio/diagnostico', {
     method: 'GET',
   })
   return res
