@@ -8,6 +8,17 @@
  * concluir. OBJETIVO ÚNICO: exatamente UM boleto ativo por associado com
  * mensalidade dez/2026 via boleto, vencimento 2026-12-10.
  *
+ * 0.0.426 — CORREÇÃO da conclusão prematura (marcou CONCLUÍDA com 40 de
+ * 271 CPFs e se auto-removeu): (1) totais CUMULATIVOS vivem na própria
+ * trilha (dados_json), lidos a cada tick — cpfs_avaliados nunca mais
+ * reinicia por tick; (2) customer resolvido PRIMARIAMENTE pela própria
+ * linha de payment 12/2026 (asaas_customer_id) — o mapa custToChave
+ * "primeiro vence" deixava 231 CPFs sem customer; (3) sem customer local,
+ * resolve pelo CPF direto no Asaas (GET /v3/customers?cpfCnpj=) — todos
+ * os CPFs são VERIFICADOS; (4) concluida=true SÓ com cpfs_avaliados >=
+ * cpfs_alvo; marcador prematuro existente é DESFEITO e a varredura
+ * recomeça do CPF 0 (idempotente: cobranças já canceladas não são ativas).
+ *
  * ETAPA A (ação, por CPF):
  *   (a) 2+ cobranças ativas (PENDING) venc. 2026-12-10 billingType=BOLETO
  *       no Asaas para o mesmo customer → mantém a que casa com o
@@ -145,25 +156,6 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
     let offsetAtual = offState.valor
     let offsetRec = offState.rec
 
-    // ---- 0b. Idempotência: conclusão oficial → no-op e auto-remove ----
-    try {
-      const concl = $app.findRecordsByFilter(
-        'system_notifications',
-        "dados_json ~ '" + CHAVE + "' && dados_json ~ '\"concluida\":true'",
-        '-created',
-        1,
-        0,
-      )
-      if (concl && concl.length > 0) {
-        console.log(TAG + ' reconciliação 12/2026 já CONCLUÍDA — nada a fazer. Encerrando cron.')
-        etapaState.rec = gravarContador(etapaState.rec, CHAVE_ETAPA, ETAPA_CONCLUIDA)
-        cronRemove(JOB_ID)
-        return
-      }
-    } catch (chkErr) {
-      console.warn(TAG + ' falha ao checar trilha de conclusão (segue o trabalho): ' + chkErr)
-    }
-
     // ---- 1. Credenciais (mesmo padrão das demais integrações Asaas) ----
     const apiKey = ($os.getenv('ASAAS_API_KEY') || '').trim()
     const asaasEnv = ($os.getenv('ASAAS_ENV') || 'production').toLowerCase().trim()
@@ -238,16 +230,20 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
         const cpf = normCPF(p.getString('cpf'))
         const chaveCPF = cpf || (mem ? 'MEM:' + mem : '')
         if (!chaveCPF) continue
+        const custDez = String(p.getString('asaas_customer_id') || '').trim()
         if (!cpfIndex[chaveCPF]) {
           cpfIndex[chaveCPF] = {
             nome: String(p.getString('nome') || '').trim(),
             cpf: cpf,
             members: [],
             payments: [],
-            customer: '',
+            customer: custDez,
           }
         }
         const idx = cpfIndex[chaveCPF]
+        // 0.0.426: o customer da PRÓPRIA linha de 12/2026 é a fonte primária —
+        // o mapa custToChave ("primeiro vence") deixava 231 CPFs sem customer.
+        if (custDez && !idx.customer) idx.customer = custDez
         if (mem && idx.members.indexOf(mem) === -1) idx.members.push(mem)
         idx.payments.push({
           id: p.id,
@@ -403,6 +399,91 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
       }
     }
 
+    // ---- 3b. Totais CUMULATIVOS: a própria trilha é o armazém (0.0.426) ----
+    // A v0.0.423 zerava os contadores a cada tick — o "40 avaliados" era só
+    // do último tick. Aqui os totais acumulados são lidos da trilha.
+    // Um tick SEM avanço (CPF travado, rede instável, erros de loop) NÃO
+    // grava a trilha com o mesmo número: deixa o último estado real em pé
+    // para o critério de conclusão ler cpfs_avaliados >= cpfs_alvo.
+    let carried = null
+    try {
+      const anterioresT = buscarTrilha()
+      if (anterioresT && anterioresT.length > 0) {
+        carried = JSON.parse(anterioresT[0].getString('dados_json') || '{}')
+      }
+    } catch (errCar) {
+      console.warn(TAG + ' falha ao ler totais acumulados da trilha (segue zerado): ' + errCar)
+      carried = null
+    }
+
+    // ---- 3c. Idempotência + CORREÇÃO da conclusão prematura (0.0.426) ----
+    // concluida:true só encerra o cron quando cpfs_avaliados >= cpfs_alvo.
+    // A v0.0.423 gravou CONCLUÍDA com 40/271: o marcador é DESFEITO, os
+    // contadores (etapa/cpfidx/offset) voltam a zero e a varredura recomeça
+    // do CPF 0 — idempotente, pois cobrança já cancelada não está mais ativa.
+    try {
+      if (carried && carried.chave === CHAVE && carried.concluida === true) {
+        const alvoAnt = carried.cpfs_alvo || 0
+        const avalAnt = carried.cpfs_avaliados || 0
+        if (alvoAnt > 0 && avalAnt >= alvoAnt) {
+          console.log(
+            TAG +
+              ' reconciliação 12/2026 já CONCLUÍDA (' +
+              avalAnt +
+              '/' +
+              alvoAnt +
+              ') — nada a fazer. Encerrando cron.',
+          )
+          gravarContador(etapaState.rec, CHAVE_ETAPA, ETAPA_CONCLUIDA)
+          cronRemove(JOB_ID)
+          return
+        }
+        console.error(
+          TAG +
+            ' CONCLUSÃO PREMATURA detectada (' +
+            avalAnt +
+            '/' +
+            alvoAnt +
+            ' CPFs) — desfazendo o marcador e retomando do CPF 0.',
+        )
+        carried.concluida = false
+        carried.etapa = ETAPA_ACAO
+        carried.cpfs_avaliados = 0
+        carried.mantido = 0
+        carried.cancelado = 0
+        carried.vinculado = 0
+        carried.sem_boleto = 0
+        carried.protegidas_nao_canceladas = 0
+        carried.conferencia_manual = []
+        carried.detalhes = []
+        carried.erros = []
+        carried.retomada = {
+          motivo: 'conclusão prematura corrigida (0.0.426)',
+          avaliados_antes: avalAnt,
+          alvo: alvoAnt,
+          quando: new Date().toISOString(),
+        }
+        carried.atualizado_em = new Date().toISOString().slice(0, 19).replace('T', ' ')
+        etapa = ETAPA_ACAO
+        cpfIdx = 0
+        offsetAtual = 0
+        gravarContador(etapaState.rec, CHAVE_ETAPA, ETAPA_ACAO)
+        cpfIdxRec = gravarContador(cpfIdxRec, CHAVE_CPFIDX, 0)
+        offsetRec = gravarContador(offsetRec, CHAVE_OFFSET, 0)
+        upsertTrilha(
+          'Reconciliação Asaas 12/2026 — RETOMADA (conclusão prematura corrigida)',
+          'A execução anterior marcou CONCLUÍDA com apenas ' +
+            avalAnt +
+            ' de ' +
+            alvoAnt +
+            ' CPFs avaliados. Marcador desfeito; varredura recomeça do CPF 0 (totais zerados; ações já válidas no Asaas não são desfeitas nem repetidas).',
+          carried,
+        )
+      }
+    } catch (chkErr) {
+      console.warn(TAG + ' falha ao checar trilha de conclusão (segue o trabalho): ' + chkErr)
+    }
+
     // ---- 4. Alvos: CPFs com mensalidade 12/2026 via boleto (ordenado) ----
     const cpfsBoletoDez = []
     for (const k in cpfIndex) {
@@ -411,20 +492,22 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
     }
     cpfsBoletoDez.sort()
 
+    const carry = carried && carried.chave === CHAVE && carried.concluida !== true ? carried : null
     const totaisBase = {
       chave: CHAVE,
       concluida: false,
       etapa: etapa,
       cpfs_alvo: cpfsBoletoDez.length,
-      cpfs_avaliados: 0,
-      mantido: 0,
-      cancelado: 0,
-      vinculado: 0,
-      sem_boleto: 0,
-      protegidas_nao_canceladas: 0,
-      conferencia_manual: [],
-      detalhes: [],
-      erros: [],
+      cpfs_avaliados: carry ? carry.cpfs_avaliados || 0 : 0,
+      mantido: carry ? carry.mantido || 0 : 0,
+      cancelado: carry ? carry.cancelado || 0 : 0,
+      vinculado: carry ? carry.vinculado || 0 : 0,
+      sem_boleto: carry ? carry.sem_boleto || 0 : 0,
+      protegidas_nao_canceladas: carry ? carry.protegidas_nao_canceladas || 0 : 0,
+      conferencia_manual: carry && carry.conferencia_manual ? carry.conferencia_manual : [],
+      detalhes: carry && carry.detalhes ? carry.detalhes : [],
+      erros: carry && carry.erros ? carry.erros : [],
+      retomada: carry && carry.retomada ? carry.retomada : undefined,
       atualizado_em: new Date().toISOString().slice(0, 19).replace('T', ' '),
     }
 
@@ -432,15 +515,70 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
     let abortouRede = false
     let abortouCota = false
     if (etapa === ETAPA_ACAO) {
+      const cpfIdxInicioTick = cpfIdx
+      const avaliadosInicioTick = totaisBase.cpfs_avaliados
       const fin = Math.min(cpfIdx + MAX_CPF_TICK, cpfsBoletoDez.length)
       while (cpfIdx < fin) {
         const chaveCPF = cpfsBoletoDez[cpfIdx]
         const idx = cpfIndex[chaveCPF]
-        const customer = idx.customer
+        let customer = idx.customer
         cpfIdx++ // consumo; em erro de rede/cota regresso e gravo de novo
+        if (!customer && idx.cpf && idx.cpf.length === 11) {
+          // 0.0.426: sem customer local, resolve pelo CPF direto no Asaas
+          // (GET /v3/customers?cpfCnpj=) — os 231 CPFs "sem_customer" da
+          // execução anterior passam a ser VERIFICADOS de verdade.
+          let rCust
+          try {
+            rCust = httpSend(
+              'GET',
+              asaasBaseUrl + '/v3/customers?cpfCnpj=' + encodeURIComponent(idx.cpf) + '&limit=1',
+            )
+          } catch (errCust) {
+            cpfIdx--
+            falhaCount++
+            falhaRec = gravarContador(falhaRec, CHAVE_FALHAS, falhaCount)
+            cpfIdxRec = gravarContador(cpfIdxRec, CHAVE_CPFIDX, cpfIdx)
+            console.error(
+              TAG + ' erro de rede ao resolver customer de ' + chaveCPF + ': ' + errCust,
+            )
+            if (falhaCount >= MAX_FALHAS_REDE) {
+              console.error(
+                TAG +
+                  ' ' +
+                  MAX_FALHAS_REDE +
+                  ' falhas seguidas — removendo o cron. Progresso preservado.',
+              )
+              cronRemove(JOB_ID)
+              return
+            }
+            abortouRede = true
+            break
+          }
+          if (rCust.st === 429) {
+            cpfIdx--
+            cpfIdxRec = gravarContador(cpfIdxRec, CHAVE_CPFIDX, cpfIdx)
+            console.error(
+              TAG + ' cota Asaas esgotada (429) no customers — removendo o cron (protege a cota).',
+            )
+            cronRemove(JOB_ID)
+            return
+          }
+          if (
+            rCust.st >= 200 &&
+            rCust.st < 300 &&
+            rCust.json &&
+            rCust.json.data &&
+            rCust.json.data.length > 0 &&
+            String(rCust.json.data[0].id || '').trim()
+          ) {
+            customer = String(rCust.json.data[0].id || '').trim()
+            idx.customer = customer
+          }
+        }
         if (!customer) {
-          // Sem customer conhecido em payments/unmatched: nada a reconciliar
-          // no Asaas por este eixo; regeneração manual cuidaria da criação.
+          // Nem local nem no Asaas: CPF avaliado como sem cobrança verificável
+          // (fica nos detalhes para conferência manual/regeneração).
+          totaisBase.cpfs_avaliados++
           totaisBase.sem_boleto++
           totaisBase.detalhes.push({
             cpf: idx.cpf || chaveCPF,
@@ -489,6 +627,10 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
           return
         }
         if (rList.st < 200 || rList.st >= 300) {
+          // 0.0.426: o CPF foi consumido e avaliado (resultado: erro, que
+          // fica registrado na trilha) — conta em cpfs_avaliados, senão a
+          // conclusão nunca chegaria.
+          totaisBase.cpfs_avaliados++
           totaisBase.erros.push({
             cpf: idx.cpf || chaveCPF,
             id: customer,
@@ -718,36 +860,63 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
         sleep(PAUSA_MS)
       }
       if (!abortouRede && cpfIdx >= cpfsBoletoDez.length) {
-        etapaState.rec = gravarContador(etapaState.rec, CHAVE_ETAPA, ETAPA_CONFERENCIA)
-        etapa = ETAPA_CONFERENCIA
-        console.log(
-          TAG + ' ETAPA A concluída (' + cpfsBoletoDez.length + ' CPFs) — conferência global.',
+        if (totaisBase.cpfs_avaliados >= cpfsBoletoDez.length) {
+          etapaState.rec = gravarContador(etapaState.rec, CHAVE_ETAPA, ETAPA_CONFERENCIA)
+          etapa = ETAPA_CONFERENCIA
+          console.log(
+            TAG +
+              ' ETAPA A concluída (' +
+              totaisBase.cpfs_avaliados +
+              '/' +
+              cpfsBoletoDez.length +
+              ' CPFs avaliados) — conferência global.',
+          )
+        } else {
+          // 0.0.426: estado inconsistente (cpfidx sobreviveu à trilha) —
+          // reavalia TODOS os CPFs em vez de avançar com lista incompleta.
+          console.error(
+            TAG +
+              ' estado inconsistente (cpfidx=' +
+              cpfIdx +
+              ', avaliados=' +
+              totaisBase.cpfs_avaliados +
+              ') — reavaliando todos os CPFs.',
+          )
+          cpfIdx = 0
+          cpfIdxRec = gravarContador(cpfIdxRec, CHAVE_CPFIDX, 0)
+        }
+      }
+      // Progresso parcial da etapa A vai para a trilha a cada tick — MAS
+      // apenas se houve avanço REAL nesta passada (cpfidx mudou e/ou o
+      // número de avaliados cresceu). Tick sem avanço NÃO regrava a
+      // trilha (o sino não pisca em falso e a conclusão lê o último
+      // estado real, não um estado estagnado).
+      if (cpfIdx > cpfIdxInicioTick || totaisBase.cpfs_avaliados > avaliadosInicioTick) {
+        totaisBase.etapa = etapa
+        upsertTrilha(
+          'Reconciliação Asaas 12/2026 em andamento (avaliados ' +
+            totaisBase.cpfs_avaliados +
+            '/' +
+            cpfsBoletoDez.length +
+            ' CPFs)',
+          'Etapa A (ação por CPF): ' +
+            totaisBase.cpfs_avaliados +
+            ' avaliados, ' +
+            totaisBase.cancelado +
+            ' cancelado(s), ' +
+            totaisBase.vinculado +
+            ' vinculado(s), ' +
+            totaisBase.sem_boleto +
+            ' sem boleto ativo.',
+          totaisBase,
         )
       }
-      // Progresso parcial da etapa A vai para a trilha a cada tick.
-      totaisBase.etapa = etapa
-      upsertTrilha(
-        'Reconciliação Asaas 12/2026 em andamento (CPF ' +
-          cpfIdx +
-          '/' +
-          cpfsBoletoDez.length +
-          ')',
-        'Etapa A (ação por CPF): ' +
-          totaisBase.cpfs_avaliados +
-          ' avaliados, ' +
-          totaisBase.cancelado +
-          ' cancelado(s), ' +
-          totaisBase.vinculado +
-          ' vinculado(s), ' +
-          totaisBase.sem_boleto +
-          ' sem boleto ativo.',
-        totaisBase,
-      )
       if (abortouRede || abortouCota) return
       if (etapa !== ETAPA_CONFERENCIA) return
     }
 
     // ---- 6. ETAPA B — conferência global (offset persistido) ----
+    const offsetInicioTick = offsetAtual
     let terminou = false
     for (let pag = 0; pag < MAX_PAGINAS_TICK; pag++) {
       let r
@@ -828,21 +997,71 @@ cronAdd('asaas_reconcilio', '*/5 * * * *', () => {
       sleep(PAUSA_MS)
     }
     if (!terminou) {
-      // Parcial do tick: grava trilha e volta no próximo.
-      totaisBase.etapa = etapa
+      // Parcial do tick: grava trilha e volta no próximo — MAS apenas se
+      // a conferência AVANÇOU de verdade nesta passada (offset mudou);
+      // tick estagnado NÃO regrava a trilha (nada mudou).
+      if (offsetAtual > offsetInicioTick) {
+        totaisBase.etapa = etapa
+        upsertTrilha(
+          'Reconciliação Asaas 12/2026 em andamento (conferência offset ' + offsetAtual + ')',
+          'Conferência global: ' +
+            offsetAtual +
+            ' cobranças varridas, ' +
+            totaisBase.conferencia_manual.length +
+            ' para conferência manual.',
+          totaisBase,
+        )
+      }
+      return
+    }
+
+    // ---- 7. CONCLUSÃO — APENAS com 271/271 (0.0.426) ----
+    // A v0.0.423 concluiu com 40/271 (cpfs_avaliados por tick e CPFs sem
+    // customer pulados sem avaliar). Sem cpfs_avaliados >= cpfs_alvo NÃO
+    // conclui: reseta a etapa A e recomeça a varredura do CPF 0.
+    if (totaisBase.cpfs_avaliados < cpfsBoletoDez.length) {
+      console.error(
+        TAG +
+          ' lista incompleta (' +
+          totaisBase.cpfs_avaliados +
+          '/' +
+          cpfsBoletoDez.length +
+          ' CPFs avaliados) — NÃO conclui; reavaliação total no próximo tick.',
+      )
+      totaisBase.cpfs_avaliados = 0
+      totaisBase.mantido = 0
+      totaisBase.cancelado = 0
+      totaisBase.vinculado = 0
+      totaisBase.sem_boleto = 0
+      totaisBase.protegidas_nao_canceladas = 0
+      totaisBase.conferencia_manual = []
+      totaisBase.detalhes = []
+      totaisBase.erros = []
+      totaisBase.retomada = {
+        motivo: 'etapa A reaberta: lista incompleta detectada na conclusão (0.0.426)',
+        quando: new Date().toISOString(),
+      }
+      etapa = ETAPA_ACAO
+      cpfIdx = 0
+      offsetAtual = 0
+      gravarContador(etapaState.rec, CHAVE_ETAPA, ETAPA_ACAO)
+      cpfIdxRec = gravarContador(cpfIdxRec, CHAVE_CPFIDX, 0)
+      offsetRec = gravarContador(offsetRec, CHAVE_OFFSET, 0)
+      totaisBase.etapa = ETAPA_ACAO
+      totaisBase.concluida = false
       upsertTrilha(
-        'Reconciliação Asaas 12/2026 em andamento (conferência offset ' + offsetAtual + ')',
-        'Conferência global: ' +
-          offsetAtual +
-          ' cobranças varridas, ' +
-          totaisBase.conferencia_manual.length +
-          ' para conferência manual.',
+        'Reconciliação Asaas 12/2026 — INCOMPLETA, retomando',
+        'A conferência global terminou com menos CPFs avaliados (' +
+          cpfsBoletoDez.length +
+          ' esperados) que o alvo — a etapa A recomeça do CPF 0. Conclusão apenas com ' +
+          cpfsBoletoDez.length +
+          '/' +
+          cpfsBoletoDez.length +
+          '.',
         totaisBase,
       )
       return
     }
-
-    // ---- 7. CONCLUSÃO — trilha final, lida=false, título CONCLUÍDA ----
     totaisBase.concluida = true
     totaisBase.etapa = ETAPA_CONCLUIDA
     etapaState.rec = gravarContador(etapaState.rec, CHAVE_ETAPA, ETAPA_CONCLUIDA)
