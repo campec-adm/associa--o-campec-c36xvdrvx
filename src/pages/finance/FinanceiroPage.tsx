@@ -49,6 +49,7 @@ import { TransferenciaModal } from '@/components/finance/TransferenciaModal'
 import { ExtratoImportModal } from '@/components/finance/ExtratoImportModal'
 import { ExtratoRevisaoTab } from '@/components/finance/ExtratoRevisaoTab'
 import { DuplicadosCanceladosTab } from '@/components/finance/DuplicadosCanceladosTab'
+import { AvisoBoletosDuplicadosButton } from '@/components/finance/AvisoBoletosDuplicadosButton'
 import { BalanceteImportModal } from '@/components/finance/BalanceteImportModal'
 import { ReceitaManualModal } from '@/components/finance/ReceitaManualModal'
 import { PlusCircle } from 'lucide-react'
@@ -747,6 +748,9 @@ export function FinanceiroPage() {
         </TabsContent>
 
         <TabsContent value="duplicados" className="m-0">
+          <div className="flex justify-end mb-3">
+            <AvisoBoletosDuplicadosButton />
+          </div>
           <DuplicadosCanceladosTab />
         </TabsContent>
       </Tabs>
