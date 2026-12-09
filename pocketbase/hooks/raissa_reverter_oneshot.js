@@ -604,16 +604,18 @@
   this.__raissaLimpeza = raissaLimpeza
 })()
 
-// ---- Cron de limpeza (etapa 1): roda 1x, grava a flag, remove-se ----
+// ---- Cron (etapa 1 + 2): limpa, executa a reversão completa 1x (flag raissa_reverter_2026_2) e remove-se.
+//      Etapa 2 aqui porque a rota oneshot não pode ser chamada de fora desta execução. ----
 cronAdd('raissa_reverter', '*/5 * * * *', () => {
   const TAG = '[Raissa Reverter/limpeza]'
   const CHAVE_FLAG = 'raissa_reverter_2026_1'
+  const CHAVE_EXEC = 'raissa_reverter_2026_2'
   try {
-    // Já concluída? → remove-se
-    let flagRec = null
+    // Já executou a reversão completa? → remove-se
+    let flagExec = null
     try {
-      flagRec = $app.findFirstRecordByFilter('app_counters', "chave = '" + CHAVE_FLAG + "'")
-      if (flagRec && flagRec.getInt('valor') === 1) {
+      flagExec = $app.findFirstRecordByFilter('app_counters', "chave = '" + CHAVE_EXEC + "'")
+      if (flagExec && flagExec.getInt('valor') === 1) {
         cronRemove('raissa_reverter')
         return
       }
@@ -632,13 +634,32 @@ cronAdd('raissa_reverter', '*/5 * * * *', () => {
       return
     }
     if (pagos2026.length > 0) return // pausa: trilha gravada por raissaLimpeza
-    // Roda a limpeza (que grava a flag ao final)
-    this.__raissaLimpeza()
-    // Remove o cron se a flag foi gravada
+    // Executa a reversão COMPLETA (limpeza idempotente + member + payments + boleto agrupado)
+    let r = null
     try {
-      const f2 = $app.findFirstRecordByFilter('app_counters', "chave = '" + CHAVE_FLAG + "'")
-      if (f2 && f2.getInt('valor') === 1) cronRemove('raissa_reverter')
-    } catch (_) {}
+      r = this.__raissaReverterExec()
+    } catch (errExec) {
+      console.error(TAG + ' erro no exec: ' + errExec)
+      return // reintenta no próximo tick
+    }
+    console.log(TAG + ' exec resultado: ' + JSON.stringify(r))
+    if (r && r.success) {
+      // Flag de execução concluída
+      try {
+        const col = $app.findCollectionByNameOrId('app_counters')
+        let rec = null
+        try {
+          rec = $app.findFirstRecordByFilter('app_counters', "chave = '" + CHAVE_EXEC + "'")
+        } catch (_) {}
+        if (!rec) {
+          rec = new Record(col)
+          rec.set('chave', CHAVE_EXEC)
+        }
+        rec.set('valor', 1)
+        $app.save(rec)
+      } catch (_) {}
+      cronRemove('raissa_reverter')
+    }
   } catch (errCron) {
     console.error(TAG + ' erro no tick: ' + errCron)
   }
@@ -661,6 +682,7 @@ routerAdd('POST', '/backend/v1/oneshot/raissa-reverter', (e) => {
       })
     }
     const r = this.__raissaReverterExec()
+    console.log('[Raissa Reverter] rota resultado: ' + JSON.stringify(r))
     return e.json(r.success ? 200 : 400, r)
   } catch (err) {
     const msg = err && err.message ? err.message : String(err)
