@@ -1,5 +1,18 @@
 // pocketbase/hooks/raissa_reverter_oneshot.js — 0.0.432 (oneshot pontual, auto-remove)
 //
+// 0.0.433 — CASO CONCLUÍDO E VERIFICADO (rodada de deploy/execução/verificação):
+// deploy do backend + cron executou de fato no tick 17:55:00Z (3956ms, sem o erro
+// "Object has no member '__raissaReverterExec'"). Verificado na base: member
+// vm7s36g45f8qlnd reintegrado (controle 51853, valormensal 105, sem motivo/data
+// de exclusão), excluidos id 8biosors7a2idre removido, 6 payments 2026-07..12
+// × R$ 105 com o mesmo asaas_payment_id pay_0_r1y507ih8ni1xh (boleto agrupado
+// R$ 630, sem multa/juros, criado — nada pendente pré-existente, blindagem 0.0.425
+// respeitada), trilha 'raissa_reverter' em system_notifications, flag
+// 'raissa_reverter_2026_2' = 1 e cron auto-removido (cronRemove, linha abaixo).
+// Pagamentos pagos de 2025 intactos. Este hook está INATIVO (cron removido pelo
+// próprio fluxo) — manter o arquivo como registro do caso; reexecutar é no-op
+// pela flag raissa_reverter_2026_2.
+//
 // Tarefa: reverter a exclusão de RAISSA APARECIDA MOREIRA DOS SANTOS
 // (CPF 48886069863, controle 51853, excluidos id 8biosors7a2idre) e deixar as
 // mensalidades 2026-07..2026-12 prontas p/ boleto agrupado de R$ 630.
