@@ -166,6 +166,19 @@ routerAdd(
       const confirmar = body.confirmar === true
 
       if (!confirmar) {
+        console.log(
+          TAG +
+            ' pré-visualização: total_cpfs=' +
+            cpfs.length +
+            ' a_enviar=' +
+            comEmail.length +
+            ' ja_enviados=' +
+            jaEnviados.length +
+            ' sem_email=' +
+            semEmail.length +
+            ' sem_member=' +
+            semMember.length,
+        )
         return e.json(200, {
           success: true,
           modo: 'pre-visualizacao',
@@ -179,18 +192,18 @@ routerAdd(
       }
 
       // ---- 3. Envio em lote com pausa ----
-      const smtpHelper = require(`${__hooks}/smtp_service.js`)
-      if (
-        !smtpHelper ||
-        typeof smtpHelper.hasSmtpConfigured !== 'function' ||
-        !smtpHelper.hasSmtpConfigured()
-      ) {
-        return e.json(503, {
-          success: false,
-          error: 'SMTP não configurado (SMTP_HOST/SMTP_USER/SMTP_PASS). Nenhum e-mail enviado.',
-        })
+      // Sincronizar configurações do SMTP se presentes (padrão da Agenda:
+      // require/ensureSmtpSettings em try/catch NÃO fatal — o require pode
+      // lançar "Invalid module" no JSVM e não deve bloquear o envio, que é
+      // feito direto via $app.newMailClient().send(MailerMessage)).
+      try {
+        const smtpHelper = require(`${__hooks}/smtp_service.js`)
+        if (smtpHelper && typeof smtpHelper.ensureSmtpSettings === 'function') {
+          smtpHelper.ensureSmtpSettings()
+        }
+      } catch (errSmtpInit) {
+        console.warn(TAG + ' smtp_service indisponível (seguindo sem ele): ' + errSmtpInit)
       }
-      smtpHelper.ensureSmtpSettings()
 
       const meta = $app.settings().meta || {}
       const senderAddress = $os.getenv('SMTP_USER') || meta.senderAddress || 'saccampec@gmail.com'
