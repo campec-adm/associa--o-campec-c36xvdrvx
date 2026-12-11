@@ -52,6 +52,7 @@ import { DuplicadosCanceladosTab } from '@/components/finance/DuplicadosCancelad
 import { AvisoBoletosDuplicadosButton } from '@/components/finance/AvisoBoletosDuplicadosButton'
 import { BalanceteImportModal } from '@/components/finance/BalanceteImportModal'
 import { ReceitaManualModal } from '@/components/finance/ReceitaManualModal'
+import { SemBoletoAtivoTab } from '@/components/finance/SemBoletoAtivoTab'
 import { PlusCircle } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -71,7 +72,9 @@ export function FinanceiroPage() {
   const [searchParams] = useSearchParams()
   const tabParam = searchParams.get('tab')
   const [activeTab, setActiveTab] = useState<string>(
-    tabParam === 'revisao' || tabParam === 'duplicados' ? tabParam : 'extrato',
+    tabParam === 'revisao' || tabParam === 'duplicados' || tabParam === 'sem-boleto'
+      ? tabParam
+      : 'extrato',
   )
 
   // Filtros de extrato
@@ -530,6 +533,9 @@ export function FinanceiroPage() {
             <TabsTrigger value="duplicados" className="text-xs px-3 py-1.5">
               Duplicados Cancelados (Asaas)
             </TabsTrigger>
+            <TabsTrigger value="sem-boleto" className="text-xs px-3 py-1.5">
+              Sem boleto ativo (dez/2026)
+            </TabsTrigger>
           </TabsList>
         </div>
 
@@ -752,6 +758,10 @@ export function FinanceiroPage() {
             <AvisoBoletosDuplicadosButton />
           </div>
           <DuplicadosCanceladosTab />
+        </TabsContent>
+
+        <TabsContent value="sem-boleto" className="m-0">
+          <SemBoletoAtivoTab />
         </TabsContent>
       </Tabs>
 
