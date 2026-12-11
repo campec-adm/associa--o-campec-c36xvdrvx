@@ -33,6 +33,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useToast } from '@/hooks/use-toast'
+import { formatarDataNascimento } from '@/lib/dataNascimento'
 import { useAuth } from '@/contexts/AuthContext'
 import { getMemberById, getMemberAuditLogs } from '@/services/members'
 import { getExcluidoById, transferMemberToExcluidos, revertExclusao } from '@/services/excluidos'
@@ -730,7 +731,7 @@ export default function MemberDetailPage() {
               <div>
                 <span className="text-slate-500 block mb-1">Data de Nascimento</span>
                 <span className="font-medium text-slate-800">
-                  {member.dtanasc ? new Date(member.dtanasc).toLocaleDateString('pt-BR') : '-'}
+                  {formatarDataNascimento(member.dtanasc)}
                 </span>
               </div>
               <div>

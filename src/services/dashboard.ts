@@ -1,6 +1,7 @@
 import pb from '@/lib/pocketbase/client'
 import { Member, Payment } from '@/types/association'
 import { getCategoriaLabel } from '@/lib/constants/categories'
+import { mesNascimento } from '@/lib/dataNascimento'
 
 export interface MeiosPagamentoStats {
   totalElegiveis: number
@@ -324,13 +325,12 @@ async function loadDashboardStatsFallback(): Promise<DashboardStatsData> {
     },
   }
 
-  // 2. Aniversariantes
+  // 2. Aniversariantes (mês extraído direto da string ISO — sem Date, evita bug de fuso)
   let aniversariantes: Member[] = []
   if (aniversariantesResult.status === 'fulfilled') {
     aniversariantes = (aniversariantesResult.value.items || []).filter((m) => {
-      if (!m.dtanasc) return false
-      const birthMonth = new Date(m.dtanasc).getUTCMonth() + 1
-      return birthMonth === currentMonth
+      const mes = mesNascimento(m.dtanasc)
+      return mes !== null && mes === currentMonth
     })
   }
 
@@ -338,9 +338,8 @@ async function loadDashboardStatsFallback(): Promise<DashboardStatsData> {
   let aniversariantesDiretoria: Member[] = []
   if (aniversariantesDiretoriaResult.status === 'fulfilled') {
     aniversariantesDiretoria = (aniversariantesDiretoriaResult.value.items || []).filter((m) => {
-      if (!m.dtanasc) return false
-      const birthMonth = new Date(m.dtanasc).getUTCMonth() + 1
-      return birthMonth === currentMonth
+      const mes = mesNascimento(m.dtanasc)
+      return mes !== null && mes === currentMonth
     })
   }
 

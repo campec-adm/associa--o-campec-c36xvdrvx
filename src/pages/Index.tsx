@@ -38,6 +38,7 @@ import {
   YAxis,
   CartesianGrid,
 } from 'recharts'
+import { diaNascimento } from '@/lib/dataNascimento'
 
 export default function IndexPage() {
   const navigate = useNavigate()
@@ -550,8 +551,7 @@ export default function IndexPage() {
               </p>
             ) : (
               stats.aniversariantes.map((m) => {
-                const birthDate = m.dtanasc ? new Date(m.dtanasc) : null
-                const day = birthDate ? String(birthDate.getUTCDate()).padStart(2, '0') : '--'
+                const day = diaNascimento(m.dtanasc)
                 return (
                   <div
                     key={m.id}
@@ -596,8 +596,7 @@ export default function IndexPage() {
               </p>
             ) : (
               stats.aniversariantesDiretoria.map((m) => {
-                const birthDate = m.dtanasc ? new Date(m.dtanasc) : null
-                const day = birthDate ? String(birthDate.getUTCDate()).padStart(2, '0') : '--'
+                const day = diaNascimento(m.dtanasc)
                 return (
                   <div
                     key={m.id}

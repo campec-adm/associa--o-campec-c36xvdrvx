@@ -2,6 +2,7 @@ import { DedicatedPrintOptions, printDedicatedHtml } from '@/lib/printHelper'
 import { SACCAMPEC_INFO } from '@/services/benefitRequests'
 import { BenefitRequest, IcatuFormsData } from '@/types/association'
 import { formatCpf } from '@/lib/cpf'
+import { formatarDataNascimento } from '@/lib/dataNascimento'
 
 /**
  * Gera o documento HTML para impressão A4 dos 3 formulários oficiais Icatu
@@ -21,7 +22,7 @@ export async function printIcatuDedicatedForms(
   const titularNome = request.member_nome || ''
   const titularCpf = request.member_cpf || ''
   const titularDtaNasc = request.member_dtanasc
-    ? new Date(request.member_dtanasc + 'T00:00:00').toLocaleDateString('pt-BR')
+    ? formatarDataNascimento(request.member_dtanasc)
     : '—'
   const dataFalecimento = request.data_falecimento
     ? new Date(request.data_falecimento + 'T00:00:00').toLocaleDateString('pt-BR')

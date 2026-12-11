@@ -46,6 +46,7 @@ import { toast } from '@/hooks/use-toast'
 import { openBackendFileUrl } from '@/lib/publicUrls'
 import { HistoricoAprovacoesSection } from '@/components/HistoricoAprovacoesSection'
 import { getAdhesionHistoricoPdfUrl } from '@/services/historicoAprovacoes'
+import { formatarDataNascimento } from '@/lib/dataNascimento'
 
 interface AdhesionDetailModalProps {
   request: AdhesionRequest | null
@@ -558,11 +559,7 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
               </div>
               <div>
                 <span className="text-slate-500 block">Data de Nascimento:</span>
-                <span className="text-slate-800">
-                  {request.dtanasc
-                    ? new Date(request.dtanasc).toLocaleDateString('pt-BR')
-                    : 'Não informada'}
-                </span>
+                <span className="text-slate-800">{formatarDataNascimento(request.dtanasc)}</span>
               </div>
               <div>
                 <span className="text-slate-500 block">Direito ao Seguro:</span>
@@ -742,7 +739,7 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
                       )}
                       {dep.dtanasc && (
                         <span className="text-slate-500 ml-2">
-                          Nasc: {new Date(dep.dtanasc).toLocaleDateString('pt-BR')}
+                          Nasc: {formatarDataNascimento(dep.dtanasc)}
                         </span>
                       )}
                     </div>

@@ -47,6 +47,7 @@ import {
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
 import { formatCpf } from '@/lib/cpf'
+import { formatarDataNascimento } from '@/lib/dataNascimento'
 import { getCategoriaLabel } from '@/lib/constants/categories'
 import { printDedicatedHtml } from '@/lib/printHelper'
 import { Member, BenefitRequestTipo, BenefitRequest } from '@/types/association'
@@ -237,9 +238,7 @@ export function BenefitRequestModal({
       const dataAdesaoFormatada = member.adesao
         ? new Date(member.adesao + 'T00:00:00').toLocaleDateString('pt-BR')
         : 'Não informada'
-      const dataNascFormatada = member.dtanasc
-        ? new Date(member.dtanasc + 'T00:00:00').toLocaleDateString('pt-BR')
-        : '—'
+      const dataNascFormatada = member.dtanasc ? formatarDataNascimento(member.dtanasc) : '—'
 
       const endereco = member.endereco
         ? `${member.endereco}, ${member.numero || 'S/N'}${member.compl ? ` - ${member.compl}` : ''} - ${member.bairro || ''}, ${member.cidade || ''}/${member.estado || ''} - CEP: ${member.cep || ''}`
@@ -752,9 +751,7 @@ export function BenefitRequestModal({
               <div>
                 <span className="text-[11px] font-medium text-slate-500 block">Nascimento:</span>
                 <span className="text-slate-800">
-                  {member.dtanasc
-                    ? new Date(member.dtanasc + 'T00:00:00').toLocaleDateString('pt-BR')
-                    : 'Não informado'}
+                  {member.dtanasc ? formatarDataNascimento(member.dtanasc) : 'Não informado'}
                 </span>
               </div>
               <div>

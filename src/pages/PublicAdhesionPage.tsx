@@ -42,6 +42,7 @@ import {
 import { formatCpf, normalizeCpf, isValidCpf } from '@/lib/cpf'
 import { CATEGORIAS_OFICIAIS } from '@/lib/constants/categories'
 import { FORMAS_DESCONTO } from '@/lib/constants/paymentMethods'
+import { formatarDataNascimento } from '@/lib/dataNascimento'
 import { AdhesionDependentItem } from '@/types/association'
 import { calculateAge, evaluateStatutoryCompliance } from '@/lib/constants/dependents'
 import { checkCpfAdhesion, submitAdhesionRequest } from '@/services/adhesions'
@@ -1941,7 +1942,7 @@ export default function PublicAdhesionPage() {
             <DialogDescription className="text-xs text-slate-600 text-left space-y-3 pt-2">
               <div className="rounded-md bg-amber-50 border border-amber-200 p-3 text-amber-950 font-medium">
                 Idade calculada do titular: <strong>{idadeCalculada ?? '--'} anos</strong> (nascido
-                em {dtanasc ? new Date(dtanasc).toLocaleDateString('pt-BR') : '--'}).
+                em {dtanasc ? formatarDataNascimento(dtanasc) : '--'}).
               </div>
 
               <p className="leading-relaxed text-slate-700 font-medium text-xs">
