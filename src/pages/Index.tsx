@@ -60,6 +60,7 @@ export default function IndexPage() {
     },
     categoriaCounts: {},
     aniversariantes: [] as Member[],
+    aniversariantesDiretoria: [] as Member[],
     atrasados: [] as Payment[],
     exclusoes: {
       mesAtual: 0,
@@ -402,7 +403,7 @@ export default function IndexPage() {
       </div>
 
       {/* Middle Grid: Distribuição por Categoria & Alertas */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
         {/* Distribuição por Categoria (Gráfico de Pizza & Lista) */}
         <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="flex items-center justify-between mb-3">
@@ -549,6 +550,52 @@ export default function IndexPage() {
               </p>
             ) : (
               stats.aniversariantes.map((m) => {
+                const birthDate = m.dtanasc ? new Date(m.dtanasc) : null
+                const day = birthDate ? String(birthDate.getUTCDate()).padStart(2, '0') : '--'
+                return (
+                  <div
+                    key={m.id}
+                    onClick={() => navigate(`/associados/${m.id}`)}
+                    className="flex items-center justify-between rounded-lg p-2.5 hover:bg-slate-50 transition-colors cursor-pointer border border-slate-100"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-orange-50 text-[#E07B39] font-bold text-xs">
+                        {day}
+                      </div>
+                      <div>
+                        <div className="font-semibold text-xs text-[#1A2B3C] line-clamp-1">
+                          {m.nome}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {m.telefone || 'Sem telefone'}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="text-xs text-teal-800 font-medium">Ver perfil &rarr;</span>
+                  </div>
+                )
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Aniversariantes do Mês — Diretoria e Funcionários */}
+        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-sm font-bold text-[#0F3A4D] flex items-center gap-2">
+              <Cake className="h-4 w-4 text-[#E07B39]" />
+              Aniversariantes do mês — Diretoria e Funcionários (
+              {stats.aniversariantesDiretoria.length})
+            </h3>
+          </div>
+
+          <div className="space-y-3 max-h-72 overflow-y-auto">
+            {stats.aniversariantesDiretoria.length === 0 ? (
+              <p className="text-xs text-slate-400 py-6 text-center">
+                Sem aniversariantes neste mês
+              </p>
+            ) : (
+              stats.aniversariantesDiretoria.map((m) => {
                 const birthDate = m.dtanasc ? new Date(m.dtanasc) : null
                 const day = birthDate ? String(birthDate.getUTCDate()).padStart(2, '0') : '--'
                 return (

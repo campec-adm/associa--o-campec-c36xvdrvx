@@ -50,6 +50,7 @@ export interface DashboardStatsData {
   meiosPagamento: MeiosPagamentoStats
   categoriaCounts: Record<string, number>
   aniversariantes: Member[]
+  aniversariantesDiretoria: Member[]
   atrasados: Payment[]
   exclusoes: ExclusoesDashboardStats
 }
@@ -89,6 +90,7 @@ export async function getDashboardStats(forceRefresh = false): Promise<Dashboard
       meiosPagamento: MeiosPagamentoStats
       rawCategoriaCounts: Record<string, number>
       aniversariantes: Member[]
+      aniversariantesDiretoria?: Member[]
       atrasados: Payment[]
       exclusoes: ExclusoesDashboardStats
     }>(`/backend/v1/dashboard-stats${forceRefresh ? '?refresh=true' : ''}`, {
@@ -127,6 +129,7 @@ export async function getDashboardStats(forceRefresh = false): Promise<Dashboard
         },
         categoriaCounts: catMap,
         aniversariantes: res.aniversariantes || [],
+        aniversariantesDiretoria: res.aniversariantesDiretoria || [],
         atrasados: res.atrasados || [],
         exclusoes: res.exclusoes || {
           mesAtual: 0,
@@ -176,6 +179,7 @@ async function loadDashboardStatsFallback(): Promise<DashboardStatsData> {
   const [
     membersStatsResult,
     aniversariantesResult,
+    aniversariantesDiretoriaResult,
     emDiaResult,
     atrasadosResult,
     excluidosResult,
@@ -199,6 +203,13 @@ async function loadDashboardStatsFallback(): Promise<DashboardStatsData> {
       filter: `dtanasc ~ '-${currentMonthStr}-'`,
       fields: 'id,nome,dtanasc,telefone',
       sort: 'nome',
+    }),
+
+    // 2b. Aniversariantes do mês — apenas Diretoria e Funcionários (ativos)
+    pb.collection('members').getList<Member>(1, 50, {
+      filter: `dtanasc ~ '-${currentMonthStr}-' && (vinculo = 'diretoria' || vinculo = 'funcionario')`,
+      fields: 'id,nome,dtanasc,telefone,vinculo',
+      sort: 'dtanasc',
     }),
 
     // 3. Contagem de mensalidades pagas (page 1, perPage 1 para obter totalItems com baixíssimo overhead)
@@ -317,6 +328,16 @@ async function loadDashboardStatsFallback(): Promise<DashboardStatsData> {
   let aniversariantes: Member[] = []
   if (aniversariantesResult.status === 'fulfilled') {
     aniversariantes = (aniversariantesResult.value.items || []).filter((m) => {
+      if (!m.dtanasc) return false
+      const birthMonth = new Date(m.dtanasc).getUTCMonth() + 1
+      return birthMonth === currentMonth
+    })
+  }
+
+  // 2b. Aniversariantes — Diretoria e Funcionários (ativos)
+  let aniversariantesDiretoria: Member[] = []
+  if (aniversariantesDiretoriaResult.status === 'fulfilled') {
+    aniversariantesDiretoria = (aniversariantesDiretoriaResult.value.items || []).filter((m) => {
       if (!m.dtanasc) return false
       const birthMonth = new Date(m.dtanasc).getUTCMonth() + 1
       return birthMonth === currentMonth
@@ -454,6 +475,7 @@ async function loadDashboardStatsFallback(): Promise<DashboardStatsData> {
     meiosPagamento,
     categoriaCounts: catMap,
     aniversariantes,
+    aniversariantesDiretoria,
     atrasados,
     exclusoes: {
       mesAtual: exclusoesMesAtual,

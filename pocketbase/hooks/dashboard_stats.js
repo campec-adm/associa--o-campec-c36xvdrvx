@@ -144,6 +144,36 @@ const dashboardStatsHandler = (e) => {
       telefone: String(r.telefone || ''),
     }))
 
+    // 5b. Aniversariantes do mês atual — apenas Diretoria e Funcionários (ativos)
+    const anivDirRows = arrayOf(
+      new DynamicModel({
+        id: '',
+        nome: '',
+        dtanasc: '',
+        telefone: '',
+        vinculo: '',
+      }),
+    )
+    $app
+      .db()
+      .newQuery(`
+          SELECT id, nome, dtanasc, telefone, vinculo
+          FROM members
+          WHERE dtanasc IS NOT NULL AND dtanasc != ''
+            AND vinculo IN ('diretoria', 'funcionario')
+            AND (data_exclusao IS NULL OR data_exclusao = '')
+            AND (strftime('%m', dtanasc) = ${safeMonthLiteral} OR substr(dtanasc, 6, 2) = ${safeMonthLiteral})
+          ORDER BY substr(dtanasc, 9, 2) ASC, nome ASC
+        `)
+      .all(anivDirRows)
+    const aniversariantesDiretoria = anivDirRows.map((r) => ({
+      id: String(r.id),
+      nome: String(r.nome || ''),
+      dtanasc: String(r.dtanasc || ''),
+      telefone: String(r.telefone || ''),
+      vinculo: String(r.vinculo || ''),
+    }))
+
     // 6. Pagamentos: contagem emDia (status='pago') e top 5 atrasados com join para obter nome do associado
     const emDiaRow = new DynamicModel({ total: 0 })
     $app
@@ -354,6 +384,7 @@ const dashboardStatsHandler = (e) => {
       meiosPagamento,
       rawCategoriaCounts,
       aniversariantes,
+      aniversariantesDiretoria,
       atrasados,
       exclusoes: {
         mesAtual: exclusoesMesAtual,
