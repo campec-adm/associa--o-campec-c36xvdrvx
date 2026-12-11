@@ -542,6 +542,14 @@ export default function IndexPage() {
               <Cake className="h-4 w-4 text-[#E07B39]" />
               Aniversariantes de {currentMonthName} ({stats.aniversariantes.length})
             </h3>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => navigate('/aniversariantes')}
+              className="text-xs text-slate-600 h-7"
+            >
+              Ver calendário
+            </Button>
           </div>
 
           <div className="space-y-3 max-h-72 overflow-y-auto">
@@ -587,6 +595,14 @@ export default function IndexPage() {
               Aniversariantes do mês — Diretoria e Funcionários (
               {stats.aniversariantesDiretoria.length})
             </h3>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => navigate('/aniversariantes')}
+              className="text-xs text-slate-600 h-7"
+            >
+              Ver calendário
+            </Button>
           </div>
 
           <div className="space-y-3 max-h-72 overflow-y-auto">

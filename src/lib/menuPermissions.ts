@@ -5,6 +5,7 @@ export type PermissaoMenuKey =
   | 'inicio'
   | 'area-associado'
   | 'associados'
+  | 'aniversariantes'
   | 'excluidos'
   | 'agenda'
   | 'servicos'
@@ -69,6 +70,13 @@ export const MENU_PERMISSIONS: MenuPermissionDef[] = [
     key: 'associados',
     label: 'Associados',
     path: '/associados',
+    section: 'Geral',
+    defaultRoles: ['admin', 'analista', 'atendente'],
+  },
+  {
+    key: 'aniversariantes',
+    label: 'Aniversariantes',
+    path: '/aniversariantes',
     section: 'Geral',
     defaultRoles: ['admin', 'analista', 'atendente'],
   },

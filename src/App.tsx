@@ -14,6 +14,7 @@ import Layout from '@/components/Layout'
 import Index from '@/pages/Index'
 import LoginPage from '@/pages/LoginPage'
 import MembersPage from '@/pages/MembersPage'
+import AniversariantesPage from '@/pages/AniversariantesPage'
 import MemberDetailPage from '@/pages/MemberDetailPage'
 import MemberAreaPage from '@/pages/MemberAreaPage'
 import ExcluidosPage from '@/pages/ExcluidosPage'
@@ -131,6 +132,15 @@ const App = () => (
                 element={
                   <MenuGuard menuKey="associados">
                     <MemberDetailPage />
+                  </MenuGuard>
+                }
+              />
+              {/* Aniversariantes (calendário mensal) */}
+              <Route
+                path="/aniversariantes"
+                element={
+                  <MenuGuard menuKey="aniversariantes">
+                    <AniversariantesPage />
                   </MenuGuard>
                 }
               />

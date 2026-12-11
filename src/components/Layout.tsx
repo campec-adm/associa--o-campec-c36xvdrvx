@@ -20,6 +20,7 @@ import {
   ChevronDown,
   ShieldAlert,
   UserX,
+  Cake,
   DatabaseBackup,
   UploadCloud,
   KeyRound,
@@ -146,6 +147,12 @@ export default function Layout() {
           to: '/associados',
           label: 'Associados',
           icon: Users,
+          roles: ['admin', 'analista', 'atendente'],
+        },
+        {
+          to: '/aniversariantes',
+          label: 'Aniversariantes',
+          icon: Cake,
           roles: ['admin', 'analista', 'atendente'],
         },
         {
@@ -406,6 +413,7 @@ export default function Layout() {
       return 'Área do Associado'
     if (path.startsWith('/associados/')) return 'Detalhes do Associado'
     if (path.startsWith('/associados')) return 'Gestão de Associados'
+    if (path.startsWith('/aniversariantes')) return 'Aniversariantes'
     if (path.startsWith('/excluidos')) return 'Associados Excluídos'
     if (path.startsWith('/diretoria')) return 'Diretoria Executiva'
     if (path.startsWith('/funcionarios')) return 'Quadro de Funcionários'
