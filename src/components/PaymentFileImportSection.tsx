@@ -56,6 +56,7 @@ import {
   previewPaymentFile,
   executePaymentFileBatch,
   downloadPaymentExceptionsCsv,
+  downloadPaymentExceptionsXlsx,
   PaymentFilePreviewResult,
   PaymentBatchExecutionResult,
   PaymentExceptionType,
