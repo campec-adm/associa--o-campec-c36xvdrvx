@@ -26,6 +26,7 @@ import {
   formatCompetenciaAbrev,
 } from '@/lib/competencia'
 import { formatCpf } from '@/lib/cpf'
+import { exportXlsx } from '@/lib/exportXlsx'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -230,6 +231,44 @@ export default function CargaMensalidadesReportPage() {
     URL.revokeObjectURL(url)
   }
 
+  // Exportar resumo XLSX (mesmos dados/recortes do CSV)
+  const handleExportXlsx = () => {
+    if (reportItems.length === 0) return
+    exportXlsx(`relatorio_carga_mensalidades_${new Date().toISOString().slice(0, 10)}`, {
+      name: 'Resumo',
+      columns: [
+        'Competência',
+        'Mês_Extenso',
+        'Status_Carga',
+        'Data_Ultima_Carga',
+        'Operador',
+        'Origens',
+        'Total_Lancamentos',
+        'Total_Pagos',
+        'Total_Pendentes',
+        'Valor_Pago',
+        'Valor_Pendente',
+        'Valor_Total',
+      ],
+      rows: reportItems.map((item) => ({
+        Competência: formatCompetenciaNumeric(item.key),
+        Mês_Extenso: formatCompetenciaExtenso(item.key),
+        Status_Carga: item.hasCarga ? 'CARGA EFETUADA' : 'SEM CARGA',
+        Data_Ultima_Carga: item.dataUltimaCarga
+          ? new Date(item.dataUltimaCarga).toLocaleDateString('pt-BR')
+          : '-',
+        Operador: item.operadorUltimaCarga || '-',
+        Origens: item.origensEncontradas.join(', ') || '-',
+        Total_Lancamentos: item.totalLancamentos,
+        Total_Pagos: item.totalPagos,
+        Total_Pendentes: item.totalPendentes,
+        Valor_Pago: item.valorTotalPago.toFixed(2),
+        Valor_Pendente: item.valorTotalPendente.toFixed(2),
+        Valor_Total: item.valorTotalGeral.toFixed(2),
+      })),
+    })
+  }
+
   // Exportar detalhe de competência CSV
   const handleExportDetailCsv = () => {
     if (!selectedCompetencia || filteredDrillPayments.length === 0) return
@@ -281,6 +320,47 @@ export default function CargaMensalidadesReportPage() {
     URL.revokeObjectURL(url)
   }
 
+  // Exportar detalhe de competência XLSX (mesmos dados/recortes do CSV)
+  const handleExportDetailXlsx = () => {
+    if (!selectedCompetencia || filteredDrillPayments.length === 0) return
+    exportXlsx(
+      `detalhe_mensalidades_${selectedCompetencia.key}_${new Date().toISOString().slice(0, 10)}`,
+      {
+        name: 'Detalhe',
+        columns: [
+          'Competência',
+          'Nome_Associado',
+          'CPF',
+          'Controle',
+          'Status',
+          'Forma_Cobranca',
+          'Origem_CODIGO',
+          'Carga_Arquivo',
+          'Valor',
+          'Data_Pagamento',
+          'Operador',
+          'Observacao',
+        ],
+        rows: filteredDrillPayments.map((p) => ({
+          Competência: formatCompetenciaNumeric(selectedCompetencia.key),
+          Nome_Associado: p.nome,
+          CPF: p.cpf,
+          Controle: p.controle ?? '',
+          Status: p.status.toUpperCase(),
+          Forma_Cobranca: p.formaCobrancaLabel,
+          Origem_CODIGO: p.origemLabel,
+          Carga_Arquivo: p.isImportado ? 'SIM' : 'NÃO',
+          Valor: p.valor.toFixed(2),
+          Data_Pagamento: p.dataPagamento
+            ? new Date(p.dataPagamento).toLocaleDateString('pt-BR')
+            : '-',
+          Operador: p.operador || '-',
+          Observacao: p.observacao || '-',
+        })),
+      },
+    )
+  }
+
   return (
     <div className="space-y-6">
       {/* Top Header */}
@@ -328,6 +408,18 @@ export default function CargaMensalidadesReportPage() {
           >
             <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
             <span>Exportar Resumo CSV</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleExportXlsx}
+            disabled={loading || reportItems.length === 0}
+            className="h-9 text-xs font-medium bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-50 gap-1.5 shadow-xs"
+          >
+            <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+            <span>Exportar Resumo XLS</span>
           </Button>
         </div>
       </div>
@@ -835,6 +927,18 @@ export default function CargaMensalidadesReportPage() {
               >
                 <Download className="h-3.5 w-3.5 text-emerald-600" />
                 <span>Exportar CSV do Mês</span>
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleExportDetailXlsx}
+                disabled={filteredDrillPayments.length === 0}
+                className="h-8 text-xs font-semibold bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-50 gap-1.5 shadow-xs"
+              >
+                <Download className="h-3.5 w-3.5 text-emerald-600" />
+                <span>Exportar XLS do Mês</span>
               </Button>
             </div>
 

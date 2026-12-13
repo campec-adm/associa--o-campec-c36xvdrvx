@@ -15,6 +15,7 @@ import {
   Clock,
   ChevronRight,
   Filter,
+  FileSpreadsheet,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -31,6 +32,7 @@ import { LegalCase, LegalCaseStatus, LegalCaseTipo, Member } from '@/types/assoc
 import {
   getLegalCases,
   exportLegalCasesToCsv,
+  exportLegalCasesToXlsx,
   batchGetMemberAdimplencia,
   AdimplenciaStatus,
   findLegalCaseByCpf,
@@ -266,6 +268,27 @@ export default function LegalCasesPage() {
     }
   }
 
+  // 0.0.442 — Exportação XLSX (mesmos dados/recortes do CSV)
+  const handleExportXlsx = async () => {
+    setExporting(true)
+    try {
+      const { totalExported, fileName } = await exportLegalCasesToXlsx(cases)
+      toast({
+        title: 'Exportação concluída',
+        description: `${totalExported} caso(s) exportado(s) com sucesso no arquivo ${fileName}.`,
+      })
+    } catch (err: unknown) {
+      console.error('Erro na exportação XLSX:', err)
+      toast({
+        title: 'Falha na exportação',
+        description: err instanceof Error ? err.message : 'Não foi possível gerar o arquivo XLSX.',
+        variant: 'destructive',
+      })
+    } finally {
+      setExporting(false)
+    }
+  }
+
   // Estatísticas do cabeçalho
   const stats = useMemo(() => {
     const total = cases.length
@@ -354,6 +377,22 @@ export default function LegalCasesPage() {
               <Download className="h-3.5 w-3.5 text-slate-600" />
             )}
             Exportar CSV
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleExportXlsx}
+            disabled={exporting || cases.length === 0}
+            className="text-xs gap-1.5 border-emerald-300 hover:bg-emerald-50 text-emerald-800"
+          >
+            {exporting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+            )}
+            Exportar XLS
           </Button>
 
           <Button

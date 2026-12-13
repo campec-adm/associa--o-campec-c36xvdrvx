@@ -49,6 +49,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
+import { exportXlsx } from '@/lib/exportXlsx'
 import { parseCsvText } from '@/services/dataImport'
 import {
   autoMapPaymentFileColumns,
@@ -880,12 +881,24 @@ export function PaymentFileImportSection() {
                 <Button
                   variant="outline"
                   size="sm"
+                  type="button"
                   onClick={() => downloadPaymentExceptionsCsv(previewResult.excecoes, fileName)}
                   disabled={previewResult.excecoes.length === 0}
                   className="text-xs"
                 >
                   <Download className="mr-1 h-3.5 w-3.5 text-slate-600" />
                   CSV
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  onClick={() => downloadPaymentExceptionsXlsx(previewResult.excecoes, fileName)}
+                  disabled={previewResult.excecoes.length === 0}
+                  className="text-xs"
+                >
+                  <Download className="mr-1 h-3.5 w-3.5 text-slate-600" />
+                  XLS
                 </Button>
               </CardContent>
             </Card>
@@ -1353,20 +1366,36 @@ export function PaymentFileImportSection() {
                     <div className="text-[10px] uppercase font-bold text-teal-700">
                       Exportar Relatório
                     </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        downloadPaymentExceptionsCsv(
-                          executionResult.excecoesNaoBaixadas,
-                          executionResult.fileName,
-                        )
-                      }
-                      className="text-xs mt-1"
-                    >
-                      <Download className="mr-1 h-3.5 w-3.5" />
-                      Baixar CSV de Exceções
-                    </Button>
+                    <div className="mt-1 flex flex-col gap-1">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          downloadPaymentExceptionsCsv(
+                            executionResult.excecoesNaoBaixadas,
+                            executionResult.fileName,
+                          )
+                        }
+                        className="text-xs"
+                      >
+                        <Download className="mr-1 h-3.5 w-3.5" />
+                        Baixar CSV de Exceções
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          downloadPaymentExceptionsXlsx(
+                            executionResult.excecoesNaoBaixadas,
+                            executionResult.fileName,
+                          )
+                        }
+                        className="text-xs"
+                      >
+                        <Download className="mr-1 h-3.5 w-3.5" />
+                        Baixar XLS de Exceções
+                      </Button>
+                    </div>
                   </div>
                 </div>
               </div>

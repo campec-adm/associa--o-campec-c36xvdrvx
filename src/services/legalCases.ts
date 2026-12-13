@@ -15,6 +15,7 @@ import {
   isCompetenciaMesCorrente,
   formatCompetenciaAbrev,
 } from '@/lib/competencia'
+import { exportXlsx } from '@/lib/exportXlsx'
 
 export interface AdimplenciaStatus {
   status: 'adimplente' | 'inadimplente' | 'isento' | 'nao_socio' | 'nao_calculado'
@@ -728,6 +729,33 @@ function escapeCsv(val: unknown): string {
  * Colunas: dados do associado (nome, CPF, telefone, e-mail), situação de adimplência,
  * tipo, nº processo, assunto, status, data de criação, contagem de atendimentos e de e-mails.
  */
+const LEGAL_CASE_EXPORT_COLUMNS = [
+  'Nome do Associado / Solicitante',
+  'CPF',
+  'Telefone',
+  'E-mail',
+  'Situação de Adimplência',
+  'Tipo',
+  'Nº do Processo',
+  'Assunto / Natureza',
+  'Status',
+  'Status de Origem',
+  'Comarca',
+  'Fórum',
+  'Vara',
+  'Tribunal',
+  'Instância',
+  'Parte Adversa',
+  'Advogado Parte Adversa',
+  'Pasta Matriz',
+  'Data de Inclusão',
+  'Data de Criação',
+  'Qtd Atendimentos',
+  'Qtd E-mails',
+  'Origem Agenda',
+  'Registrado Por',
+]
+
 export async function exportLegalCasesToCsv(casesList?: LegalCase[]): Promise<{
   totalExported: number
   fileName: string
@@ -873,6 +901,115 @@ export async function exportLegalCasesToCsv(casesList?: LegalCase[]): Promise<{
   document.body.removeChild(a)
   URL.revokeObjectURL(url)
 
+  return { totalExported: rows.length, fileName }
+}
+
+/** 0.0.442 — Exportação XLSX dos casos jurídicos (mesmos dados/recortes do CSV). */
+export async function exportLegalCasesToXlsx(casesList?: LegalCase[]): Promise<{
+  totalExported: number
+  fileName: string
+}> {
+  let cases = casesList
+  if (!cases) {
+    const res = await pb.collection('legal_cases').getFullList<LegalCase>({
+      sort: '-created',
+      expand: 'member',
+    })
+    cases = res
+  }
+
+  const adimplenciaTargets = cases.map((c) => ({
+    key: c.id,
+    memberId: c.member || c.expand?.member?.id,
+    memberObj: c.expand?.member,
+  }))
+  const adimplenciaMap = await batchGetMemberAdimplencia(adimplenciaTargets)
+
+  const statusMap: Record<LegalCaseStatus, string> = {
+    aberto: 'Aberto',
+    acompanhamento: 'Em Acompanhamento',
+    concluido: 'Concluído',
+    arquivado: 'Arquivado',
+  }
+  const tipoMap: Record<LegalCaseTipo, string> = {
+    consulta: 'Consulta',
+    processo: 'Processo',
+  }
+
+  type Row = Record<string, string | number>
+  const rows: Row[] = []
+
+  for (const c of cases) {
+    const member = c.expand?.member
+    const adimp = adimplenciaMap[c.id] || {
+      status: 'nao_calculado',
+      label: 'Não calculado',
+      atrasadosCount: 0,
+    }
+
+    let atendimentosCount = c.eventCount?.atendimentos ?? 0
+    let emailsCount = c.eventCount?.emails ?? 0
+
+    if (c.eventCount === undefined) {
+      try {
+        const events = await pb.collection('legal_case_events').getFullList<LegalCaseEvent>({
+          filter: `case = '${c.id}'`,
+        })
+        atendimentosCount = events.filter((e) => e.tipo === 'atendimento').length
+        emailsCount = events.filter((e) => e.tipo === 'email').length
+      } catch {
+        // ignore
+      }
+    }
+
+    const cpfFormatted = c.member_cpf
+      ? formatCpf(c.member_cpf)
+      : member?.cpf
+        ? formatCpf(member.cpf)
+        : ''
+
+    const dataInclusaoFormatada = c.data_inclusao_original
+      ? new Date(c.data_inclusao_original).toLocaleDateString('pt-BR')
+      : c.created
+        ? new Date(c.created).toLocaleDateString('pt-BR')
+        : ''
+    const dataCriacao = c.created ? new Date(c.created).toLocaleDateString('pt-BR') : ''
+
+    rows.push({
+      'Nome do Associado / Solicitante': c.member_nome || member?.nome || '',
+      CPF: cpfFormatted,
+      Telefone: member?.telefone || '',
+      'E-mail': member?.email || '',
+      'Situação de Adimplência': adimp.label,
+      Tipo: tipoMap[c.tipo] || c.tipo,
+      'Nº do Processo': c.numero_processo || '-',
+      'Assunto / Natureza': c.assunto,
+      Status: statusMap[c.status] || c.status,
+      'Status de Origem': c.status_origem || '',
+      Comarca: c.comarca || '',
+      Fórum: c.forum || '',
+      Vara: c.vara || '',
+      Tribunal: c.tribunal || '',
+      Instância: c.instancia || '',
+      'Parte Adversa': c.adverso || '',
+      'Advogado Parte Adversa': c.adv_adverso || '',
+      'Pasta Matriz': c.pasta_matriz || '',
+      'Data de Inclusão': dataInclusaoFormatada,
+      'Data de Criação': dataCriacao,
+      'Qtd Atendimentos': atendimentosCount,
+      'Qtd E-mails': emailsCount,
+      'Origem Agenda': c.criado_a_partir_da_agenda ? 'Sim' : 'Não',
+      'Registrado Por': c.registrado_por || '',
+    })
+  }
+
+  const dateStr = new Date().toISOString().slice(0, 10)
+  const fileName = `juridico_casos_${dateStr}.xlsx`
+  exportXlsx('juridico_casos_' + dateStr, {
+    name: 'Jurídico',
+    columns: LEGAL_CASE_EXPORT_COLUMNS,
+    rows,
+  })
   return { totalExported: rows.length, fileName }
 }
 

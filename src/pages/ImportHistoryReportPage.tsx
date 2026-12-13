@@ -72,6 +72,7 @@ import {
 import { formatCompetenciaExtenso } from '@/lib/competencia'
 import { formatCpf } from '@/lib/cpf'
 import { cn } from '@/lib/utils'
+import { exportXlsx } from '@/lib/exportXlsx'
 
 export default function ImportHistoryReportPage() {
   const { toast } = useToast()
@@ -400,6 +401,70 @@ export default function ImportHistoryReportPage() {
     }
   }
 
+  // 0.0.442 — Exportar Tabela Principal XLSX (mesmos dados/recortes do CSV)
+  const handleExportMainXlsx = async () => {
+    try {
+      setExportingCsv(true)
+      const allLogs = await getAllImportLogsForExport({
+        tipo: tipoFilter,
+        dataInicio: dataInicio || undefined,
+        dataFim: dataFim || undefined,
+      })
+
+      if (allLogs.length === 0) {
+        toast({
+          title: 'Nenhum registro para exportar',
+          description: 'A lista filtrada está vazia.',
+        })
+        return
+      }
+
+      exportXlsx(`historico_importacoes_${new Date().toISOString().slice(0, 10)}`, {
+        name: 'Histórico',
+        columns: [
+          'Data_Hora',
+          'Tipo_Importacao',
+          'Arquivo',
+          'Operador',
+          'Linhas_Lidas',
+          'Criados',
+          'Atualizados',
+          'Ignorados',
+          'Erros',
+          'Excecoes',
+        ],
+        rows: allLogs.map((item) => ({
+          Data_Hora: item.data_importacao
+            ? new Date(item.data_importacao).toLocaleString('pt-BR')
+            : new Date(item.created).toLocaleString('pt-BR'),
+          Tipo_Importacao: getImportTipoLabel(item.tipo),
+          Arquivo: item.arquivo || '-',
+          Operador: item.operador || '-',
+          Linhas_Lidas: item.linhas_lidas || 0,
+          Criados: item.criados || 0,
+          Atualizados: item.atualizados || 0,
+          Ignorados: item.ignorados || 0,
+          Erros: item.erros || 0,
+          Excecoes: item.excecoes || 0,
+        })),
+      })
+
+      toast({
+        title: 'Exportação Concluída',
+        description: `${allLogs.length} rodadas exportadas (XLS) com sucesso.`,
+      })
+    } catch (err) {
+      console.error('[ImportHistory] Falha ao exportar XLS:', err)
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao exportar',
+        description: 'Não foi possível gerar a exportação XLS.',
+      })
+    } finally {
+      setExportingCsv(false)
+    }
+  }
+
   // Exportar Detalhes da Rodada CSV (drill-down)
   const handleExportDrillCsv = () => {
     if (!selectedLog || filteredDetails.length === 0) return
@@ -429,6 +494,22 @@ export default function ImportHistoryReportPage() {
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
+  }
+
+  // 0.0.442 — Exportar Detalhes da Rodada XLSX (mesmos dados/recortes do CSV)
+  const handleExportDrillXlsx = () => {
+    if (!selectedLog || filteredDetails.length === 0) return
+    const safeName = (selectedLog.arquivo || selectedLog.tipo).replace(/[^a-zA-Z0-9_-]/g, '_')
+    exportXlsx(`detalhes_importacao_${safeName}_${new Date().toISOString().slice(0, 10)}`, {
+      name: 'Detalhes',
+      columns: ['Linha', 'Identificador', 'Tipo', 'Motivo_Detalhado'],
+      rows: filteredDetails.map((item) => ({
+        Linha: item.linha ?? '-',
+        Identificador: item.identificador || '-',
+        Tipo: item.tipo === 'erro' ? 'Erro' : item.tipo || 'Exceção',
+        Motivo_Detalhado: item.motivo || '-',
+      })),
+    })
   }
 
   // Render badge do tipo de importação
@@ -539,6 +620,18 @@ export default function ImportHistoryReportPage() {
           >
             <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
             <span>{exportingCsv ? 'Gerando CSV...' : 'Exportar Tabela CSV'}</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleExportMainXlsx}
+            disabled={loading || totalItems === 0 || exportingCsv}
+            className="h-9 text-xs font-medium bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-50 gap-1.5 shadow-xs"
+          >
+            <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+            <span>{exportingCsv ? 'Gerando XLS...' : 'Exportar Tabela XLS'}</span>
           </Button>
         </div>
       </div>
@@ -921,15 +1014,26 @@ export default function ImportHistoryReportPage() {
                 {selectedLog && renderTipoBadge(selectedLog.tipo)}
               </div>
               {filteredDetails.length > 0 && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleExportDrillCsv}
-                  className="h-8 text-xs text-emerald-800 border-emerald-300 hover:bg-emerald-50 gap-1.5"
-                >
-                  <Download className="h-3.5 w-3.5 text-emerald-600" />
-                  <span>Exportar CSV da Lista</span>
-                </Button>
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleExportDrillCsv}
+                    className="h-8 text-xs text-emerald-800 border-emerald-300 hover:bg-emerald-50 gap-1.5"
+                  >
+                    <Download className="h-3.5 w-3.5 text-emerald-600" />
+                    <span>Exportar CSV da Lista</span>
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleExportDrillXlsx}
+                    className="h-8 text-xs text-emerald-800 border-emerald-300 hover:bg-emerald-50 gap-1.5"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+                    <span>Exportar XLS da Lista</span>
+                  </Button>
+                </div>
               )}
             </div>
             <DialogDescription className="text-xs text-slate-500 mt-1">

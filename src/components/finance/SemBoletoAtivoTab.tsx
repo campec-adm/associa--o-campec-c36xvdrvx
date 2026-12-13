@@ -3,7 +3,8 @@ import { useToast } from '@/hooks/use-toast'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
-import { Printer, RefreshCw, FileWarning, Users } from 'lucide-react'
+import { Printer, RefreshCw, FileWarning, Users, FileSpreadsheet } from 'lucide-react'
+import { exportXlsx } from '@/lib/exportXlsx'
 import {
   listarSemBoletoAtivo,
   regenerarBoletoIndividual,
@@ -106,6 +107,22 @@ export function SemBoletoAtivoTab() {
     } finally {
       setRegenerandoTodos(false)
     }
+  }
+
+  // 0.0.442 — Exportação XLSX (mesmos dados do PDF/tabela)
+  const exportarXlsx = () => {
+    exportXlsx(`sem_boleto_ativo_${MES_PARAM}`, {
+      name: 'Sem boleto ativo',
+      columns: ['Nome', 'CPF', 'Controle', 'Valor', 'E-mail', 'Motivo'],
+      rows: itens.map((it) => ({
+        Nome: it.nome || '',
+        CPF: formatCpf(it.cpf),
+        Controle: it.controle || '',
+        Valor: Number(it.valor || 0),
+        'E-mail': it.email || '',
+        Motivo: it.motivo === 'asaas_cancelada' ? 'Cobrança cancelada' : 'Sem ID de cobrança',
+      })),
+    })
   }
 
   const imprimirPdf = () => {
@@ -211,6 +228,16 @@ export function SemBoletoAtivoTab() {
             >
               <Printer className="h-3.5 w-3.5 text-[#0F3A4D]" />
               Imprimir PDF
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={exportarXlsx}
+              disabled={itens.length === 0}
+              className="h-8 text-xs gap-1.5 border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+              XLS
             </Button>
             <Button
               size="sm"

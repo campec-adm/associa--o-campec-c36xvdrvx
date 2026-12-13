@@ -18,9 +18,12 @@ import {
   ExportCollectionConfig,
   getCollectionCount,
   exportCollectionToCsv,
+  exportCollectionRows,
   COMPETENCIA_MESES_OPTIONS,
   getCompetenciaAnosOptions,
 } from '@/services/dataExport'
+import { exportXlsx, SheetInput } from '@/lib/exportXlsx'
+import { getActiveCompetencia as getActiveCompetenciaExport } from '@/services/dataExport'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -269,6 +272,109 @@ export function DataExportPage() {
     }
   }
 
+  // 0.0.442 — Exportar uma única coleção em XLSX (mesmos dados e filtros do CSV)
+  const handleExportSingleXlsx = async (col: ExportCollectionConfig) => {
+    const state = collectionsState[col.id]
+    if (state?.exporting) return
+
+    setCollectionsState((prev) => ({
+      ...prev,
+      [col.id]: {
+        ...prev[col.id],
+        exporting: true,
+        progressLoaded: 0,
+        progressTotal: prev[col.id]?.count || 0,
+      },
+    }))
+
+    try {
+      const { columns, rows, totalExported } = await exportCollectionRows(
+        col,
+        state?.filters || {},
+        (loaded, total) => {
+          setCollectionsState((prev) => ({
+            ...prev,
+            [col.id]: {
+              ...prev[col.id],
+              progressLoaded: loaded,
+              progressTotal: total,
+            },
+          }))
+        },
+      )
+      const competencia = getActiveCompetenciaExport(state?.filters || {})
+      const dateStr = new Date().toISOString().slice(0, 10)
+      const fileName = competencia
+        ? `backup_${col.collectionName}_${competencia}`
+        : `backup_${col.collectionName}_${dateStr}`
+      exportXlsx(fileName, { name: col.title.slice(0, 31), columns, rows })
+      toast({
+        title: 'Exportação XLS Concluída com Sucesso',
+        description: `Arquivo ${fileName}.xlsx baixado com ${totalExported.toLocaleString('pt-BR')} registros.`,
+      })
+    } catch (err: unknown) {
+      console.error(`Erro ao exportar ${col.id} (XLS):`, err)
+      const msg = err instanceof Error ? err.message : 'Falha na comunicação com o banco.'
+      toast({
+        title: 'Erro na Exportação XLS',
+        description: `Não foi possível exportar a coleção ${col.title}: ${msg}`,
+        variant: 'destructive',
+      })
+    } finally {
+      setCollectionsState((prev) => ({
+        ...prev,
+        [col.id]: {
+          ...prev[col.id],
+          exporting: false,
+        },
+      }))
+    }
+  }
+
+  // 0.0.442 — Exportar TODAS as coleções em um único XLSX (uma aba por coleção)
+  const handleExportAllXlsx = async () => {
+    if (exportAllInProgress) return
+
+    const confirmed = window.confirm(
+      'Deseja exportar todas as coleções do sistema em um único arquivo XLSX (uma aba por coleção), com os filtros ativos de cada coleção?',
+    )
+    if (!confirmed) return
+
+    setExportAllInProgress(true)
+    let totalRecordsCount = 0
+
+    try {
+      const sheets: SheetInput[] = []
+      for (let i = 0; i < EXPORT_COLLECTIONS.length; i++) {
+        const col = EXPORT_COLLECTIONS[i]
+        setExportAllCurrentIndex(i)
+
+        const { columns, rows, totalExported } = await exportCollectionRows(
+          col,
+          collectionsState[col.id]?.filters || {},
+        )
+        totalRecordsCount += totalExported
+        sheets.push({ name: col.title.slice(0, 31), columns, rows })
+      }
+
+      exportXlsx(`backup_completo_${new Date().toISOString().slice(0, 10)}`, sheets)
+      toast({
+        title: 'Backup XLS Concluído!',
+        description: `Arquivo único com ${sheets.length} abas (${totalRecordsCount.toLocaleString('pt-BR')} registros no total).`,
+      })
+    } catch (err: unknown) {
+      console.error('Erro no backup XLSX completo:', err)
+      toast({
+        title: 'Erro no Backup XLS',
+        description: err instanceof Error ? err.message : 'Falha ao gerar o arquivo XLSX.',
+        variant: 'destructive',
+      })
+    } finally {
+      setExportAllInProgress(false)
+      setExportAllCurrentIndex(null)
+    }
+  }
+
   // Exportar todas as coleções em sequência
   const handleExportAll = async () => {
     if (exportAllInProgress) return
@@ -410,6 +516,16 @@ export function DataExportPage() {
                 Exportar Todas as Coleções
               </>
             )}
+          </Button>
+
+          <Button
+            onClick={handleExportAllXlsx}
+            disabled={exportAllInProgress}
+            variant="outline"
+            className="border-emerald-300 text-emerald-800 hover:bg-emerald-50 shadow-sm"
+          >
+            <FileSpreadsheet className="mr-2 h-4 w-4 text-emerald-600" />
+            Todas as Coleções (XLS)
           </Button>
         </div>
       </div>
@@ -676,24 +792,40 @@ export function DataExportPage() {
                 </div>
 
                 {/* Botão de Exportar */}
-                <Button
-                  onClick={() => handleExportSingle(col)}
-                  disabled={state.exporting || exportAllInProgress || state.loadingCount}
-                  variant="outline"
-                  className="w-full text-xs font-semibold border-slate-300 hover:bg-teal-50 hover:text-teal-900 hover:border-teal-400 transition-colors"
-                >
-                  {state.exporting ? (
-                    <>
+                <div className="flex gap-2">
+                  <Button
+                    onClick={() => handleExportSingle(col)}
+                    disabled={state.exporting || exportAllInProgress || state.loadingCount}
+                    variant="outline"
+                    className="flex-1 text-xs font-semibold border-slate-300 hover:bg-teal-50 hover:text-teal-900 hover:border-teal-400 transition-colors"
+                  >
+                    {state.exporting ? (
+                      <>
+                        <RefreshCw className="mr-2 h-3.5 w-3.5 animate-spin" />
+                        Baixando...
+                      </>
+                    ) : (
+                      <>
+                        <Download className="mr-2 h-3.5 w-3.5 text-teal-700" />
+                        Exportar CSV {state.count !== null && `(${state.count})`}
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    onClick={() => handleExportSingleXlsx(col)}
+                    disabled={state.exporting || exportAllInProgress || state.loadingCount}
+                    variant="outline"
+                    title="Exportar XLS (Excel)"
+                    className="text-xs font-semibold border-emerald-300 text-emerald-800 hover:bg-emerald-50 hover:border-emerald-400 transition-colors"
+                  >
+                    {state.exporting ? (
                       <RefreshCw className="mr-2 h-3.5 w-3.5 animate-spin" />
-                      Baixando...
-                    </>
-                  ) : (
-                    <>
-                      <Download className="mr-2 h-3.5 w-3.5 text-teal-700" />
-                      Exportar CSV {state.count !== null && `(${state.count})`}
-                    </>
-                  )}
-                </Button>
+                    ) : (
+                      <FileSpreadsheet className="mr-2 h-3.5 w-3.5 text-emerald-600" />
+                    )}
+                    XLS
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           )

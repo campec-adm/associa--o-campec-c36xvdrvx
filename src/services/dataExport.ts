@@ -917,6 +917,62 @@ function escapeCsvValue(val: unknown): string {
   return `"${str}"`
 }
 
+// 0.0.442 — Busca todas as linhas formatadas de uma coleção (mesma lógica
+// do CSV: filtro ativo, expand de member, fallback e formatters), SEM baixar
+// arquivo. Usada pela exportação XLSX.
+export async function exportCollectionRows(
+  config: ExportCollectionConfig,
+  filterValues: Record<string, string> = {},
+  onProgress?: (loaded: number, total: number) => void,
+): Promise<{ columns: string[]; rows: Record<string, unknown>[]; totalExported: number }> {
+  const filter = buildFilterString(config, filterValues)
+  const batchSize = 500
+  let page = 1
+  let totalItems = 0
+  const allRows: Record<string, unknown>[] = []
+
+  const shouldExpandMember = COLLECTIONS_WITH_MEMBER_EXPAND.has(config.collectionName)
+
+  let hasMore = true
+  while (hasMore) {
+    const res = await pb.collection(config.collectionName).getList(page, batchSize, {
+      filter: filter || undefined,
+      sort: config.defaultSort || '-created',
+      ...(shouldExpandMember ? { expand: 'member' } : {}),
+      requestKey: null,
+    })
+
+    totalItems = res.totalItems
+    allRows.push(...(res.items as Record<string, unknown>[]))
+
+    if (onProgress) {
+      onProgress(allRows.length, totalItems)
+    }
+
+    if (allRows.length >= totalItems || res.items.length < batchSize) {
+      hasMore = false
+    } else {
+      page += 1
+    }
+  }
+
+  await aplicarFallbackMember(config, allRows)
+  if (config.collectionName === 'documents') {
+    await aplicarNomesDocuments(allRows)
+  }
+
+  const rows = allRows.map((row) => {
+    const obj: Record<string, unknown> = {}
+    for (const col of config.columns) {
+      const rawVal = row[col.field]
+      obj[col.label] = col.formatter ? col.formatter(rawVal, row) : rawVal
+    }
+    return obj
+  })
+
+  return { columns: config.columns.map((c) => c.label), rows, totalExported: allRows.length }
+}
+
 // Exporta uma coleção paginada em lotes de 500 até completar
 export async function exportCollectionToCsv(
   config: ExportCollectionConfig,

@@ -1,5 +1,6 @@
 import pb from '@/lib/pocketbase/client'
 import { normalizeCpf } from '@/lib/cpf'
+import { exportXlsx } from '@/lib/exportXlsx'
 import { PaymentMethod } from '@/types/association'
 
 export interface PaymentFileRow {
@@ -1508,4 +1509,52 @@ export function downloadPaymentExceptionsCsv(
   a.click()
   document.body.removeChild(a)
   URL.revokeObjectURL(url)
+}
+
+export function downloadPaymentExceptionsXlsx(
+  exceptions: PaymentExceptionDetail[],
+  fileName: string,
+): void {
+  if (exceptions.length === 0) return
+
+  const cleanName = fileName.replace(/\.[^/.]+$/, '')
+  const dateStr = new Date().toISOString().slice(0, 10)
+
+  exportXlsx(`excecoes_baixa_${cleanName}_${dateStr}`, [
+    {
+      name: 'Exceções',
+      columns: [
+        'Linha',
+        'CPF',
+        'Nome_Associado',
+        'mesReferencia',
+        'valorMensal',
+        'Valor_Esperado',
+        'Diferenca',
+        'datapagamento',
+        'CODIGO',
+        'Origem_Forma',
+        'Tipo_Excecao',
+        'Motivo_Detalhado',
+      ],
+      rows: exceptions.map((e) => {
+        const codeNorm = e.codigo ? mapPaymentCodeToMethod(e.codigo).codeNorm : ''
+        const origLabel = e.origemLabel || (e.codigo ? mapPaymentCodeToMethod(e.codigo).label : '')
+        return {
+          Linha: e.lineIndex,
+          CPF: e.cpf,
+          Nome_Associado: e.nomeAssociado || '',
+          mesReferencia: e.mesReferencia,
+          valorMensal: e.valorPago ? e.valorPago.toFixed(2) : '0,00',
+          Valor_Esperado: e.valorEsperado !== undefined ? e.valorEsperado.toFixed(2) : '',
+          Diferenca: e.diferencaValor !== undefined ? e.diferencaValor.toFixed(2) : '',
+          datapagamento: e.dataPagamento || '',
+          CODIGO: codeNorm,
+          Origem_Forma: origLabel,
+          Tipo_Excecao: e.tipoLabel,
+          Motivo_Detalhado: e.motivo,
+        }
+      }),
+    },
+  ])
 }

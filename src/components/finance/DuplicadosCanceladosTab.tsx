@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/hooks/use-toast'
 import { printDedicatedHtml } from '@/lib/printHelper'
+import { exportXlsx, SheetInput } from '@/lib/exportXlsx'
 import {
   getDuplicadosCanceladosRelatorio,
   getDuplicadosDiagnostico,
@@ -297,6 +298,58 @@ export function DuplicadosCanceladosTab() {
     URL.revokeObjectURL(url)
   }
 
+  const exportarXlsx = () => {
+    if (!rel) return
+    const toRow = (it: DuplicadoCanceladoItem | PendenteOrfaoItem, origem: string) => ({
+      Associado: it.nome || '(sem nome)',
+      'CPF/CNPJ': it.cpf_cnpj,
+      'Valor (BRL)': it.valor.toFixed(2).replace('.', ','),
+      Vencimento: it.vencimento || '',
+      'Status Asaas': it.status_asaas || '',
+      Criação: it.data_criacao || '',
+      'ID Cobrança': it.cobranca_id,
+      'Origem do dado': origem,
+    })
+    const sheets: SheetInput[] = [
+      {
+        name: 'Duplicados Cancelados',
+        columns: [
+          'Associado',
+          'CPF/CNPJ',
+          'Valor (BRL)',
+          'Vencimento',
+          'Status Asaas',
+          'Criação',
+          'ID Cobrança',
+          'Origem do dado',
+        ],
+        rows: rel.itens.map((it) =>
+          toRow(
+            it,
+            it.origem === 'cache' ? 'cache' : it.origem === 'asaas' ? 'Asaas' : 'sem detalhe',
+          ),
+        ),
+      },
+    ]
+    if (diag && diag.pendentes.length > 0) {
+      sheets.push({
+        name: 'Pendentes no Asaas',
+        columns: [
+          'Associado',
+          'CPF/CNPJ',
+          'Valor (BRL)',
+          'Vencimento',
+          'Status Asaas',
+          'Criação',
+          'ID Cobrança',
+          'Origem do dado',
+        ],
+        rows: diag.pendentes.map((it) => toRow(it, 'pendente órfã')),
+      })
+    }
+    exportXlsx(`duplicados-cancelados-asaas-${rel.trilha.competencia}`, sheets)
+  }
+
   const itens = rel?.itens || []
   const pendentes = diag?.pendentes || []
 
@@ -336,12 +389,24 @@ export function DuplicadosCanceladosTab() {
           <Button
             variant="outline"
             size="sm"
+            type="button"
             onClick={exportarCsv}
             disabled={!rel || loading}
             className="h-8 text-xs gap-1.5 border-slate-300 text-slate-700 hover:bg-slate-50"
           >
             <FileSpreadsheet className="h-3.5 w-3.5" />
             Exportar CSV
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            onClick={exportarXlsx}
+            disabled={!rel || loading}
+            className="h-8 text-xs gap-1.5 border-slate-300 text-slate-700 hover:bg-slate-50"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            Exportar XLS
           </Button>
         </div>
       </div>
