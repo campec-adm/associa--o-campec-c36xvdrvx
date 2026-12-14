@@ -1,13 +1,16 @@
 /// <reference path="../pb_data/types.d.ts" />
 
 /**
- * One-shot onBootstrap — reprocessa a fila unmatched_asaas_payments ao deployar
- * (limpeza do estoque antigo pré-0.0.314).
+ * One-shot onBootstrap — reprocessa a fila unmatched_asaas_payments ao deployar.
  *
- * IDEMPOTÊNCIA (padrão do projeto): chave mestra 'reprocess_unmatched_pre0314_v1'
- * em system_notifications.dados_json — gravada somente quando o reprocessamento
- * completa; enquanto não gravada, a fila pendente é reprocessada a cada boot
- * (seguro: as regras são idempotentes).
+ * v2 (0.0.444): reexecuta a fila uma vez após a correção do endpoint
+ * reprocessar_unmatched_asaas.js (GoError "Invalid module" no require local),
+ * para conciliar o registro da Raissa (pay_0_r1y507ih8ni1xh) que ficou
+ * pendente porque o endpoint nunca chegou a rodar com sucesso.
+ *
+ * IDEMPOTÊNCIA (padrão do projeto): chave mestra em system_notifications.dados_json
+ * — gravada somente quando o reprocessamento completa; enquanto não gravada, a
+ * fila pendente é reprocessada a cada boot (seguro: as regras são idempotentes).
  *
  * Regra de escopo PocketBase JSVM (goja): declarações de nível-topo NÃO são visíveis
  * dentro de callbacks do pool de VM separado, e require() NÃO está disponível dentro
@@ -19,7 +22,7 @@ onBootstrap((e) => {
   e.next()
   try {
     const app = $app
-    const CHAVE = 'reprocess_unmatched_pre0314_v1'
+    const CHAVE = 'reprocess_unmatched_pre0314_v2'
 
     // Idempotência mestra
     try {
@@ -479,6 +482,16 @@ onBootstrap((e) => {
 
       for (let i = 0; i < queueRecords.length; i++) {
         const qRec = queueRecords[i]
+        console.log(
+          '[reprocess-unmatched] registro ' +
+            qRec.id +
+            ' cpf=' +
+            (qRec.getString('customer_cpf') || '') +
+            ' valor=' +
+            qRec.getFloat('valor') +
+            ' status=' +
+            qRec.getString('status'),
+        )
         const rawPayloadStr = qRec.getString('raw_payload')
         let rawPayload = null
         try {
