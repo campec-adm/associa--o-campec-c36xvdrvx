@@ -449,7 +449,7 @@ export async function getPendingNotifications(options?: {
         )
       } else if (isAnalista) {
         sysFilterParts.push(
-          "(destinatario_perfil = 'analista' || destinatario_perfil = 'todos' || destinatario_perfil = '' || destinatario_perfil = null)",
+          "(destinatario_perfil = 'analista' || destinatario_perfil = 'atendente' || destinatario_perfil = 'todos' || destinatario_perfil = '' || destinatario_perfil = null)",
         )
       } else if (isAtendente) {
         sysFilterParts.push(
