@@ -133,8 +133,8 @@ export default function BenefitsPage() {
   >('todos')
   const [requestSearch, setRequestSearch] = useState('')
 
-  // Permissão de Atendente para triagem
-  const isAtendente = perfil === 'atendente' || perfil === 'admin'
+  // Permissão de Atendente para triagem (o analista acumula o operacional do atendente)
+  const isAtendente = perfil === 'atendente' || perfil === 'analista' || perfil === 'admin'
   // Permissão da Diretoria para 1ª e 2ª Aprovações
   const isDiretorOrAdmin = perfil === 'admin' || diretoriaInfo.isDiretoria
 
