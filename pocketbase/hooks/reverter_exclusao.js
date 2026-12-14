@@ -3,6 +3,12 @@
 // dentro de uma transação garantida e registra o operador que reverteu.
 // POST /backend/v1/excluidos/reverter
 // Body: { excluidoId: string }
+//
+// 0.0.445 — a cópia do cadastro ficou COMPLETA (endereço, banco, dtanasc, etc.
+// copiados do arquivo de excluidos, sem placeholder) e a reversão grava trilha
+// em system_notifications resumindo os campos copiados. Regra do caso Raissa
+// (CPF 48886069863): dtanasc NUNCA recebe a data da reversão — se o arquivo
+// não tiver a data de nascimento, fica vazio em vez da data do dia.
 routerAdd('POST', '/backend/v1/excluidos/reverter', (e) => {
   const authUser = e.auth
   if (!authUser) {
@@ -124,6 +130,8 @@ routerAdd('POST', '/backend/v1/excluidos/reverter', (e) => {
       memberRec.set('NumCtrlConsigrio', excluidoRecord.getString('NumCtrlConsigrio'))
       memberRec.set('captacao', excluidoRecord.getString('captacao'))
 
+      // vinculo: se o arquivo não trouxer, 'associado' é o valor de negócio padrão
+      // (regra 0.0.445) — não é placeholder de dados, é valor de vínculo.
       const vinculo = excluidoRecord.getString('vinculo')
       if (vinculo) {
         memberRec.set('vinculo', vinculo)
@@ -158,6 +166,98 @@ routerAdd('POST', '/backend/v1/excluidos/reverter', (e) => {
 
       // 4. Remover de excluidos
       txApp.delete(excluidoRecord)
+
+      // 5. Trilha de auditoria em system_notifications (0.0.445): resume os campos
+      // copiados do arquivo — serve de evidência de que a reversão saiu COMPLETA
+      // (padrão de chave idempotente 'reversao_<id do excluido>').
+      try {
+        const camposCopiados = [
+          'endereco',
+          'numero',
+          'bairro',
+          'compl',
+          'cidade',
+          'estado',
+          'cep',
+          'banco',
+          'agencia',
+          'dgagen',
+          'conta',
+          'dgconta',
+          'formadesconto',
+          'dtanasc',
+          'categoria',
+          'direito_seguro',
+          'NUAvebcSCC',
+          'NumCtrlConsigrio',
+          'captacao',
+          'adesao',
+          'valormensal',
+          'vinculo',
+        ]
+        const resumoCampos = {}
+        for (let c = 0; c < camposCopiados.length; c++) {
+          const campo = camposCopiados[c]
+          let valor = ''
+          try {
+            valor = excluidoRecord.getString(campo)
+          } catch (errCampo) {
+            try {
+              valor = String(excluidoRecord.getInt(campo))
+            } catch (errCampo2) {
+              valor = ''
+            }
+          }
+          resumoCampos[campo] = valor || '(vazio)'
+        }
+        const chaveIdem = 'reversao_' + excluidoId
+        let jaExiste = false
+        try {
+          const existentes = txApp.findRecordsByFilter(
+            'system_notifications',
+            "tipo = 'migracao' && dados_json ~ '" + chaveIdem + "'",
+            '-created',
+            1,
+            0,
+          )
+          if (existentes && existentes.length > 0) jaExiste = true
+        } catch (errIdem) {}
+        if (!jaExiste) {
+          const colNotif = txApp.findCollectionByNameOrId('system_notifications')
+          const notif = new Record(colNotif)
+          notif.set('tipo', 'migracao')
+          notif.set('titulo', 'Reversão de Exclusão — cadastro completo copiado (0.0.445)')
+          notif.set(
+            'mensagem',
+            'Associado ' +
+              excluidoRecord.getString('nome') +
+              ' (CPF ' +
+              cpf +
+              ', controle ' +
+              controle +
+              ') reintegrado — member ' +
+              restoredMemberId +
+              '. Endereço/banco/dtanasc copiados do arquivo de excluídos (22 campos).',
+          )
+          notif.set('detalhe', '')
+          notif.set('link', '/associados/' + restoredMemberId)
+          notif.set('lida', false)
+          notif.set('destinatario_perfil', 'admin')
+          notif.set('dados_json', {
+            chave_idempotencia: chaveIdem,
+            member_id: restoredMemberId,
+            excluido_id: excluidoId,
+            cpf: cpf,
+            controle: controle,
+            operador: operadorNome,
+            campos_copiados: resumoCampos,
+          })
+          txApp.save(notif)
+          console.log('[reverter_exclusao] trilha 0.0.445 gravada: ' + chaveIdem)
+        }
+      } catch (trilhaErr) {
+        console.warn('[reverter_exclusao] falha ao gravar trilha 0.0.445: ' + trilhaErr)
+      }
     })
 
     return e.json(200, {
