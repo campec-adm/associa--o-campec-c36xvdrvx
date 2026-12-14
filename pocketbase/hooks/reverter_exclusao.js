@@ -9,6 +9,14 @@
 // em system_notifications resumindo os campos copiados. Regra do caso Raissa
 // (CPF 48886069863): dtanasc NUNCA recebe a data da reversão — se o arquivo
 // não tiver a data de nascimento, fica vazio em vez da data do dia.
+//
+// 0.0.446 — após criar o member, relinkar os documents órfãos: na exclusão o
+// hook excluir_associado.js NÃO apaga os documents, apenas limpa o campo
+// `member` (cpf_titular fica intacto). Aqui, todos os registros de documents
+// com cpf_titular = CPF do reintegrado e member vazio voltam a apontar para o
+// member novo, dentro da mesma transação. dependents NÃO é tocado (chaveado
+// por cpf_titular, nunca se perde). A quantidade de documents religados entra
+// na trilha do sino (dados_json.documents_religados).
 routerAdd('POST', '/backend/v1/excluidos/reverter', (e) => {
   const authUser = e.auth
   if (!authUser) {
@@ -148,7 +156,37 @@ routerAdd('POST', '/backend/v1/excluidos/reverter', (e) => {
       txApp.save(memberRec)
       restoredMemberId = memberRec.id
 
-      // 3. Se havia pedido de exclusão do portal vínculado, reabrir como aprovada_2
+      // 3. Relinkar documents órfãos (0.0.446): documents do CPF do reintegrado
+      //    que ficaram sem member na exclusão voltam a apontar para o member novo.
+      //    Listagem via findRecordsByFilter com sort/limit/offset explícitos (JSVM).
+      let docsReligados = 0
+      if (cpf) {
+        try {
+          const orfaos = txApp.findRecordsByFilter(
+            'documents',
+            "cpf_titular = '" + cpf + "' && member = ''",
+            '-created',
+            0,
+            0,
+          )
+          for (let d = 0; d < orfaos.length; d++) {
+            try {
+              const docRec = txApp.findRecordById('documents', orfaos[d].id)
+              docRec.set('member', restoredMemberId)
+              txApp.save(docRec)
+              docsReligados++
+            } catch (errDoc) {
+              console.warn(
+                '[reverter_exclusao] falha ao relinkar document ' + orfaos[d].id + ': ' + errDoc,
+              )
+            }
+          }
+        } catch (errOrfaos) {
+          console.warn('[reverter_exclusao] falha ao listar documents órfãos: ' + errOrfaos)
+        }
+      }
+
+      // 4. Se havia pedido de exclusão do portal vínculado, reabrir como aprovada_2
       //    (antes da efetivação) para que os anexos sigam disponíveis na fila.
       const solId = excluidoRecord.getString('solicitacao_id')
       if (solId) {
@@ -164,12 +202,12 @@ routerAdd('POST', '/backend/v1/excluidos/reverter', (e) => {
         }
       }
 
-      // 4. Remover de excluidos
+      // 5. Remover de excluidos
       txApp.delete(excluidoRecord)
 
-      // 5. Trilha de auditoria em system_notifications (0.0.445): resume os campos
-      // copiados do arquivo — serve de evidência de que a reversão saiu COMPLETA
-      // (padrão de chave idempotente 'reversao_<id do excluido>').
+      // 6. Trilha de auditoria em system_notifications (0.0.445/0.0.446): resume os
+      // campos copiados do arquivo e a quantidade de documents religados — evidência
+      // de que a reversão saiu COMPLETA (chave idempotente 'reversao_<id do excluido>').
       try {
         const camposCopiados = [
           'endereco',
@@ -226,7 +264,7 @@ routerAdd('POST', '/backend/v1/excluidos/reverter', (e) => {
           const colNotif = txApp.findCollectionByNameOrId('system_notifications')
           const notif = new Record(colNotif)
           notif.set('tipo', 'migracao')
-          notif.set('titulo', 'Reversão de Exclusão — cadastro completo copiado (0.0.445)')
+          notif.set('titulo', 'Reversão de Exclusão — cadastro completo copiado (0.0.446)')
           notif.set(
             'mensagem',
             'Associado ' +
@@ -237,7 +275,9 @@ routerAdd('POST', '/backend/v1/excluidos/reverter', (e) => {
               controle +
               ') reintegrado — member ' +
               restoredMemberId +
-              '. Endereço/banco/dtanasc copiados do arquivo de excluídos (22 campos).',
+              '. Endereço/banco/dtanasc copiados do arquivo de excluídos (22 campos). Documents religados: ' +
+              docsReligados +
+              '.',
           )
           notif.set('detalhe', '')
           notif.set('link', '/associados/' + restoredMemberId)
@@ -251,12 +291,13 @@ routerAdd('POST', '/backend/v1/excluidos/reverter', (e) => {
             controle: controle,
             operador: operadorNome,
             campos_copiados: resumoCampos,
+            documents_religados: docsReligados,
           })
           txApp.save(notif)
-          console.log('[reverter_exclusao] trilha 0.0.445 gravada: ' + chaveIdem)
+          console.log('[reverter_exclusao] trilha 0.0.446 gravada: ' + chaveIdem)
         }
       } catch (trilhaErr) {
-        console.warn('[reverter_exclusao] falha ao gravar trilha 0.0.445: ' + trilhaErr)
+        console.warn('[reverter_exclusao] falha ao gravar trilha 0.0.446: ' + trilhaErr)
       }
     })
 
