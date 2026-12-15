@@ -17,6 +17,21 @@
 // member novo, dentro da mesma transação. dependents NÃO é tocado (chaveado
 // por cpf_titular, nunca se perde). A quantidade de documents religados entra
 // na trilha do sino (dados_json.documents_religados).
+//
+// 0.0.453 — antes de apagar o registro de excluidos, os anexos guardados NA
+// PRÓPRIA ficha do excluído são migrados para a pasta de documents do
+// reintegrado (member + cpf_titular preenchidos), DENTRO da mesma transação:
+//  - documento (file) e assinatura (file) — pedido do portal arquivado na
+//    efetivação (excluir_associado.js Etapa 3): viram documents 'Pedido de
+//    Exclusão' na pasta Exclusões;
+//  - ficha_pdf (file) — snapshot PDF gerado no envio do pedido: vira document
+//    'Ficha de Exclusão' na pasta Exclusões (mesmo padrão do backfill 0178);
+//  - documento_extra[] (lista de arquivos da importação em lote, migration
+//    0166): cada arquivo vira um document 'Outro' na pasta Exclusões, com a
+//    descrição/data/registrado_por do último lote arquivado na ficha.
+// Campo vazio é pulado sem erro; a contagem entra na trilha do sino
+// (dados_json.anexos_migrados). O registro de excluidos só é apagado DEPOIS
+// da migração dos anexos, na mesma transação — nada se perde no PocketBase.
 routerAdd('POST', '/backend/v1/excluidos/reverter', (e) => {
   const authUser = e.auth
   if (!authUser) {
@@ -202,12 +217,197 @@ routerAdd('POST', '/backend/v1/excluidos/reverter', (e) => {
         }
       }
 
-      // 5. Remover de excluidos
+      // 4.5 Migrar anexos da própria ficha de excluído (0.0.453) — ANTES do
+      //     delete, senão os arquivos gravados no registro (documento,
+      //     assinatura, ficha_pdf, documento_extra[]) se perdem no storage.
+      //     Cada anexo vira um registro em documents (pasta 'Exclusões'), com
+      //     member e cpf_titular do reintegrado, dentro da MESMA transação.
+      //     Anexo vazio/ilegível é pulado sem erro (regra do usuário).
+      let anexosMigrados = 0
+      const nomeExcluido = excluidoRecord.getString('nome')
+      const fsysAnexos = txApp.newFilesystem()
+      const copiarAnexoParaDocuments = (
+        campoOrigem,
+        filename,
+        tipoDoc,
+        descricao,
+        dataDocumento,
+        registradoPor,
+        chaveAnexo,
+      ) => {
+        const nomeArq = filename ? String(filename).trim() : ''
+        if (!nomeArq || nomeArq === 'null' || nomeArq === 'undefined') return
+        try {
+          const sourceKey = excluidoRecord.baseFilesPath() + '/' + nomeArq
+          const reader = fsysAnexos.getReader(sourceKey)
+
+          // Leitura BINÁRIA em chunks (mesmo padrão do excluir_associado.js):
+          // toString corrompe imagens/PDFs.
+          const chunks = []
+          let total = 0
+          for (let guard = 0; guard < 4096; guard++) {
+            const buf = new Uint8Array(65536)
+            let n = 0
+            try {
+              n = reader.read(buf)
+            } catch (_) {
+              break
+            }
+            if (!n || n <= 0) break
+            chunks.push({ buf: buf, n: n })
+            total += n
+            if (n < 65536) break
+          }
+          reader.close()
+          if (total <= 0) return
+
+          const bytes = new Array(total)
+          let off = 0
+          for (let ci = 0; ci < chunks.length; ci++) {
+            const ch = chunks[ci]
+            for (let b = 0; b < ch.n; b++) bytes[off + b] = ch.buf[b]
+            off += ch.n
+          }
+          const fileObj = $filesystem.fileFromBytes(bytes, nomeArq)
+          fileObj.name = nomeArq
+          fileObj.originalName = nomeArq
+
+          const docColAnexo = txApp.findCollectionByNameOrId('documents')
+          const docAnexo = new Record(docColAnexo)
+          docAnexo.set('member', restoredMemberId)
+          docAnexo.set('cpf_titular', cpf)
+          docAnexo.set('tipo', tipoDoc)
+          docAnexo.set('pasta', 'Exclusões')
+          docAnexo.set('registro_vinculado', chaveAnexo)
+          docAnexo.set('nome_origem', nomeArq)
+          docAnexo.set('descricao', descricao)
+          if (dataDocumento) docAnexo.set('data_documento', dataDocumento)
+          if (registradoPor) docAnexo.set('registrado_por', registradoPor)
+          docAnexo.set('arquivo', fileObj)
+          txApp.save(docAnexo)
+          anexosMigrados++
+        } catch (anexoErr) {
+          console.warn(
+            '[reverter_exclusao] falha ao migrar anexo ' +
+              campoOrigem +
+              ' (' +
+              nomeArq +
+              '): ' +
+              anexoErr,
+          )
+        }
+      }
+
+      const sufixoDesc = ' — migrado do arquivo de excluídos na reversão (v0.0.453)'
+      const registradoPorReversao = operadorNome + ' (Reversão de Exclusão)'
+
+      // ficha_pdf — Ficha de Pedido de Exclusão em PDF (snapshot do envio)
+      try {
+        copiarAnexoParaDocuments(
+          'ficha_pdf',
+          excluidoRecord.getString('ficha_pdf'),
+          'Ficha de Exclusão',
+          'Ficha de Exclusão — ' +
+            nomeExcluido +
+            ' (CPF ' +
+            cpf +
+            ', controle ' +
+            controle +
+            ')' +
+            sufixoDesc,
+          excluidoRecord.getString('data_exclusao'),
+          registradoPorReversao,
+          'reversao_' + excluidoId + '_ficha_pdf',
+        )
+      } catch (errFicha) {
+        console.warn('[reverter_exclusao] falha ao migrar ficha_pdf: ' + errFicha)
+      }
+
+      // documento — foto do documento anexada ao pedido de exclusão
+      try {
+        copiarAnexoParaDocuments(
+          'documento',
+          excluidoRecord.getString('documento'),
+          'Outro',
+          'Documento (pedido de exclusão) — ' + nomeExcluido + ' (CPF ' + cpf + ')' + sufixoDesc,
+          excluidoRecord.getString('data_exclusao'),
+          registradoPorReversao,
+          'reversao_' + excluidoId + '_documento',
+        )
+      } catch (errDocAnexo) {
+        console.warn('[reverter_exclusao] falha ao migrar documento: ' + errDocAnexo)
+      }
+
+      // assinatura — assinatura do pedido de exclusão
+      try {
+        copiarAnexoParaDocuments(
+          'assinatura',
+          excluidoRecord.getString('assinatura'),
+          'Outro',
+          'Assinatura (pedido de exclusão) — ' + nomeExcluido + ' (CPF ' + cpf + ')' + sufixoDesc,
+          excluidoRecord.getString('data_exclusao'),
+          registradoPorReversao,
+          'reversao_' + excluidoId + '_assinatura',
+        )
+      } catch (errAssin) {
+        console.warn('[reverter_exclusao] falha ao migrar assinatura: ' + errAssin)
+      }
+
+      // documento_extra[] — digitalizações arquivadas por importação em lote
+      // (migration 0166), com data/descrição/registrado_por do último lote.
+      try {
+        let extras = []
+        try {
+          const rawExtras = excluidoRecord.get('documento_extra')
+          if (rawExtras) {
+            if (typeof rawExtras === 'string') {
+              extras.push(rawExtras)
+            } else {
+              for (let ix = 0; ix < rawExtras.length; ix++) extras.push(String(rawExtras[ix]))
+            }
+          }
+        } catch (errRawExtras) {
+          const single = excluidoRecord.getString('documento_extra')
+          if (single) extras.push(single)
+        }
+        if (extras.length > 0) {
+          const descExtra = excluidoRecord.getString('documento_extra_descricao')
+          const dataExtra = excluidoRecord.getString('documento_extra_data')
+          const porExtra = excluidoRecord.getString('documento_extra_registrado_por')
+          for (let ei = 0; ei < extras.length; ei++) {
+            copiarAnexoParaDocuments(
+              'documento_extra[' + ei + ']',
+              extras[ei],
+              'Outro',
+              'Documento extra' +
+                (descExtra ? ' — ' + descExtra : '') +
+                ' — ' +
+                nomeExcluido +
+                ' (CPF ' +
+                cpf +
+                ')' +
+                sufixoDesc,
+              dataExtra,
+              porExtra || registradoPorReversao,
+              'reversao_' + excluidoId + '_extra_' + ei,
+            )
+          }
+        }
+      } catch (errExtras) {
+        console.warn('[reverter_exclusao] falha ao migrar documento_extra: ' + errExtras)
+      }
+
+      try {
+        fsysAnexos.close()
+      } catch (_) {}
+
+      // 5. Remover de excluidos — só AGORA, depois de migrar os anexos
       txApp.delete(excluidoRecord)
 
-      // 6. Trilha de auditoria em system_notifications (0.0.445/0.0.446): resume os
-      // campos copiados do arquivo e a quantidade de documents religados — evidência
-      // de que a reversão saiu COMPLETA (chave idempotente 'reversao_<id do excluido>').
+      // 6. Trilha de auditoria em system_notifications (0.0.445/0.0.446/0.0.453):
+      // resume os campos copiados, a quantidade de documents religados e a de
+      // anexos migrados da ficha — evidência de que a reversão saiu COMPLETA
+      // (chave idempotente 'reversao_<id do excluido>').
       try {
         const camposCopiados = [
           'endereco',
@@ -264,11 +464,11 @@ routerAdd('POST', '/backend/v1/excluidos/reverter', (e) => {
           const colNotif = txApp.findCollectionByNameOrId('system_notifications')
           const notif = new Record(colNotif)
           notif.set('tipo', 'migracao')
-          notif.set('titulo', 'Reversão de Exclusão — cadastro completo copiado (0.0.446)')
+          notif.set('titulo', 'Reversão de Exclusão — cadastro completo copiado (0.0.453)')
           notif.set(
             'mensagem',
             'Associado ' +
-              excluidoRecord.getString('nome') +
+              nomeExcluido +
               ' (CPF ' +
               cpf +
               ', controle ' +
@@ -277,6 +477,8 @@ routerAdd('POST', '/backend/v1/excluidos/reverter', (e) => {
               restoredMemberId +
               '. Endereço/banco/dtanasc copiados do arquivo de excluídos (22 campos). Documents religados: ' +
               docsReligados +
+              '. Anexos migrados para documents: ' +
+              anexosMigrados +
               '.',
           )
           notif.set('detalhe', '')
@@ -292,12 +494,13 @@ routerAdd('POST', '/backend/v1/excluidos/reverter', (e) => {
             operador: operadorNome,
             campos_copiados: resumoCampos,
             documents_religados: docsReligados,
+            anexos_migrados: anexosMigrados,
           })
           txApp.save(notif)
-          console.log('[reverter_exclusao] trilha 0.0.446 gravada: ' + chaveIdem)
+          console.log('[reverter_exclusao] trilha 0.0.453 gravada: ' + chaveIdem)
         }
       } catch (trilhaErr) {
-        console.warn('[reverter_exclusao] falha ao gravar trilha 0.0.446: ' + trilhaErr)
+        console.warn('[reverter_exclusao] falha ao gravar trilha 0.0.453: ' + trilhaErr)
       }
     })
 
