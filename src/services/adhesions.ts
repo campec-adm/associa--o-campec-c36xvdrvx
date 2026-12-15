@@ -314,7 +314,7 @@ export async function approveAdhesionRequest(
   userName: string,
   observacao?: string,
   valormensal?: number,
-): Promise<{ memberId: string }> {
+): Promise<{ memberId: string; billingError?: string }> {
   const cleanCpf = normalizeCpf(request.cpf)
 
   // 1. Definir regra do direito_seguro:
@@ -533,11 +533,38 @@ export async function approveAdhesionRequest(
         body: { member_id: finalMemberId },
       })
     } catch (billErr) {
-      console.warn('Aviso: falha ao processar cobrança imediata de adesão:', billErr)
+      // FALHA NUNCA MAIS SILENCIOSA (0.0.452):
+      // - surfaced para a tela via return (aviso em destaque no modal de homologação)
+      // - notificação no sino (system_notifications) para diretoria/admin,
+      //   para que a cobrança de adesão pendente seja reprocessada manualmente.
+      const msgErro =
+        billErr && typeof (billErr as { message?: unknown }).message === 'string'
+          ? (billErr as { message: string }).message
+          : 'Erro desconhecido'
+      console.error('FALHA ao processar cobrança imediata de adesão:', billErr)
+      try {
+        await createSystemNotification({
+          tipo: 'adhesion',
+          titulo: `Cobrança de Adesão FALHOU — ${request.nome}`,
+          mensagem: `O boleto de adesão NÃO foi gerado no Asaas (falha na chamada de cobrança após a homologação). Reprocessar em /adesoes ou aguardar regeneração. Erro: ${msgErro}`,
+          detalhe: `Homologação por ${userName} em ${new Date().toLocaleString('pt-BR')}`,
+          link: `/adesoes?ficha=${request.id}`,
+          destinatario_perfil: 'diretoria',
+          registro_id: request.id,
+          estagio: 'cobranca_falhou',
+          dados_json: {
+            member_id: finalMemberId,
+            acao: 'reprocessar_cobranca_adesao',
+          },
+        })
+      } catch (notifErr) {
+        console.error('Falha ao criar notificação de cobrança de adesão falhada:', notifErr)
+      }
+      return { memberId: finalMemberId, billingError: msgErro }
     }
   }
 
-  return { memberId: finalMemberId }
+  return { memberId: finalMemberId, billingError: undefined }
 }
 
 /**

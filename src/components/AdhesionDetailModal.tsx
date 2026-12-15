@@ -289,11 +289,26 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
         .filter((s) => s.trim().length > 0)
         .map((s) => s.trim())
         .join(' | ')
-      await approveAdhesionRequest(request, userName, obsHomologacao, Number(valorMensal) || 105)
+      const resultado = await approveAdhesionRequest(
+        request,
+        userName,
+        obsHomologacao,
+        Number(valorMensal) || 105,
+      )
       toast({
         title: 'Ficha Homologada com Sucesso!',
         description: `O associado ${request.nome} foi devidamente gravado na base do sistema.`,
       })
+      // Aviso VISÍVEL quando a cobrança de adesão falha após a homologação (0.0.452) —
+      // nunca mais silencioso: toast em destaque + notificação já registrada no sino.
+      if (resultado?.billingError) {
+        toast({
+          title: '⚠️ ATENÇÃO: Cobrança de adesão NÃO foi gerada',
+          description: `A ficha foi homologada, mas a cobrança do boleto de adesão de ${request.nome} falhou no Asaas (${resultado.billingError}). A falha foi registrada no sino — reprocesse a cobrança em /adesoes.`,
+          variant: 'destructive',
+          duration: 15000,
+        })
+      }
       setObservacaoEtapa('')
       onSuccess()
       onClose()
