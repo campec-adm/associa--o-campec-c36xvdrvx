@@ -348,6 +348,14 @@ export const MatrizPermissoesPage: React.FC = () => {
         coluna marca/desmarca todos os menus daquele usuário. Admin sempre tem acesso total (coluna
         travada). As mudanças valem para os usuários após recarregar a página.
       </p>
+      <p className="text-xs text-slate-400">
+        Aprovação de adesão (1ª Aprovação e 2ª Aprovação/Homologação em /adesoes): autorizada aos
+        perfis <span className="font-semibold text-slate-500">Analista</span>,{' '}
+        <span className="font-semibold text-slate-500">Diretor</span> e{' '}
+        <span className="font-semibold text-slate-500">Admin</span>, independentemente da matriz de
+        menus (que controla apenas o acesso às telas). As demais ações — exclusão, estorno,
+        configurações — permanecem fechadas ao Analista.
+      </p>
     </div>
   )
 }
