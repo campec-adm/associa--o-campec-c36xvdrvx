@@ -13,6 +13,7 @@ export interface SystemNotificationRecord {
   link?: string
   lida?: boolean
   destinatario_perfil?: string
+  lida_por?: string[]
   dados_json?: Record<string, unknown> | string
   created: string
   updated: string
@@ -170,7 +171,7 @@ export async function resolveSystemNotifications(options: {
  * - Adesões:
  *   * 'pendente': no sino do ATENDENTE (e Admin). Quando atendente revisa, some do atendente!
  *   * 'revisada': no sino do ANALISTA e ADMIN (1ª Aprovação).
- *   * 'aprovada_1': no sino do ADMIN (Homologação final).
+ *   * 'aprovada_1': no sino do ADMIN e do ANALISTA (Homologação / 2ª Aprovação).
  *
  * - Benefícios:
  *   * 'pendente' + sem triagem/triagem pendente: no sino do ATENDENTE (e Admin). Quando triagem conclui, some do atendente!
@@ -216,7 +217,7 @@ export async function getPendingNotifications(options?: {
         "status = 'pendente' || status = 'revisada' || status = 'aprovada_1'",
       )
     } else if (isAnalista) {
-      adhesionFilterParts.push("status = 'revisada'")
+      adhesionFilterParts.push("status = 'revisada' || status = 'aprovada_1'")
     } else if (isAtendente) {
       adhesionFilterParts.push("status = 'pendente'")
     }
@@ -438,25 +439,35 @@ export async function getPendingNotifications(options?: {
     }
   }
 
-  // 5. Buscar notificações em system_notifications filtradas pelo perfil do usuário
+  // 5. Buscar notificações em system_notifications filtradas pelo perfil do usuário.
+  // Leitura POR PERFIL (0.0.457): 'lida' é global e não é mais consumida no filtro do sino —
+  // o campo lida_por (select múltiplo, migration 0189) guarda os perfis que já leram.
+  // - Perfil não listado em lida_por => não lida para esse perfil (aparece no sino).
+  // - Notificações antigas lidas=true sem leitor registrado foram backfilladas (0189)
+  //   com todos os perfis em lida_por e não voltam ao sino de ninguém.
+  // - Admin vê tudo, mas marcar lida só registra o perfil dele em lida_por (não consome
+  //   a leitura de analista/atendente/diretoria).
   let systemsCount = 0
   try {
-    const sysFilterParts: string[] = ['(lida = false || lida = null)']
-    if (!isAdmin) {
-      if (canActAsDiretor) {
-        sysFilterParts.push(
-          "(destinatario_perfil = 'diretoria' || destinatario_perfil = 'admin' || destinatario_perfil = 'todos' || destinatario_perfil = '' || destinatario_perfil = null)",
-        )
-      } else if (isAnalista) {
-        sysFilterParts.push(
-          "(destinatario_perfil = 'analista' || destinatario_perfil = 'atendente' || destinatario_perfil = 'todos' || destinatario_perfil = '' || destinatario_perfil = null)",
-        )
-      } else if (isAtendente) {
-        sysFilterParts.push(
-          "(destinatario_perfil = 'atendente' || destinatario_perfil = 'todos' || destinatario_perfil = '' || destinatario_perfil = null)",
-        )
-      }
+    const sysFilterParts: string[] = []
+    if (canActAsDiretor) {
+      sysFilterParts.push(
+        "(destinatario_perfil = 'diretoria' || destinatario_perfil = 'admin' || destinatario_perfil = 'todos' || destinatario_perfil = '' || destinatario_perfil = null || destinatario_perfil = 'atendente' || destinatario_perfil = 'analista')",
+      )
+    } else if (isAnalista) {
+      sysFilterParts.push(
+        "(destinatario_perfil = 'analista' || destinatario_perfil = 'atendente' || destinatario_perfil = 'todos' || destinatario_perfil = '' || destinatario_perfil = null)",
+      )
+    } else if (isAtendente) {
+      sysFilterParts.push(
+        "(destinatario_perfil = 'atendente' || destinatario_perfil = 'todos' || destinatario_perfil = '' || destinatario_perfil = null)",
+      )
+    } else {
+      sysFilterParts.push('id = ""')
     }
+    // Não lida = perfil do usuário NÃO está em lida_por. Se lida_por estiver vazio,
+    // a notificação foi backfillada como lida por todos (0189) — não reaparece.
+    sysFilterParts.push("(lida_por = '' || lida_por = null || lida_por !~ ?)")
 
     const sysRes = await pb
       .collection('system_notifications')

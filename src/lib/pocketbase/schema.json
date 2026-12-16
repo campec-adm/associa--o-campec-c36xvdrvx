@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T12:37:54.666Z",
+  "generatedAt": "2026-12-16T13:58:55.764Z",
   "collections": [
     {
       "name": "users",
@@ -3013,6 +3013,13 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "lida_por",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["admin", "analista", "atendente", "diretoria"]
         }
       ],
       "indexes": [
