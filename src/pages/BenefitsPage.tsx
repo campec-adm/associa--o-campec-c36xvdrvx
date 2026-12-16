@@ -136,7 +136,8 @@ export default function BenefitsPage() {
   // Permissão de Atendente para triagem (o analista acumula o operacional do atendente)
   const isAtendente = perfil === 'atendente' || perfil === 'analista' || perfil === 'admin'
   // Permissão da Diretoria para 1ª e 2ª Aprovações
-  const isDiretorOrAdmin = perfil === 'admin' || diretoriaInfo.isDiretoria
+  // 0.0.460: o Analista também analisa e aprova benefícios, com os mesmos poderes do diretor.
+  const isDiretorOrAdmin = perfil === 'admin' || perfil === 'analista' || diretoriaInfo.isDiretoria
 
   // Sub-filtro / Fila da tela de requerimentos: 'todos' | 'triagem' | 'aprovacao1' | 'aprovacao2' | 'concluidos'
   const [filaRequerimento, setFilaRequerimento] = useState<
@@ -162,6 +163,8 @@ export default function BenefitsPage() {
   const [balcaoModalOpen, setBalcaoModalOpen] = useState(false)
   // admin, analista e atendente podem registrar pedidos no balcão
   const canRegisterBalcao = perfil === 'admin' || perfil === 'analista' || perfil === 'atendente'
+  // 0.0.460: assinatura do parecer — analista aprova como diretor, mas registra o próprio perfil
+  const isAssinaturaDiretoria = perfil === 'admin' || diretoriaInfo.isDiretoria
 
   const fetchRequestsList = useCallback(async () => {
     try {
@@ -1421,7 +1424,7 @@ export default function BenefitsPage() {
                                   disabled={!isDiretorOrAdmin}
                                   title={
                                     !isDiretorOrAdmin
-                                      ? 'Ação exclusiva de membros da Diretoria cadastrados na coleção diretoria'
+                                      ? 'Ação exclusiva de Diretoria, Analista ou Admin'
                                       : 'Realizar 1ª Aprovação da Diretoria e Definir Valor Aprovado'
                                   }
                                   className="h-7 text-xs gap-1 bg-indigo-700 hover:bg-indigo-800 text-white shadow-2xs font-semibold px-2"
@@ -1443,7 +1446,7 @@ export default function BenefitsPage() {
                                   disabled={!isDiretorOrAdmin}
                                   title={
                                     !isDiretorOrAdmin
-                                      ? 'Ação exclusiva de membros da Diretoria cadastrados na coleção diretoria'
+                                      ? 'Ação exclusiva de Diretoria, Analista ou Admin'
                                       : 'Realizar 2ª Aprovação da Diretoria (Homologação Final e Arquivo)'
                                   }
                                   className="h-7 text-xs gap-1 bg-teal-700 hover:bg-teal-800 text-white shadow-2xs font-semibold px-2"
@@ -2884,6 +2887,7 @@ export default function BenefitsPage() {
         etapa={approvalEtapa}
         currentDiretorCpf={user?.member_cpf}
         currentDiretorNome={user?.nome_completo || user?.name}
+        assinaturaEhDiretoria={isAssinaturaDiretoria}
         onApprovalSaved={(updated) => {
           fetchRequestsList()
           if (selectedRequest && selectedRequest.id === updated.id) {

@@ -719,10 +719,21 @@ export async function registrarPrimeiraAprovacao(input: Aprovacao1Input): Promis
       await createSystemNotification({
         tipo: 'benefit',
         titulo: `2ª Aprovação: ${tipoNome} — ${updated.member_nome}`,
-        mensagem: `1ª Aprovação concluída por ${input.diretor.nome} com valor de ${valorFmt}. Aguardando 2ª Aprovação / Homologação (Diretoria/Admin).`,
+        mensagem: `1ª Aprovação concluída por ${input.diretor.nome} com valor de ${valorFmt}. Aguardando 2ª Aprovação / Homologação (Diretoria/Admin/Analista).`,
         detalhe: `1ª Aprov: ${input.diretor.nome}`,
         link: `/beneficios?req=${updated.id}`,
         destinatario_perfil: 'admin',
+        registro_id: updated.id,
+        estagio: 'aprovacao2',
+      })
+      // 0.0.460: o Analista também analisa e aprova — espelha o alerta para ele
+      await createSystemNotification({
+        tipo: 'benefit',
+        titulo: `2ª Aprovação: ${tipoNome} — ${updated.member_nome}`,
+        mensagem: `1ª Aprovação concluída por ${input.diretor.nome} com valor de ${valorFmt}. Aguardando 2ª Aprovação / Homologação (Diretoria/Admin/Analista).`,
+        detalhe: `1ª Aprov: ${input.diretor.nome}`,
+        link: `/beneficios?req=${updated.id}`,
+        destinatario_perfil: 'analista',
         registro_id: updated.id,
         estagio: 'aprovacao2',
       })
@@ -1043,8 +1054,19 @@ export async function registerBenefitTriagem(input: RegisterTriagemInput): Promi
         registro_id: updated.id,
         estagio: 'aprovacao1',
       })
+      // 0.0.460: o Analista também analisa e aprova — espelha o alerta para ele
+      await createSystemNotification({
+        tipo: 'benefit',
+        titulo: `1ª Aprovação: ${tipoNome} — ${updated.member_nome}`,
+        mensagem: `Triagem concluída por ${input.realizadaPor}. Requerimento pronto para 1ª Aprovação (Diretoria/Analista).`,
+        detalhe: `Triagem OK por ${input.realizadaPor}`,
+        link: `/beneficios?req=${updated.id}`,
+        destinatario_perfil: 'analista',
+        registro_id: updated.id,
+        estagio: 'aprovacao1',
+      })
     } catch (notifErr) {
-      console.warn('Erro ao criar notificação de 1ª aprovação para diretoria:', notifErr)
+      console.warn('Erro ao criar notificação de 1ª aprovação para diretoria/analista:', notifErr)
     }
   } else {
     // Triagem reprovada: alerta para o Atendente sanear e Diretoria acompanhar
@@ -1057,6 +1079,17 @@ export async function registerBenefitTriagem(input: RegisterTriagemInput): Promi
         detalhe: `Triagem pendente de correção`,
         link: `/beneficios?req=${updated.id}`,
         destinatario_perfil: 'atendente',
+        registro_id: updated.id,
+        estagio: 'triagem_reprovada',
+      })
+      // 0.0.460: o Analista também é alertado — ele analisa e aprova como a diretoria
+      await createSystemNotification({
+        tipo: 'benefit',
+        titulo: `Pendência na Triagem: ${tipoNome} — ${updated.member_nome}`,
+        mensagem: `Triagem reprovada por ${input.realizadaPor}. Pendências: ${input.pendencias || 'Documentos inconsistentes'}`,
+        detalhe: `Triagem pendente de correção`,
+        link: `/beneficios?req=${updated.id}`,
+        destinatario_perfil: 'analista',
         registro_id: updated.id,
         estagio: 'triagem_reprovada',
       })

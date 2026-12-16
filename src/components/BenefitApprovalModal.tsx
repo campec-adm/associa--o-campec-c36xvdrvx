@@ -53,6 +53,8 @@ export interface BenefitApprovalModalProps {
   etapa: 'aprovacao1' | 'aprovacao2'
   currentDiretorCpf?: string
   currentDiretorNome?: string
+  /** 0.0.460: quando o aprovador é Diretoria/Admin, assina como diretor; Analista assina como Analista */
+  assinaturaEhDiretoria?: boolean
   onApprovalSaved: (updatedRequest: BenefitRequest) => void
 }
 
@@ -63,6 +65,7 @@ export function BenefitApprovalModal({
   etapa,
   currentDiretorCpf,
   currentDiretorNome,
+  assinaturaEhDiretoria = true,
   onApprovalSaved,
 }: BenefitApprovalModalProps) {
   const { toast } = useToast()
@@ -81,9 +84,10 @@ export function BenefitApprovalModal({
   const [submitting, setSubmitting] = useState(false)
   const [openingDocId, setOpeningDocId] = useState<string | null>(null)
 
-  // Carrega a lista oficial de diretores em mandato ativo (sem data_fim)
+  // Carrega a lista oficial de diretores em mandato ativo (sem data_fim).
+  // 0.0.460: analista assina com os próprios dados — não precisa da lista da diretoria.
   useEffect(() => {
-    if (!open) return
+    if (!open || !assinaturaEhDiretoria) return
     let active = true
     setLoadingDiretores(true)
     getActiveDiretoriaList()
@@ -107,7 +111,7 @@ export function BenefitApprovalModal({
     return () => {
       active = false
     }
-  }, [open, currentDiretorCpf])
+  }, [open, currentDiretorCpf, assinaturaEhDiretoria])
 
   // Inicializa o valor e observação ao abrir para o requerimento
   useEffect(() => {
@@ -153,6 +157,10 @@ export function BenefitApprovalModal({
   const selectedDiretor = diretores.find(
     (d) => normalizeCpf(d.cpf) === normalizeCpf(selectedDiretorCpf),
   )
+  // 0.0.460: analista assina com os próprios dados — validação própria em vez da lista da diretoria
+  const validadorOk = assinaturaEhDiretoria
+    ? Boolean(selectedDiretor)
+    : Boolean(currentDiretorNome || currentDiretorCpf)
 
   const handleOpenDoc = async (filename?: string, label?: string) => {
     if (!request || !filename) return
@@ -176,10 +184,12 @@ export function BenefitApprovalModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    if (!selectedDiretor) {
+    if (!validadorOk) {
       toast({
-        title: 'Diretor Obrigatório',
-        description: 'Selecione o membro da Diretoria responsável pela assinatura desta aprovação.',
+        title: assinaturaEhDiretoria ? 'Diretor Obrigatório' : 'Analista não identificado',
+        description: assinaturaEhDiretoria
+          ? 'Selecione o membro da Diretoria responsável pela assinatura desta aprovação.'
+          : 'Não foi possível identificar o analista logado para assinar esta aprovação.',
         variant: 'destructive',
       })
       return
@@ -208,11 +218,18 @@ export function BenefitApprovalModal({
 
     setSubmitting(true)
     try {
-      const diretorInput = {
-        cpf: selectedDiretor.cpf,
-        nome: selectedDiretor.nome || currentDiretorNome || 'Diretor',
-        cargo: selectedDiretor.cargo || 'Diretor',
-      }
+      const diretorInput = assinaturaEhDiretoria
+        ? {
+            cpf: selectedDiretor.cpf,
+            nome: selectedDiretor.nome || currentDiretorNome || 'Diretor',
+            cargo: selectedDiretor.cargo || 'Diretor',
+          }
+        : {
+            // 0.0.460: analista não é da coleção diretoria — assina com os próprios dados
+            cpf: currentDiretorCpf || selectedDiretor.cpf,
+            nome: currentDiretorNome || 'Analista',
+            cargo: 'Analista',
+          }
 
       if (isEtapa1) {
         const updated = await registrarPrimeiraAprovacao({
@@ -323,7 +340,8 @@ export function BenefitApprovalModal({
               <strong>Regra de Aprovação Oficial da SACCAMPEC:</strong> Qualquer membro ativo da
               Diretoria (cadastrado na coleção de Diretoria) pode aprovar cada etapa. O mesmo
               diretor <strong>pode</strong> aprovar ambas as etapas sem restrição de dupla
-              assinatura.
+              assinatura. Desde a versão 0.0.460, o perfil <strong>Analista</strong> também analisa
+              e aprova, com os mesmos poderes do Diretor.
             </div>
           </div>
 
@@ -480,11 +498,20 @@ export function BenefitApprovalModal({
             {/* Identificação do Diretor via Diretoria */}
             <div>
               <label className="block text-xs font-semibold text-slate-800 mb-1">
-                Diretor Responsável (Membros da Diretoria) <span className="text-red-500">*</span>
+                {assinaturaEhDiretoria
+                  ? 'Diretor Responsável (Membros da Diretoria)'
+                  : 'Analista Responsável pela Análise e Aprovação'}{' '}
+                <span className="text-red-500">*</span>
               </label>
               {loadingDiretores ? (
                 <div className="flex items-center gap-2 text-slate-500 py-1.5 text-xs">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" /> Carregando diretores ativos...
+                </div>
+              ) : !assinaturaEhDiretoria ? (
+                <div className="rounded border border-indigo-200 bg-indigo-50 p-2 text-xs text-indigo-900">
+                  {currentDiretorNome || 'Analista'} — CPF:{' '}
+                  {currentDiretorCpf ? formatCpf(currentDiretorCpf) : '—'} (assinando como Analista,
+                  com poderes de aprovação da Diretoria)
                 </div>
               ) : diretores.length === 0 ? (
                 <div className="rounded border border-amber-200 bg-amber-50 p-2 text-amber-900 text-xs">
@@ -750,9 +777,7 @@ export function BenefitApprovalModal({
           <Button
             type="button"
             onClick={handleSubmit}
-            disabled={
-              submitting || !selectedDiretor || (decisao === 'reprovada' && !observacao.trim())
-            }
+            disabled={submitting || !validadorOk || (decisao === 'reprovada' && !observacao.trim())}
             className={`text-xs gap-1.5 font-semibold text-white ${
               decisao === 'aprovada'
                 ? isEtapa1

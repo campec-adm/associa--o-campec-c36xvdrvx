@@ -179,11 +179,11 @@ export async function resolveSystemNotifications(options: {
  *   * 'revisada': no sino do ANALISTA e ADMIN (1ª Aprovação).
  *   * 'aprovada_1': no sino do ADMIN e do ANALISTA (Homologação / 2ª Aprovação).
  *
- * - Benefícios:
- *   * 'pendente' + sem triagem/triagem pendente: no sino do ATENDENTE (e Admin). Quando triagem conclui, some do atendente!
- *   * 'pendente' + triagem aprovada + sem 1ª aprovação: no sino da DIRETORIA (e Admin) para 1ª aprovação.
- *   * 'pendente' + 1ª aprovada + sem 2ª aprovação: no sino da DIRETORIA/ADMIN para 2ª aprovação (homologação).
- *   * Triagem reprovada (pendência): alerta para ATENDENTE sanear/orientar e para DIRETORIA acompanhar.
+ * - Benefícios (0.0.460): o ANALISTA analisa e aprova como a DIRETORIA — ele vê todos os estágios:
+ *   * 'pendente' + sem triagem/triagem pendente: no sino do ATENDENTE, ANALISTA e ADMIN.
+ *   * 'pendente' + triagem aprovada + sem 1ª aprovação: no sino da DIRETORIA, ANALISTA e ADMIN.
+ *   * 'pendente' + 1ª aprovada + sem 2ª aprovação: no sino da DIRETORIA/ADMIN/ANALISTA (homologação).
+ *   * Triagem reprovada (pendência): alerta para ATENDENTE/ANALISTA sanear/orientar e DIRETORIA acompanhar.
  *
  * - Pagamentos de benefícios:
  *   * 'aguardando': no sino da DIRETORIA (especialmente Tesoureiro) e ADMIN.
@@ -287,6 +287,10 @@ export async function getPendingNotifications(options?: {
     if (isAdmin) {
       // Admin acompanha todas as etapas pendentes
       benefitFilterParts.push("status = 'pendente' && tipo != 'funeral_titular'")
+    } else if (isAnalista) {
+      // Analista analisa e aprova benefícios como a diretoria (0.0.460): vê TODOS os estágios
+      // pendentes — aguardando triagem, triagem reprovada (pendência a sanear) e aguardando 1ª/2ª aprovação.
+      benefitFilterParts.push("status = 'pendente' && tipo != 'funeral_titular'")
     } else if (canActAsDiretor) {
       // Diretoria vê apenas os requerimentos com triagem já aprovada aguardando 1ª ou 2ª aprovação
       benefitFilterParts.push(
@@ -362,7 +366,8 @@ export async function getPendingNotifications(options?: {
   // precisam ser alertados até que seja corrigida ou o requerimento seja encerrado.
   // IMPORTANTE: Triagem APROVADA já flui naturalmente pelo bloco 2 para a Diretoria (1ª aprovação),
   // e sai do atendente — não duplicamos triagem_aprovada aqui para evitar que continue no sino do atendente!
-  if (isAtendente || canActAsDiretor) {
+  // 0.0.460: o Analista também é alertado — ele analisa e aprova benefícios como a diretoria.
+  if (isAtendente || isAnalista || canActAsDiretor) {
     try {
       const triagemRes = await pb.collection('benefit_requests').getList<BenefitRequest>(1, 10, {
         filter: "status = 'pendente' && triagem_status = 'reprovada' && tipo != 'funeral_titular'",
