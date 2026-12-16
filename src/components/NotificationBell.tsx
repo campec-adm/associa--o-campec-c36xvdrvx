@@ -61,7 +61,9 @@ export function NotificationBell({
 
   const handleItemClick = async (item: PendingItem) => {
     if (item.type === 'system') {
-      await markSystemNotificationAsRead(item.id)
+      // Leitura POR PERFIL (0.0.458): registra o perfil deste usuário em lida_por,
+      // sem tocar o flag global 'lida' dos outros perfis.
+      await markSystemNotificationAsRead(item.id, userRole)
       refetch()
     }
     setOpen(false)
@@ -72,7 +74,7 @@ export function NotificationBell({
     e.stopPropagation()
     e.preventDefault()
     if (item.type === 'system') {
-      await markSystemNotificationAsRead(item.id)
+      await markSystemNotificationAsRead(item.id, userRole)
       refetch()
     }
   }

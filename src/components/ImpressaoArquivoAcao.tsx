@@ -3,6 +3,7 @@ import { Printer } from 'lucide-react'
 import { PendingItem, markSystemNotificationAsRead } from '@/services/notifications'
 import { parseImpressaoDados, imprimirFichaArquivo } from '@/services/impressaoArquivo'
 import { useToast } from '@/hooks/use-toast'
+import { useAuth } from '@/contexts/AuthContext'
 
 interface ImpressaoArquivoAcaoProps {
   item: PendingItem
@@ -19,6 +20,7 @@ interface ImpressaoArquivoAcaoProps {
  */
 export function ImpressaoArquivoAcao({ item, onConcluded }: ImpressaoArquivoAcaoProps) {
   const { toast } = useToast()
+  const { perfil } = useAuth()
   const [imprimindo, setImprimindo] = useState(false)
 
   const dados = parseImpressaoDados(item)
@@ -32,7 +34,8 @@ export function ImpressaoArquivoAcao({ item, onConcluded }: ImpressaoArquivoAcao
     setImprimindo(true)
     try {
       await imprimirFichaArquivo(item)
-      await markSystemNotificationAsRead(item.id)
+      // Leitura POR PERFIL (0.0.458): registra o perfil deste usuário em lida_por.
+      await markSystemNotificationAsRead(item.id, perfil)
       onConcluded()
       toast({
         title: 'Ficha enviada para impressão',

@@ -281,6 +281,7 @@ export async function approveFirstStageAdhesion(
   })
 
   // 3. Criar notificação para Administrador para Homologação Final (2ª Aprovação)
+  // + cópia ESPELHADA para o Analista (0.0.458), que também homologa (padrão 0.0.454).
   try {
     const modoNome = updated.modo === 'adesao' ? 'Adesão' : 'Atualização'
     await createSystemNotification({
@@ -290,6 +291,16 @@ export async function approveFirstStageAdhesion(
       detalhe: `1ª Aprovação por ${userName}`,
       link: `/adesoes?ficha=${updated.id}`,
       destinatario_perfil: 'admin',
+      registro_id: updated.id,
+      estagio: 'aprovada_1',
+    })
+    await createSystemNotification({
+      tipo: 'adhesion',
+      titulo: `Homologação: ${modoNome} — ${updated.nome}`,
+      mensagem: `1ª Aprovação emitida por ${userName}. Aguardando homologação definitiva (Analista/Admin).`,
+      detalhe: `1ª Aprovação por ${userName}`,
+      link: `/adesoes?ficha=${updated.id}`,
+      destinatario_perfil: 'analista',
       registro_id: updated.id,
       estagio: 'aprovada_1',
     })

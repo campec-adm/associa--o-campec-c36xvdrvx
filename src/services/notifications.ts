@@ -55,6 +55,8 @@ export interface PendingCounts {
   items: PendingItem[]
 }
 
+const PERFIS_STAFF = ['admin', 'analista', 'atendente', 'diretoria']
+
 const BENEFIT_LABELS: Record<string, string> = {
   funeral_conjuge: 'Auxílio Funeral Cônjuge',
   natalidade: 'Auxílio Natalidade',
@@ -154,7 +156,11 @@ export async function resolveSystemNotifications(options: {
         }
       }
 
-      await pb.collection('system_notifications').update(item.id, { lida: true })
+      // Resolve PARA TODOS os perfis (o estágio avançou — a pendência sai do sino
+      // de atendente, analista, diretoria e admin), preservando o histórico (lida=true).
+      await pb
+        .collection('system_notifications')
+        .update(item.id, { lida: true, lida_por: [...PERFIS_STAFF] })
       resolvedCount++
     }
     return resolvedCount
@@ -440,9 +446,9 @@ export async function getPendingNotifications(options?: {
   }
 
   // 5. Buscar notificações em system_notifications filtradas pelo perfil do usuário.
-  // Leitura POR PERFIL (0.0.457): 'lida' é global e não é mais consumida no filtro do sino —
+  // Leitura POR PERFIL (0.0.458): 'lida' é global e não é mais consumida no filtro do sino —
   // o campo lida_por (select múltiplo, migration 0189) guarda os perfis que já leram.
-  // - Perfil não listado em lida_por => não lida para esse perfil (aparece no sino).
+  // - Perfil NÃO listado em lida_por => não lida para esse perfil (aparece no sino).
   // - Notificações antigas lidas=true sem leitor registrado foram backfilladas (0189)
   //   com todos os perfis em lida_por e não voltam ao sino de ninguém.
   // - Admin vê tudo, mas marcar lida só registra o perfil dele em lida_por (não consome
@@ -465,9 +471,13 @@ export async function getPendingNotifications(options?: {
     } else {
       sysFilterParts.push('id = ""')
     }
-    // Não lida = perfil do usuário NÃO está em lida_por. Se lida_por estiver vazio,
-    // a notificação foi backfillada como lida por todos (0189) — não reaparece.
-    sysFilterParts.push("(lida_por = '' || lida_por = null || lida_por !~ ?)")
+    // Não lida = perfil do usuário NÃO está em lida_por. Operador "!~" (não contém)
+    // do PocketBase em campo select múltiplo — validado na base (o agrupamento
+    // !(lida_por='a' || ...) NÃO funciona: 400; e lida_por != 'x' compara o JSON
+    // serializado, ignorando o array).
+    if (userPerfil && PERFIS_STAFF.includes(userPerfil)) {
+      sysFilterParts.push(`lida_por!~'${userPerfil}'`)
+    }
 
     const sysRes = await pb
       .collection('system_notifications')
@@ -522,13 +532,29 @@ export async function getPendingNotifications(options?: {
 }
 
 /**
- * Marca uma notificação de automação do sistema como lida
+ * Marca uma notificação de automação do sistema como lida PARA O PERFIL do usuário.
+ *
+ * Leitura POR PERFIL (0.0.458): grava o perfil do usuário em lida_por (select múltiplo,
+ * migration 0189) — a pendência sai do sino DELE sem tocar o flag global 'lida':
+ * admin limpando o próprio sino não apaga o não-lido do analista/atendente/diretoria.
+ * Idempotente: perfil já listado em lida_por não é duplicado (select múltiplo do
+ * PocketBase já deduplica, mas protegemos o fetch/update contra corrida).
  */
-export async function markSystemNotificationAsRead(id: string): Promise<void> {
+export async function markSystemNotificationAsRead(id: string, userPerfil?: string): Promise<void> {
   try {
     const cleanId = id.replace(/^sys_/, '')
+    const perfil = userPerfil && PERFIS_STAFF.includes(userPerfil) ? userPerfil : 'admin'
+
+    // TODOS os perfis (incluindo admin) registram APENAS o próprio perfil em lida_por:
+    // admin limpando o sino dele NÃO marca lida=true global nem consome a leitura dos
+    // outros perfis (era exatamente o bug: notificação do analista apagada pelo admin).
+    const rec = await pb
+      .collection('system_notifications')
+      .getOne<SystemNotificationRecord>(cleanId)
+    const atual: string[] = Array.isArray(rec.lida_por) ? rec.lida_por : []
+    const proximos = atual.includes(perfil) ? atual : [...atual, perfil]
     await pb.collection('system_notifications').update(cleanId, {
-      lida: true,
+      lida_por: proximos,
     })
   } catch (err) {
     console.error('Erro ao marcar notificação como lida:', err)
