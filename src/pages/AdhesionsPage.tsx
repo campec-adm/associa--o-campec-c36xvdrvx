@@ -263,7 +263,7 @@ export default function AdhesionsPage() {
                     Aguardando 1ª Aprovação (Analista/Admin)
                   </SelectItem>
                   <SelectItem value="aprovada_1" className="text-xs">
-                    Aguardando 2ª Aprovação (Admin)
+                    Aguardando 2ª Aprovação (Admin/Analista)
                   </SelectItem>
                   <SelectItem value="aprovada" className="text-xs">
                     Homologadas / Aprovadas

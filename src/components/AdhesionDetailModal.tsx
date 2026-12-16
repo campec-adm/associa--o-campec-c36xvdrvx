@@ -234,7 +234,7 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
   const handleFirstApproval = async () => {
     if (
       !window.confirm(
-        `Confirma a 1ª APROVAÇÃO técnica da ficha de ${request.nome}? A solicitação será encaminhada para homologação final do Administrador.`,
+        `Confirma a 1ª APROVAÇÃO técnica da ficha de ${request.nome}? A solicitação será encaminhada para homologação final (Administrador/Analista).`,
       )
     ) {
       return
@@ -529,7 +529,7 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
                       variant="outline"
                       className="text-[10px] px-1 py-0 text-amber-800 border-amber-300"
                     >
-                      Só Admin
+                      Admin/Analista
                     </Badge>
                   )}
                 </div>
@@ -1098,13 +1098,13 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
                 </>
               )}
 
-              {/* ESTÁGIO 3: Status 'aprovada_1' -> Apenas Admin homologa definitivamente */}
+              {/* ESTÁGIO 3: Status 'aprovada_1' -> Admin ou Analista homologa definitivamente */}
               {request.status === 'aprovada_1' && (
                 <>
-                  {!isAdmin ? (
+                  {!isAdmin && !isAnalista ? (
                     <div className="flex items-center gap-1.5 text-xs text-amber-800 bg-amber-50 px-2.5 py-1.5 rounded border border-amber-200">
                       <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0" />
-                      <span>Aguardando homologação final exclusiva por Administrador.</span>
+                      <span>Aguardando homologação final por Administrador ou Analista.</span>
                     </div>
                   ) : (
                     <Button
@@ -1122,7 +1122,7 @@ export const AdhesionDetailModal: React.FC<AdhesionDetailModalProps> = ({
                       ) : (
                         <>
                           <CheckCircle2 className="h-4 w-4" />
-                          2ª APROVAÇÃO / HOMOLOGAR (Admin)
+                          2ª APROVAÇÃO / HOMOLOGAR (Admin/Analista)
                         </>
                       )}
                     </Button>

@@ -256,7 +256,7 @@ export async function reviewAdhesionRequest(
 
 /**
  * Estágio 2: 1ª Aprovação por analista ou admin.
- * Registra a aprovação técnica e avança para 'aprovada_1', notificando admins para homologação.
+ * Registra a aprovação técnica e avança para 'aprovada_1', notificando admins/analistas para homologação.
  * NENHUM registro de member, dependent ou document é criado/modificado nesta etapa.
  */
 export async function approveFirstStageAdhesion(
@@ -286,7 +286,7 @@ export async function approveFirstStageAdhesion(
     await createSystemNotification({
       tipo: 'adhesion',
       titulo: `Homologação: ${modoNome} — ${updated.nome}`,
-      mensagem: `1ª Aprovação emitida por ${userName}. Aguardando homologação definitiva exclusiva do Administrador.`,
+      mensagem: `1ª Aprovação emitida por ${userName}. Aguardando homologação definitiva (Administrador/Analista).`,
       detalhe: `1ª Aprovação por ${userName}`,
       link: `/adesoes?ficha=${updated.id}`,
       destinatario_perfil: 'admin',
@@ -301,7 +301,7 @@ export async function approveFirstStageAdhesion(
 }
 
 /**
- * Estágio 3: 2ª Aprovação / Homologação (EXCLUSIVA de perfil Admin).
+ * Estágio 3: 2ª Aprovação / Homologação (perfis Admin ou Analista).
  * ÚNICA etapa que grava no banco:
  * - Se modo === 'adesao': cria novo registro em `members` (ou se reingresso de excluído, remove de `excluidos` e cria/reintegra em `members`)
  * - Se modo === 'recadastramento': atualiza o associado existente (preservando o direito_seguro adquirido)
