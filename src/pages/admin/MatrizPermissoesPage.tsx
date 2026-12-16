@@ -356,6 +356,15 @@ export const MatrizPermissoesPage: React.FC = () => {
         menus (que controla apenas o acesso às telas). As demais ações — exclusão, estorno,
         configurações — permanecem fechadas ao Analista.
       </p>
+      <p className="text-xs text-slate-400">
+        {/* 0.0.461 — nota estendida: Analista também aprova benefícios */}
+        Aprovação de benefícios (Triagem, 1ª e 2ª Aprovação de requerimentos de auxílios em
+        /beneficios): também autorizada aos perfis{' '}
+        <span className="font-semibold text-slate-500">Analista</span>,{' '}
+        <span className="font-semibold text-slate-500">Diretor</span> e{' '}
+        <span className="font-semibold text-slate-500">Admin</span>, com os mesmos poderes da
+        diretoria — o Analista assina os pareceres com os próprios dados, como "Analista".
+      </p>
     </div>
   )
 }
