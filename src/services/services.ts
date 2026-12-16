@@ -7,7 +7,12 @@ import {
   Member,
   Payment,
 } from '@/types/association'
-import { isCompetenciaVencida, isCompetenciaMesCorrente } from '@/lib/competencia'
+import {
+  isCompetenciaVencida,
+  isCompetenciaMesCorrente,
+  isFormaHolerite,
+  isCompetenciaHoleritePendente,
+} from '@/lib/competencia'
 
 // =================== SERVIÇOS / PROFISSIONAIS ===================
 export async function getServices() {
@@ -483,6 +488,9 @@ export async function checkMemberAdimplencia(
   mesCorrentePendente: boolean
 }> {
   try {
+    const member = await pb.collection('members').getOne<Member>(memberId)
+    const ehHolerite = isFormaHolerite(member?.formadesconto)
+
     const payments = await pb.collection('payments').getFullList<Payment>({
       filter: `member = '${memberId}' && duplicado != true && (status = 'atrasado' || status = 'pendente')`,
     })
@@ -493,6 +501,14 @@ export async function checkMemberAdimplencia(
 
     for (const p of payments) {
       if (p.status === 'pago') continue
+
+      // REGRA HOLERITE (mês vencido): competência só é pendência a partir do
+      // dia 5 do mês seguinte (ex.: dez/2026 a partir de 05/01/2027)
+      if (ehHolerite && !isCompetenciaHoleritePendente(p.mes_referencia, referenceDate)) {
+        // Neutra para o holeritista (nem paga, nem em atraso)
+        pendentesCount++
+        continue
+      }
 
       const isVencido = isCompetenciaVencida(p.mes_referencia, referenceDate)
       const isCorrente = isCompetenciaMesCorrente(p.mes_referencia, referenceDate)

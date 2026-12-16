@@ -444,6 +444,50 @@ export function isCompetenciaMesCorrente(
 }
 
 /**
+ * Dia do mês em que a mensalidade de HOLERITE do mês M é paga: dia 5 de M+1
+ * (decisão da administração, caso JURANDIR CORREA LEITE). Antes do dia 5 do mês
+ * seguinte, a competência do mês corrente de um holeritista é NEUTRA (nem paga,
+ * nem em atraso).
+ */
+export const HOLERITE_DIA_PAGAMENTO = 5
+
+/**
+ * Retorna se o associado é cobrado por HOLERITE (formadesconto = 1),
+ * mesmo critério usado em todo o sistema (hooks Asaas, geração de mensalidades,
+ * recorte do painel de inadimplência) para distinguir holerite de boleto.
+ */
+export function isFormaHolerite(formadesconto?: number | string | null): boolean {
+  return Number(formadesconto) === 1
+}
+
+/**
+ * REGRA HOLERITE (mês vencido): o pagamento da competência M é feito no dia 5 de M+1
+ * (ex.: holerite de dez/2026 é pago em 05/01/2027). Logo, a competência C de um
+ * holeritista só conta como pendência a partir do dia 5 do mês seguinte a C —
+ * antes disso ela é NEUTRA (nem paga, nem em atraso).
+ *
+ * Caso de origem: JURANDIR CORREA LEITE — a exclusão dele foi bloqueada por uma
+ * "pendência de dezembro" que ainda nem vencera (dezembro é pago em 05/01/2027).
+ *
+ * Ex.: em 20/12/2026, competência dez/2026 NÃO é pendência (vence 05/01/2027);
+ * em 03/01/2027, dez/2026 ainda é neutra; em 06/01/2027, dez/2026 JÁ é pendência.
+ * Associados de BOLETO NÃO usam esta função: para eles vale a regra atual
+ * (competência do mês anterior já é pendência — vencimento dia 10).
+ */
+export function isCompetenciaHoleritePendente(
+  rawCompetencia?: string | null,
+  referenceDate = new Date(),
+): boolean {
+  const parsed = parseCompetenciaParts(rawCompetencia)
+  if (!parsed) return false
+
+  // Data de pagamento da competência: dia 5 do mês seguinte a C.
+  // parsed.month é 1..12; usado como índice 0-based, cai exatamente no mês seguinte.
+  const dataPagamento = new Date(parsed.year, parsed.month, HOLERITE_DIA_PAGAMENTO)
+  return referenceDate.getTime() >= dataPagamento.getTime()
+}
+
+/**
  * Avalia se uma mensalidade é considerada em atraso (inadimplente).
  *
  * Uma mensalidade só é atraso se NÃO estiver paga E sua competência for de mês vencido

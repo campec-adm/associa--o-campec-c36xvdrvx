@@ -172,7 +172,9 @@ export function InadimplenciaPanel({
             </div>
             <p className="text-xs text-slate-500">
               Associados ativos com mensalidades não pagas de competências anteriores ao mês
-              corrente. Pendência do mês atual não entra em atraso.
+              corrente. Pendência do mês atual não entra em atraso. Holerite (cód. 1): o pagamento
+              da competência M é feito no dia 5 de M+1 — a competência do mês anterior só vira
+              atraso a partir do dia 5 (mês vencido).
             </p>
           </div>
         </div>

@@ -33,6 +33,21 @@ routerAdd(
       const currentMonthPrefix = `${currentYear}-${String(currentMonth).padStart(2, '0')}-01`
       const safeMonthThreshold = `'${currentMonthPrefix}'`
 
+      // REGRA HOLERITE (mês vencido): o pagamento da competência M do holeritista
+      // (formadesconto = 1) é feito no dia 5 de M+1 (ex.: dez/2026 é pago em
+      // 05/01/2027). Antes do dia 5 do mês seguinte, a competência do mês anterior
+      // do holeritista é NEUTRA (nem paga, nem em atraso) e NÃO entra no recorte.
+      // Boletos/débitos preservam a regra atual (competência < mês corrente).
+      // Caso de origem: JURANDIR CORREA LEITE.
+      const hojeDia = now.getDate()
+      let holeriteNeutroPrefix = null
+      if (hojeDia < 5) {
+        // Mês anterior ao corrente (em janeiro, dez do ano passado)
+        const anoAnterior = currentMonth === 1 ? currentYear - 1 : currentYear
+        const mesAnterior = currentMonth === 1 ? 12 : currentMonth - 1
+        holeriteNeutroPrefix = `${anoAnterior}-${String(mesAnterior).padStart(2, '0')}-01`
+      }
+
       // 2. Buscar todas as mensalidades não pagas de competência anterior ao mês corrente
       // associadas a membros da tabela members (excluindo vínculos isentos: funcionario/diretoria)
       // NOTA CRÍTICA: no PocketBase JSVM (goja), números inteiros em DynamicModel mapeiam para int64 por padrão.
@@ -69,6 +84,11 @@ routerAdd(
             AND p.mes_referencia != ''
             AND p.mes_referencia < ${safeMonthThreshold}
             AND (m.vinculo IS NULL OR (m.vinculo != 'funcionario' AND m.vinculo != 'diretoria' AND m.vinculo != 'isencao_adm'))
+            ${
+              holeriteNeutroPrefix
+                ? `AND NOT (COALESCE(m.formadesconto, 0) = 1 AND p.mes_referencia = '${holeriteNeutroPrefix}')`
+                : ''
+            }
           ORDER BY m.nome ASC, p.mes_referencia ASC
         `)
         .all(rows)

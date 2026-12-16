@@ -1,8 +1,12 @@
 import pb from '@/lib/pocketbase/client'
 import { normalizeCpf, formatCpf } from '@/lib/cpf'
-import { isCompetenciaVencida, isCompetenciaMesCorrente } from '@/lib/competencia'
-import { Payment } from '@/types/association'
-import { LegalCase } from '@/types/association'
+import {
+  isCompetenciaVencida,
+  isCompetenciaMesCorrente,
+  isCompetenciaHoleritePendente,
+  isFormaHolerite,
+} from '@/lib/competencia'
+import { Payment, Member, LegalCase } from '@/types/association'
 
 export interface MensalidadesVerificacao {
   total: number
@@ -49,6 +53,19 @@ export async function verificarPendenciasExclusao(params: {
   const formattedCpf = cleanCpf ? formatCpf(cleanCpf) : ''
   const memberId = params.memberId
 
+  // REGRA HOLERITE (mês vencido): para holeritista (formadesconto = 1), o pagamento
+  // da competência M é feito no dia 5 de M+1. Antes disso a competência do mês
+  // corrente é NEUTRA (nem paga, nem pendência) — caso JURANDIR CORREA LEITE.
+  let ehHolerite = false
+  try {
+    if (memberId) {
+      const member = await pb.collection('members').getOne<Member>(memberId)
+      ehHolerite = isFormaHolerite(member?.formadesconto)
+    }
+  } catch (err) {
+    console.warn('[verificarPendenciasExclusao] Erro ao buscar member p/ regra holerite:', err)
+  }
+
   // 1. Mensalidades em aberto
   let paymentsPendentes: Payment[] = []
   try {
@@ -77,7 +94,13 @@ export async function verificarPendenciasExclusao(params: {
     const valorLiquido = (Number(p.valor) || 0) - (Number(p.desconto) || 0)
     valorTotalMensalidades += valorLiquido > 0 ? valorLiquido : 0
 
-    if (isCompetenciaVencida(p.mes_referencia)) {
+    if (ehHolerite && isCompetenciaHoleritePendente(p.mes_referencia)) {
+      // Holeritista: competência já vencida pela regra do dia 5 de M+1
+      atrasadasCount++
+    } else if (ehHolerite) {
+      // Holeritista: antes do dia 5 de M+1 a competência é NEUTRA (nem paga, nem atraso)
+      correnteCount++
+    } else if (isCompetenciaVencida(p.mes_referencia)) {
       atrasadasCount++
     } else if (isCompetenciaMesCorrente(p.mes_referencia)) {
       correnteCount++
