@@ -1,0 +1,7 @@
+/**
+ * (antiga implementação removida em v0.0.463 — a transferência vive em
+ * src/services/excluidosTransfer.ts com create puro, sem upsert)
+ */
+=======
+export { transferMemberToExcluidos } from './excluidosTransfer'
+>>>>>>> REPLACE

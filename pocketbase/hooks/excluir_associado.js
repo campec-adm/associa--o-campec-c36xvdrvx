@@ -8,6 +8,16 @@
 // POST /backend/v1/members/excluir
 // Body: { memberId: string, motivo: string, data_exclusao?: string }
 //
+// v0.0.463 — REGRA ANTI-CORRUPÇÃO: a cópia em excluidos é SEMPRE um registro NOVO
+// (create puro). NUNCA buscar/reaproveitar registro existente por controle ou CPF.
+// Caso real 7471 (16/12/2026): a exclusão do JURANDIR CORREA LEITE localizou o
+// registro arquivado antigo de EDUARDO APARECIDO VALENCIO (mesmo controle 7471
+// reaproveitado em members) e SOBRESCREVEU-o (data_exclusao, motivo, operador do
+// Jurandir sobre nome/CPF do Eduardo) — ficha do Eduardo corrompida e a do
+// Jurandir perdida. Agora cada exclusão gera a sua própria ficha; controles
+// duplicados legados podem coexistir em excluidos.
+// Também: o GUARD 409 movido para DEPOIS da leitura do member (usava memberCpf
+// antes da declaração).
 // v0.0.327 — o delete de members estava sendo recusado silenciosamente por registros
 // relacionados (payments, documents, member_benefits, member_audit_log,
 // solicitacoes_exclusao, member_documents_extra) apontando para o associado com
@@ -120,36 +130,6 @@ routerAdd('POST', '/backend/v1/members/excluir', (e) => {
 
   try {
     $app.runInTransaction((txApp) => {
-      // 0. GUARD 409: pedido de exclusão 'pendente' já em andamento para o mesmo CPF?
-      // Nesse caso a exclusão direta é recusada — o pedido deve ser concluído pela fila.
-      if (memberCpf) {
-        let pendentes = []
-        try {
-          pendentes = txApp.findRecordsByFilter(
-            'solicitacoes_exclusao',
-            "member_cpf = '" + memberCpf + "' && status = 'pendente'",
-            '-created',
-            50,
-            0,
-          )
-        } catch (guardErr) {
-          console.error('[excluir_associado] Etapa 0: falha ao checar pedidos pendentes:', guardErr)
-        }
-        if (pendentes && pendentes.length > 0) {
-          const ids = []
-          for (let p = 0; p < pendentes.length; p++) ids.push(pendentes[p].id)
-          console.log(
-            '[excluir_associado] Etapa 0: BLOQUEADO (409) — ' +
-              ids.length +
-              ' pedido(s) pendente(s) para CPF ' +
-              memberCpf +
-              ': ' +
-              ids.join(', '),
-          )
-          // Interrompe a transação sem alterar nada; a mensagem orienta a fila.
-          throw { __bloqueioPendente: true, total: ids.length }
-        }
-      }
       // 1. Localizar o associado na coleção members
       let memberRecord = null
       try {
@@ -178,45 +158,48 @@ routerAdd('POST', '/backend/v1/members/excluir', (e) => {
           memberNome,
       )
 
-      // 2. GUARD anti-duplicado: se já existe excluído com mesmo controle OU mesmo CPF
-      // (e nome igual, para não pegar homônimos legados com controle reciclado), reutilizar.
-      let excluidoRec = null
-      let reutilizado = false
-      try {
-        const existentes = txApp.findRecordsByFilter(
-          'excluidos',
-          'controle = ' + memberControle + " || cpf = '" + memberCpf + "'",
-          '-created',
-          10,
-          0,
-        )
-        for (let i = 0; i < existentes.length; i++) {
-          const cand = existentes[i]
-          const candNome = String(cand.getString('nome') || '')
-            .trim()
-            .toUpperCase()
-          if (candNome && candNome === memberNome.toUpperCase()) {
-            excluidoRec = cand
-            reutilizado = true
-            console.log(
-              '[excluir_associado] Etapa 2: excluído já existia (id=' +
-                cand.id +
-                ') — reaproveitando em vez de criar duplicado.',
-            )
-            break
-          }
+      // 0. GUARD 409: pedido de exclusão 'pendente' já em andamento para o mesmo CPF?
+      // Nesse caso a exclusão direta é recusada — o pedido deve ser concluído pela fila.
+      // (movido para cá em v0.0.463 — usa memberCpf lido do member, evitando uso
+      // antes da declaração; o comportamento é o mesmo)
+      if (memberCpf) {
+        let pendentes = []
+        try {
+          pendentes = txApp.findRecordsByFilter(
+            'solicitacoes_exclusao',
+            "member_cpf = '" + memberCpf + "' && status = 'pendente'",
+            '-created',
+            50,
+            0,
+          )
+        } catch (guardErr) {
+          console.error('[excluir_associado] Etapa 0: falha ao checar pedidos pendentes:', guardErr)
         }
-      } catch (dupErr) {
-        console.error(
-          '[excluir_associado] Etapa 2: falha ao checar duplicados em excluidos:',
-          dupErr,
-        )
+        if (pendentes && pendentes.length > 0) {
+          const ids = []
+          for (let p = 0; p < pendentes.length; p++) ids.push(pendentes[p].id)
+          console.log(
+            '[excluir_associado] Etapa 0: BLOQUEADO (409) — ' +
+              ids.length +
+              ' pedido(s) pendente(s) para CPF ' +
+              memberCpf +
+              ': ' +
+              ids.join(', '),
+          )
+          // Interrompe a transação sem alterar nada; a mensagem orienta a fila.
+          throw { __bloqueioPendente: true, total: ids.length }
+        }
       }
 
-      if (!reutilizado) {
-        const excluidosCol = txApp.findCollectionByNameOrId('excluidos')
-        excluidoRec = new Record(excluidosCol)
-      }
+      // 2. REGRA (v0.0.463): a cópia em excluidos é SEMPRE um registro NOVO — nunca
+      //    buscar/reatualizar registro existente por controle ou CPF. Caso real
+      //    7471 (16/12/2026): a exclusão do JURANDIR CORREA LEITE reutilizou o
+      //    registro arquivado de EDUARDO APARECIDO VALENCIO (mesmo controle 7471
+      //    reaproveitado em members), corrompendo a ficha do Eduardo e perdendo a
+      //    do Jurandir. Duplicados legados em excluidos podem coexistir: cada
+      //    exclusão gera a sua própria ficha.
+      const excluidosCol = txApp.findCollectionByNameOrId('excluidos')
+      const excluidoRec = new Record(excluidosCol)
 
       // Copiar campos cadastrais do associado
       excluidoRec.set('controle', memberControle)
@@ -273,13 +256,7 @@ routerAdd('POST', '/backend/v1/members/excluir', (e) => {
       try {
         txApp.save(excluidoRec)
         transferredId = excluidoRec.id
-        console.log(
-          '[excluir_associado] Etapa 2 ok: excluido salvo id=' +
-            transferredId +
-            ' (reutilizado=' +
-            reutilizado +
-            ')',
-        )
+        console.log('[excluir_associado] Etapa 2 ok: excluido NOVO criado id=' + transferredId)
       } catch (saveErr) {
         console.error(
           '[excluir_associado] Etapa 2 FALHOU ao salvar registro em excluidos:',
