@@ -33,6 +33,7 @@ import { CategoriasPage } from '@/pages/finance/CategoriasPage'
 import { BalanceteAnaliticoPage } from '@/pages/finance/BalanceteAnaliticoPage'
 import BenefitsPage from '@/pages/BenefitsPage'
 import ServicesPage from '@/pages/ServicesPage'
+import FormulariosPage from '@/pages/FormulariosPage'
 import AgendaPage from '@/pages/AgendaPage'
 import LegalCasesPage from '@/pages/LegalCasesPage'
 import LegalCaseDetailPage from '@/pages/LegalCaseDetailPage'
@@ -296,6 +297,17 @@ const App = () => (
                 }
               />
               {/* 5.1 Controle do Pilates (grade semanal, matrículas, presenças, lista de espera) */}
+              {/* 5.05 Formulários em branco p/ contingência (v0.0.464) */}
+              <Route
+                path="/formularios"
+                element={
+                  <MenuGuard menuKey="formularios">
+                    <ProtectedRoute allowedPerfis={['admin', 'analista', 'atendente']}>
+                      <FormulariosPage />
+                    </ProtectedRoute>
+                  </MenuGuard>
+                }
+              />
               <Route
                 path="/pilates"
                 element={

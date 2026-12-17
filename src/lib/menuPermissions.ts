@@ -9,6 +9,7 @@ export type PermissaoMenuKey =
   | 'excluidos'
   | 'agenda'
   | 'servicos'
+  | 'formularios'
   | 'pilates'
   | 'acesso'
   | 'beneficios'
@@ -100,6 +101,14 @@ export const MENU_PERMISSIONS: MenuPermissionDef[] = [
     path: '/servicos',
     section: 'Geral',
     defaultRoles: ['admin', 'analista', 'atendente', 'profissional'],
+  },
+  {
+    // v0.0.464 — impressos em branco p/ preenchimento manual no balcão (contingência)
+    key: 'formularios',
+    label: 'Formulários',
+    path: '/formularios',
+    section: 'Geral',
+    defaultRoles: ['admin', 'analista', 'atendente'],
   },
   {
     key: 'pilates',
