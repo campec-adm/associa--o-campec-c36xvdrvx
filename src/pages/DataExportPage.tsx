@@ -24,6 +24,8 @@ import {
 } from '@/services/dataExport'
 import { exportXlsx, SheetInput } from '@/lib/exportXlsx'
 import { getActiveCompetencia as getActiveCompetenciaExport } from '@/services/dataExport'
+import { exportBackupJson } from '@/services/backupJson'
+import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -56,6 +58,7 @@ interface CollectionState {
 
 export function DataExportPage() {
   const { toast } = useToast()
+  const { perfil } = useAuth()
   const [, startTransition] = useTransition()
 
   // Inicializa estado por coleção
@@ -77,6 +80,39 @@ export function DataExportPage() {
   const [exportAllInProgress, setExportAllInProgress] = useState(false)
   const [exportAllCurrentIndex, setExportAllCurrentIndex] = useState<number | null>(null)
   const [searchFilter, setSearchFilter] = useState('')
+
+  // v0.0.465 — Exportar backup JSON completo (somente admin)
+  const [backupInProgress, setBackupInProgress] = useState(false)
+  const [backupProgress, setBackupProgress] = useState<{
+    collection: string
+    loaded: number
+    total: number
+  } | null>(null)
+
+  const handleExportBackupJson = async () => {
+    setBackupInProgress(true)
+    setBackupProgress(null)
+    try {
+      const result = await exportBackupJson((collection, loaded, total) =>
+        setBackupProgress({ collection, loaded, total }),
+      )
+      toast({
+        title: 'Backup exportado',
+        description: `${result.fileName} — ${result.totalRecords.toLocaleString('pt-BR')} registros.`,
+      })
+    } catch (err) {
+      console.error('[backup JSON] erro:', err)
+      toast({
+        title: 'Erro ao exportar backup',
+        description:
+          'Não foi possível gerar o arquivo JSON. Verifique a conexão e tente novamente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setBackupInProgress(false)
+      setBackupProgress(null)
+    }
+  }
 
   // Carrega a contagem de uma coleção específica
   const loadCount = useCallback(
@@ -527,6 +563,31 @@ export function DataExportPage() {
             <FileSpreadsheet className="mr-2 h-4 w-4 text-emerald-600" />
             Todas as Coleções (XLS)
           </Button>
+
+          {perfil === 'admin' && (
+            <Button
+              onClick={handleExportBackupJson}
+              disabled={backupInProgress}
+              variant="outline"
+              className="border-[#0F3A4D]/40 text-[#0F3A4D] hover:bg-slate-100 shadow-sm"
+              title="Baixa um arquivo JSON completo das coleções principais (somente leitura)"
+            >
+              {backupInProgress ? (
+                <>
+                  <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                  Gerando backup
+                  {backupProgress
+                    ? ` (${backupProgress.collection}: ${backupProgress.loaded}/${backupProgress.total})`
+                    : '...'}
+                </>
+              ) : (
+                <>
+                  <HardDriveDownload className="mr-2 h-4 w-4" />
+                  Exportar backup
+                </>
+              )}
+            </Button>
+          )}
         </div>
       </div>
 
