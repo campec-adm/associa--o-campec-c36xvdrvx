@@ -547,7 +547,6 @@ cronAdd('asaas_reconcilio_2027_01', '*/5 * * * *', () => {
               const payRec = $app.findRecordById('payments', alvoPay.id)
               payRec.set('asaas_payment_id', unica.id)
               payRec.set('asaas_customer_id', unica.customer || idx.customer)
-              payRec.set('cod_barras', unica.identificationField)
               $app.save(payRec)
               totais.vinculado++
               totais.mudancas_passada++
