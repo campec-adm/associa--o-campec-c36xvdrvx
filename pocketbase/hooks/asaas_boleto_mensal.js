@@ -48,8 +48,22 @@
 cronAdd('asaas_boleto_mensal', '20 9 1 * *', () => {
   const TAG = '[Asaas Boleto Mensal]'
   function construirExecucao() {
+    // 0.0.466: consumo via globalThis — em pb_hooks (JSVM), callbacks de cronAdd/routerAdd
+    // NÃO enxergam `this` do módulo nem declarações de nível-topo de OUTRO arquivo; o núcleo
+    // é registrado em globalThis por asaas_boleto_mensal_exec.js (mesma convenção de
+    // raissa_reverter_exec.js). Guard defensivo: se o núcleo não estiver registrado, loga
+    // erro CLARO em vez de estourar ReferenceError silencioso (o bug do run vazio de 01/01).
+    const nucleo = globalThis.__executarRunBoletoMensal
+    if (typeof nucleo !== 'function') {
+      console.error(
+        TAG +
+          ' Núcleo __executarRunBoletoMensal não registrado no globalThis — verifique se ' +
+          'asaas_boleto_mensal_exec.js foi carregado antes deste callback.',
+      )
+      return
+    }
     return function executar(competenciaYm) {
-      return __executarRunBoletoMensal('cron', competenciaYm, TAG)
+      return globalThis.__executarRunBoletoMensal('cron', competenciaYm, TAG)
     }
   }
   try {
@@ -64,9 +78,11 @@ cronAdd('asaas_boleto_mensal', '20 9 1 * *', () => {
 // body opcional: { competencia: 'YYYY-MM' } (padrão: competência corrente em Brasília)
 routerAdd('POST', '/backend/v1/asaas/boleto-mensal', (e) => {
   const TAG = '[Asaas Boleto Mensal Manual]'
+  // 0.0.466: consumo via globalThis (mesma convenção do callback do cron — em pb_hooks,
+  // callbacks de rota não enxergam `this` do módulo nem topo de outro arquivo).
   function construirExecucao() {
     return function executar(competenciaYm) {
-      return __executarRunBoletoMensal('manual', competenciaYm, TAG)
+      return globalThis.__executarRunBoletoMensal('manual', competenciaYm, TAG)
     }
   }
 
@@ -124,6 +140,20 @@ routerAdd('POST', '/backend/v1/asaas/boleto-mensal', (e) => {
         operador +
         (competencia ? ' (competência ' + competencia + ')' : ' (competência corrente)'),
     )
+
+    const construirNucleo = globalThis.__executarRunBoletoMensal
+    if (typeof construirNucleo !== 'function') {
+      console.error(
+        TAG +
+          ' Núcleo __executarRunBoletoMensal não registrado no globalThis — verifique se ' +
+          'asaas_boleto_mensal_exec.js foi carregado antes deste callback.',
+      )
+      return e.json(500, {
+        success: false,
+        error:
+          'Núcleo do gerador não registrado no globalThis (asaas_boleto_mensal_exec.js não carregado).',
+      })
+    }
 
     const resumo = construirExecucao()(competencia)
 

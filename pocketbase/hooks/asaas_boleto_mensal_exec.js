@@ -23,6 +23,18 @@
 // callbacks do cron e da rota (declarações de nível-topo de OUTRO arquivo não são visíveis).
 // `__executarRunBoletoMensal` é registrado no global AQUI e invocado dentro dos callbacks
 // de asaas_boleto_mensal.js. Nenhuma dependência externa além dos globals do JSVM.
+//
+// 0.0.466 (01/01/2027): CORREÇÃO DO RUN VAZIO — o cron das 09:20 rodou "ok" sem criar nem
+// vincular NENHUM boleto (prova em system_notifications: nenhum registro da competência
+// 2027-01 foi gravado; provará em payments também). Causa raiz em log de hook
+// "09:20:00.391Z [Asaas Boleto Mensal] Erro fatal no run do cron: ReferenceError:
+// __executarRunBoletoMensal is not defined": o registro no global era feito via
+// `this.__executarRunBoletoMensal = ...`, que NÃO vira global no pool de VM do Goja
+// (callbacks de cronAdd/routerAdd não enxergam `this`). Corrigido para
+// `globalThis.__executarRunBoletoMensal = ...` (mesma convenção de raissa_reverter_exec.js).
+// Também reforçado o consumo no lado de quem chama (asaas_boleto_mensal.js) para
+// globalThis.__executarRunBoletoMensal, e o guard do cron loga erro claro quando o núcleo
+// não está registrado (fail-fast no log de hooks, sem silêncio).
 
 ;(function () {
   function __executarRunBoletoMensal(origem, competenciaYm, TAG) {
@@ -116,6 +128,38 @@
     var erros = 0
     var errosDetalhe = []
     var customerCache = {}
+
+    // 0.0.466 — PAGANTES ESPERADOS da competência ("verificar quantos pagantes por boleto"):
+    // TODAS as mensalidades pendentes de boleto da competência, com ou sem vínculo Asaas.
+    // `baseJavinculadas` = as que JÁ tinham asaas_payment_id no início do run (ex.:
+    // pagamento antecipado via conciliação, caso Roseli) — elas não entram no loop, mas
+    // contam no total final. Para 2027-01 o esperado é ~276.
+    var totalEsperado = 0
+    var baseJavinculadas = 0
+    try {
+      var todosPendentes = []
+      var tpage = 0
+      while (true) {
+        var tbatch = $app.findRecordsByFilter(
+          'payments',
+          "status = 'pendente' && forma_cobranca = 'boleto' && mes_referencia ~ '" + compYm + "'",
+          '-created',
+          pageSize,
+          tpage * pageSize,
+        )
+        if (!tbatch || tbatch.length === 0) break
+        todosPendentes = todosPendentes.concat(tbatch)
+        if (tbatch.length < pageSize) break
+        tpage++
+      }
+      totalEsperado = todosPendentes.length
+      for (var t = 0; t < todosPendentes.length; t++) {
+        if (todosPendentes[t].getString('asaas_payment_id')) baseJavinculadas++
+      }
+    } catch (cntErr) {
+      console.warn(TAG + ' Falha ao contar pagantes esperados da competência:', cntErr)
+      totalEsperado = pagamentos.length // fallback conservador (só os sem vínculo)
+    }
 
     // ---- Helpers locais ----
     function httpStatus(res) {
@@ -484,6 +528,73 @@
     }
 
     // ---- Trilha de auditoria em system_notifications ----
+    // 0.0.466: resumo com ESPERADOS × TOTAL FINAL (pedido do usuário: "no final deve ter
+    // 276 boletos"). Esperados = mensalidades pendentes de boleto da competência no início
+    // do run (inclusive as já vinculadas, ex. Roseli). Total final = payments da
+    // competência com asaas_payment_id preenchido ao fim do run.
+    var totalFinal = 0
+    var totalFinalRecs = null
+    var faltantes = []
+    var qtdFaltam = 0
+    try {
+      // Faltantes calculados PRIMEIRO, a partir da lista de abertura do run
+      // (todosPendentes − os que ficaram com vínculo ao fim), com nome + controle:
+      // nunca depende de uma segunda varredura grande que possa falhar.
+      var vinculadosIds = {}
+      try {
+        var vpage = 0
+        while (true) {
+          var vbatch = $app.findRecordsByFilter(
+            'payments',
+            "status = 'pendente' && forma_cobranca = 'boleto' && mes_referencia ~ '" +
+              compYm +
+              "' && asaas_payment_id != ''",
+            '-created',
+            pageSize,
+            vpage * pageSize,
+          )
+          if (!vbatch || vbatch.length === 0) break
+          for (var v2 = 0; v2 < vbatch.length; v2++) vinculadosIds[vbatch[v2].id] = true
+          if (vbatch.length < pageSize) break
+          vpage++
+        }
+        totalFinalRecs = vinculadosIds
+        totalFinal = 0
+        for (var vk in vinculadosIds) totalFinal++
+      } catch (fErr) {
+        console.warn(TAG + ' Falha ao conferir total final da competência:', fErr)
+        totalFinal = -1 // desconhecido
+      }
+      if (totalFinal >= 0 && totalEsperado > totalFinal) {
+        qtdFaltam = totalEsperado - totalFinal
+        for (var t2 = 0; t2 < todosPendentes.length && faltantes.length < 60; t2++) {
+          var p2 = todosPendentes[t2]
+          if (vinculadosIds[p2.id]) continue
+          var nomeF = p2.getString('nome') || 'Associado'
+          var controleF = ''
+          try {
+            var mF = $app.findRecordById('members', p2.getString('member') || '')
+            controleF = mF ? String(mF.getInt('controle') || '') : ''
+          } catch (_) {}
+          faltantes.push(nomeF + (controleF ? ' (ctl ' + controleF + ')' : ''))
+        }
+      }
+    } catch (fErr2) {
+      console.warn(TAG + ' Falha ao montar resumo de faltantes:', fErr2)
+    }
+
+    var alertaFaltam = ''
+    if (qtdFaltam > 0) {
+      alertaFaltam =
+        ' ⚠️ ATENÇÃO: faltam ' +
+        qtdFaltam +
+        ' boleto(s) para atingir o esperado (' +
+        totalEsperado +
+        '). Sem vínculo: ' +
+        faltantes.join('; ') +
+        (faltantes.length >= 60 ? ' … (lista truncada em 60; ver payments da competência)' : '')
+    }
+
     try {
       var sysCol = $app.findCollectionByNameOrId('system_notifications')
       var notif = new Record(sysCol)
@@ -496,19 +607,22 @@
       notif.set(
         'mensagem',
         origemTexto +
-          ': ' +
-          criados +
-          ' boleto(s) criado(s), ' +
-          vinculados +
-          ' vínculo(s) a cobrança(s) pendente(s) existente(s), ' +
-          canceladosDuplicado +
-          ' duplicado(s) cancelado(s), ' +
-          saveFalhou +
-          ' falha(s) de save local, ' +
-          erros +
-          ' erro(s) na competência ' +
+          ' — competência ' +
           mesFormatado +
-          '.',
+          ': esperados ' +
+          totalEsperado +
+          ', criados ' +
+          criados +
+          ', vinculados ' +
+          vinculados +
+          ', cancelados ' +
+          canceladosDuplicado +
+          ', falhas ' +
+          (erros + saveFalhou) +
+          ', total final ' +
+          (totalFinal < 0 ? 'desconhecido' : totalFinal) +
+          ' boleto(s) na competência.' +
+          alertaFaltam,
       )
       notif.set('detalhe', errosDetalhe.join(' | '))
       notif.set('link', '/financeiro')
@@ -519,11 +633,16 @@
         origem_entidade: 'payments',
         competencia: compYm,
         origem: origem,
+        esperados: totalEsperado,
         criados: criados,
         vinculados: vinculados,
         cancelados_duplicado: canceladosDuplicado,
+        falhas: erros + saveFalhou,
         save_falhou: saveFalhou,
         erros: erros,
+        total_final: totalFinal,
+        faltam: qtdFaltam,
+        faltantes: faltantes,
         erros_detalhe: errosDetalhe,
       })
       $app.save(notif)
@@ -535,22 +654,30 @@
       TAG +
         ' Run finalizado (' +
         compYm +
-        '): ' +
+        '): esperados ' +
+        totalEsperado +
+        ', criados ' +
         criados +
-        ' criado(s), ' +
+        ', vinculados ' +
         vinculados +
-        ' vínculo(s), ' +
+        ', cancelados ' +
         canceladosDuplicado +
-        ' cancelado(s), ' +
+        ', save_falhou ' +
         saveFalhou +
-        ' save_falhou, ' +
+        ', erros ' +
         erros +
-        ' erro(s).',
+        ', total final ' +
+        (totalFinal < 0 ? 'desconhecido' : totalFinal) +
+        '.' +
+        (qtdFaltam > 0 ? ' ALERTA: faltam ' + qtdFaltam + '.' : ''),
     )
     return {
       competencia: compYm,
       mes_formatado: mesFormatado,
+      total_esperado: totalEsperado,
       total_alvo: pagamentos.length,
+      total_final: totalFinal,
+      faltam: qtdFaltam,
       criados: criados,
       vinculados: vinculados,
       cancelados_duplicado: canceladosDuplicado,
@@ -617,5 +744,8 @@
   }
 
   // ---- Registra no global do pool de VM (visível nos callbacks de asaas_boleto_mensal.js) ----
-  this.__executarRunBoletoMensal = __executarRunBoletoMensal
+  // 0.0.466: ANTES era `this.__executarRunBoletoMensal = ...` — `this` no nível de módulo
+  // NÃO vira propriedade global acessível nos callbacks do cron/rota no JSVM (Goja roda cada
+  // callback num pool separado; o bug do run vazio de 01/01/2027 veio daqui).
+  globalThis.__executarRunBoletoMensal = __executarRunBoletoMensal
 })()
