@@ -54,9 +54,13 @@ import {
   CompetenciaDetailPayment,
 } from '@/services/reports'
 import { useToast } from '@/hooks/use-toast'
+import { useAuth } from '@/contexts/AuthContext'
+import { ExecutarBoletosAsaasButton } from '@/components/finance/ExecutarBoletosAsaasButton'
 
 export default function CargaMensalidadesReportPage() {
   const { toast } = useToast()
+  const { perfil } = useAuth()
+  const isAdmin = perfil === 'admin'
 
   const [loading, setLoading] = useState(true)
   const [reportItems, setReportItems] = useState<CompetenciaReportItem[]>([])
@@ -409,6 +413,8 @@ export default function CargaMensalidadesReportPage() {
             <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
             <span>Exportar Resumo CSV</span>
           </Button>
+
+          {isAdmin && <ExecutarBoletosAsaasButton onCompleted={loadData} />}
 
           <Button
             type="button"

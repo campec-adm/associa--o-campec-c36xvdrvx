@@ -489,8 +489,15 @@ export async function getInadimplenciaStats(): Promise<InadimplenciaStatsResult>
 export interface AsaasBoletoMensalResumo {
   competencia: string
   mes_formatado: string
+  total_esperado?: number
   total_alvo: number
+  total_final?: number
+  faltam?: number
+  faltantes?: string[]
   criados: number
+  vinculados?: number
+  cancelados_duplicado?: number
+  save_falhou?: number
   erros: number
   erros_detalhe: string[]
   fatal: string
