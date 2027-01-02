@@ -84,7 +84,7 @@ export function ExecutarBoletosAsaasButton({ onCompleted }: ExecutarBoletosAsaas
         ) : (
           <>
             <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />
-            Executar boletos no Asaas
+            Gerar Boletos Mensal manualmente com envio ao Asaas
           </>
         )}
       </Button>
@@ -97,11 +97,11 @@ export function ExecutarBoletosAsaasButton({ onCompleted }: ExecutarBoletosAsaas
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Executar boletos no Asaas</AlertDialogTitle>
+            <AlertDialogTitle>Gerar Boletos Mensal manualmente com envio ao Asaas</AlertDialogTitle>
             <AlertDialogDescription>
-              Isto dispara a geração dos boletos mensais no Asaas para a competência corrente. A
-              operação é idempotente (boleto já vinculado não é recriado), mas pode demorar alguns
-              minutos. Deseja continuar?
+              "Gerar Boletos Mensal manualmente com envio ao Asaas" dispara a geração dos boletos
+              mensais no Asaas para a competência corrente. A operação é idempotente (boleto já
+              vinculado não é recriado), mas pode demorar alguns minutos. Deseja continuar?
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
