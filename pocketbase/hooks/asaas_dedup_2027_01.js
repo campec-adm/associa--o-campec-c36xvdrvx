@@ -359,6 +359,23 @@ cronAdd('asaas_reconcilio_2027_01', '*/5 * * * *', () => {
       cpfIdxRec = gravarContador(cpfIdxRec, CHAVE_CPFIDX, cpfIdx)
     }
 
+    // ---- 3c. Destrava passada presa (0.0.472) ----
+    // v0.0.471 ficou com cpfIdx = fim da lista e cpfs_avaliados < total
+    // (o ramo de 1 cobrança ativa não contava o CPF) — cada tick virava
+    // no-op. Sem conclusão e com o índice no fim, reinicia a verificação.
+    if (!totais.concluida && cpfIdx >= cpfsAlvo.length) {
+      cpfIdx = 0
+      totais.cpfs_avaliados = 0
+      totais.pares_passada = 0
+      totais.resolviveis_passada = 0
+      totais.mudancas_passada = 0
+      totais.passadas = (totais.passadas || 1) + 1
+      totais.fase = 'verificacao'
+      totais.destravada_em = agora()
+      persistCpfIdx()
+      console.log(TAG + ' passada presa no fim da lista — reiniciada (verificação).')
+    }
+
     // ---- 4. ETAPA por CPF (lotes por tick, offset persistido) ----
     let abortouRede = false
     const idxInicioTick = cpfIdx
@@ -572,6 +589,7 @@ cronAdd('asaas_reconcilio_2027_01', '*/5 * * * *', () => {
           acao: vinculada ? 'ja_vinculado' : 'unica_ativa',
           id: unica.id,
         })
+        totais.cpfs_avaliados++ // 0.0.472: este ramo também conta o CPF avaliado
         persistCpfIdx()
         continue
       }
