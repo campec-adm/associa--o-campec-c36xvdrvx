@@ -513,8 +513,22 @@ export interface AsaasBoletoMensalResumo {
 export async function executarBoletoMensalAsaas(
   competencia?: string,
 ): Promise<AsaasBoletoMensalResumo> {
-  return await pb.send<AsaasBoletoMensalResumo>('/backend/v1/asaas/boleto-mensal', {
-    method: 'POST',
-    body: competencia ? { competencia } : {},
-  })
+  try {
+    return await pb.send<AsaasBoletoMensalResumo>('/backend/v1/asaas/boleto-mensal', {
+      method: 'POST',
+      body: competencia ? { competencia } : {},
+    })
+  } catch (e) {
+    // Recusa pela trava anti-paralelismo (0.0.470): o backend responde 409 com
+    // { success: false, error: 'Já existe execução em andamento (iniciada HH:MM). Aguarde.' }.
+    // Normaliza a mensagem para o modal de resumo do botão.
+    const err = e as { status?: number; response?: { error?: string }; message?: string }
+    const msgBackend = err?.response?.error || err?.message || ''
+    if (err?.status === 409 || msgBackend.includes('execução em andamento')) {
+      throw new Error(
+        msgBackend || 'Já existe execução em andamento. Aguarde o término da execução atual.',
+      )
+    }
+    throw e
+  }
 }

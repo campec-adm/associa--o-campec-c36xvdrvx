@@ -70,14 +70,16 @@ export function ExecutarBoletosAsaasButton({ onCompleted }: ExecutarBoletosAsaas
   return (
     <>
       <Button
+        type="button"
         onClick={() => setConfirmOpen(true)}
         disabled={executando}
+        aria-disabled={executando}
         className="bg-[#2E9E6B] hover:bg-[#25855a] text-white focus-visible:ring-[#2E9E6B]"
       >
         {executando ? (
           <>
             <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-            Executando…
+            Executando...
           </>
         ) : (
           <>
@@ -88,7 +90,7 @@ export function ExecutarBoletosAsaasButton({ onCompleted }: ExecutarBoletosAsaas
       </Button>
 
       <p role="status" className="sr-only">
-        {executando ? 'Executando geração de boletos no Asaas…' : ''}
+        {executando ? 'Executando geração de boletos no Asaas...' : ''}
       </p>
 
       {/* Confirmação antes de rodar */}
@@ -184,7 +186,10 @@ export function ExecutarBoletosAsaasButton({ onCompleted }: ExecutarBoletosAsaas
           )}
 
           {erro && (
-            <div className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800">
+            <div
+              role="alert"
+              className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800"
+            >
               {erro}
             </div>
           )}

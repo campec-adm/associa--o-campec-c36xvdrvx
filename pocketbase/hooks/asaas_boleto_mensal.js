@@ -1,4 +1,4 @@
-// pocketbase/hooks/asaas_boleto_mensal.js — 0.0.469
+// pocketbase/hooks/asaas_boleto_mensal.js — 0.0.470
 //
 // Boleto Asaas para associados de BOLETO (formadesconto = 3) gerados pelo cron mensal.
 //
@@ -47,6 +47,19 @@
 // O texto da trilha diferencia origem do run: cron → "Run do cron asaas_boleto_mensal: ...";
 // rota manual → "Run manual (POST /backend/v1/asaas/boleto-mensal): ...". O filtro de
 // idempotência é o mesmo para ambas as entradas: asaas_payment_id vazio.
+//
+// 0.0.470: TRAVA anti-paralelismo em app_counters (chave 'asaas_boleto_run_lock', campo
+// valor = epoch ms do início do run). ANTES de iniciar o núcleo — cron E rota manual —
+// tenta adquirir a trava: se existir trava com MENOS DE 30 MIN, recusa com a mensagem
+// "Já existe execução em andamento (iniciada HH:MM). Aguarde."; se a trava tem 30 min ou
+// mais (run morto/crashado), assume-a (stale lock). A trava é LIBERADA ao final do run
+// (sucesso OU erro) via try/finally. As duas funções de trava são 100% inline em CADA
+// callback (padrão 0.0.469 — nada de símbolo externo). A aquisição é atômica o bastante:
+// gravação em app_counters com índice único em 'chave' (idx_app_counters_chave) — em
+// colisão de corrida, o perdedor relê e reavalia. Blindagem 0.0.425, resumo e trilha
+// permanecem INTACTOS.
+//
+// Constantes da trava: CHAVE_LOCK='asaas_boleto_run_lock', TTL=30*60*1000 ms.
 
 // ---- Cron mensal: dia 1º às 09:20 UTC (unchanged de 0.0.399) ----
 cronAdd('asaas_boleto_mensal', '20 9 1 * *', () => {
@@ -766,8 +779,127 @@ cronAdd('asaas_boleto_mensal', '20 9 1 * *', () => {
       }
     }
 
-    // Run do cron: competência corrente em Brasília, sem override.
-    executarRunBoletoMensal('cron', '', TAG)
+    // ===== TRAVA anti-paralelismo (0.0.470) — 100% inline neste callback =====
+    const LOCK_KEY = 'asaas_boleto_run_lock'
+    const LOCK_TTL_MS = 30 * 60 * 1000 // 30 minutos
+
+    function horasMinutosStr(epochMs) {
+      var d = new Date(epochMs)
+      function pad(n) {
+        return String(n).padStart(2, '0')
+      }
+      return pad(d.getHours()) + ':' + pad(d.getMinutes())
+    }
+
+    // Tenta adquirir a trava. Retorna { ok: true } ou { ok: false, msg: '...' }.
+    function adquirirTravaBoleto() {
+      var agoraMs = Date.now()
+      var rec = null
+      try {
+        rec = $app.findFirstRecordByFilter('app_counters', 'chave = {:chave}', {
+          chave: LOCK_KEY,
+        })
+      } catch (_) {
+        rec = null
+      }
+      if (rec && rec.id) {
+        var inicioMs = rec.getInt('valor') || 0
+        if (agoraMs - inicioMs < LOCK_TTL_MS && inicioMs > 0) {
+          return {
+            ok: false,
+            msg:
+              'Já existe execução em andamento (iniciada ' +
+              horasMinutosStr(inicioMs) +
+              '). Aguarde.',
+          }
+        }
+        // Trava expirada (run morto/crashado) → assume.
+        rec.set('valor', agoraMs)
+        try {
+          $app.save(rec)
+          return { ok: true }
+        } catch (errUpd) {
+          return {
+            ok: false,
+            msg:
+              'Já existe execução em andamento (iniciada ' +
+              horasMinutosStr(inicioMs) +
+              '). Aguarde.',
+          }
+        }
+      }
+      // Sem trava: cria (índice único em 'chave' evita duas crias em corrida).
+      try {
+        var col = $app.findCollectionByNameOrId('app_counters')
+        var novo = new Record(col)
+        novo.set('chave', LOCK_KEY)
+        novo.set('valor', agoraMs)
+        $app.save(novo)
+        return { ok: true }
+      } catch (errCreate) {
+        // Colisão de corrida: relê e reavalia.
+        try {
+          rec = $app.findFirstRecordByFilter('app_counters', 'chave = {:chave}', {
+            chave: LOCK_KEY,
+          })
+        } catch (_e2) {
+          rec = null
+        }
+        if (rec && rec.id) {
+          var inicioMs2 = rec.getInt('valor') || 0
+          if (agoraMs - inicioMs2 < LOCK_TTL_MS && inicioMs2 > 0) {
+            return {
+              ok: false,
+              msg:
+                'Já existe execução em andamento (iniciada ' +
+                horasMinutosStr(inicioMs2) +
+                '). Aguarde.',
+            }
+          }
+          rec.set('valor', agoraMs)
+          try {
+            $app.save(rec)
+            return { ok: true }
+          } catch (_) {
+            return {
+              ok: false,
+              msg:
+                'Já existe execução em andamento (iniciada ' +
+                horasMinutosStr(inicioMs2) +
+                '). Aguarde.',
+            }
+          }
+        }
+        return {
+          ok: false,
+          msg: 'Não foi possível registrar a trava de execução. Tente novamente.',
+        }
+      }
+    }
+
+    // Libera a trava ao final do run (sucesso ou erro). Best-effort: só loga falha.
+    function liberarTravaBoleto() {
+      try {
+        var rec = $app.findFirstRecordByFilter('app_counters', 'chave = {:chave}', {
+          chave: LOCK_KEY,
+        })
+        if (rec && rec.id) $app.delete(rec)
+      } catch (errDel) {
+        console.warn(TAG + ' Falha ao liberar trava ' + LOCK_KEY + ':', errDel)
+      }
+    }
+
+    // Run do cron: competência corrente em Brasília, sem override — com trava.
+    var trav = adquirirTravaBoleto()
+    if (!trav.ok) {
+      console.warn(TAG + ' Run recusado: ' + trav.msg)
+      return
+    }
+    try {
+      executarRunBoletoMensal('cron', '', TAG)
+    } finally {
+      liberarTravaBoleto()
+    }
   } catch (err) {
     console.error(TAG + ' Erro fatal no run do cron:', err)
   }
@@ -834,6 +966,123 @@ routerAdd('POST', '/backend/v1/asaas/boleto-mensal', (e) => {
         operador +
         (competencia ? ' (competência ' + competencia + ')' : ' (competência corrente)'),
     )
+
+    // ===== TRAVA anti-paralelismo (0.0.470) — 100% inline neste callback =====
+    const LOCK_KEY = 'asaas_boleto_run_lock'
+    const LOCK_TTL_MS = 30 * 60 * 1000 // 30 minutos
+
+    function horasMinutosStr(epochMs) {
+      var d = new Date(epochMs)
+      function pad(n) {
+        return String(n).padStart(2, '0')
+      }
+      return pad(d.getHours()) + ':' + pad(d.getMinutes())
+    }
+
+    // Tenta adquirir a trava. Retorna { ok: true } ou { ok: false, msg: '...' }.
+    function adquirirTravaBoleto() {
+      var agoraMs = Date.now()
+      var rec = null
+      try {
+        rec = $app.findFirstRecordByFilter('app_counters', 'chave = {:chave}', {
+          chave: LOCK_KEY,
+        })
+      } catch (_) {
+        rec = null
+      }
+      if (rec && rec.id) {
+        var inicioMs = rec.getInt('valor') || 0
+        if (agoraMs - inicioMs < LOCK_TTL_MS && inicioMs > 0) {
+          return {
+            ok: false,
+            msg:
+              'Já existe execução em andamento (iniciada ' +
+              horasMinutosStr(inicioMs) +
+              '). Aguarde.',
+          }
+        }
+        // Trava expirada (run morto/crashado) → assume.
+        rec.set('valor', agoraMs)
+        try {
+          $app.save(rec)
+          return { ok: true }
+        } catch (errUpd) {
+          return {
+            ok: false,
+            msg:
+              'Já existe execução em andamento (iniciada ' +
+              horasMinutosStr(inicioMs) +
+              '). Aguarde.',
+          }
+        }
+      }
+      // Sem trava: cria (índice único em 'chave' evita duas crias em corrida).
+      try {
+        var col = $app.findCollectionByNameOrId('app_counters')
+        var novo = new Record(col)
+        novo.set('chave', LOCK_KEY)
+        novo.set('valor', agoraMs)
+        $app.save(novo)
+        return { ok: true }
+      } catch (errCreate) {
+        // Colisão de corrida: relê e reavalia.
+        try {
+          rec = $app.findFirstRecordByFilter('app_counters', 'chave = {:chave}', {
+            chave: LOCK_KEY,
+          })
+        } catch (_e2) {
+          rec = null
+        }
+        if (rec && rec.id) {
+          var inicioMs2 = rec.getInt('valor') || 0
+          if (agoraMs - inicioMs2 < LOCK_TTL_MS && inicioMs2 > 0) {
+            return {
+              ok: false,
+              msg:
+                'Já existe execução em andamento (iniciada ' +
+                horasMinutosStr(inicioMs2) +
+                '). Aguarde.',
+            }
+          }
+          rec.set('valor', agoraMs)
+          try {
+            $app.save(rec)
+            return { ok: true }
+          } catch (_) {
+            return {
+              ok: false,
+              msg:
+                'Já existe execução em andamento (iniciada ' +
+                horasMinutosStr(inicioMs2) +
+                '). Aguarde.',
+            }
+          }
+        }
+        return {
+          ok: false,
+          msg: 'Não foi possível registrar a trava de execução. Tente novamente.',
+        }
+      }
+    }
+
+    // Libera a trava ao final do run (sucesso ou erro). Best-effort: só loga falha.
+    function liberarTravaBoleto() {
+      try {
+        var rec = $app.findFirstRecordByFilter('app_counters', 'chave = {:chave}', {
+          chave: LOCK_KEY,
+        })
+        if (rec && rec.id) $app.delete(rec)
+      } catch (errDel) {
+        console.warn(TAG + ' Falha ao liberar trava ' + LOCK_KEY + ':', errDel)
+      }
+    }
+
+    // Recusa com a trava ativa: HTTP 409 (conflict) com a mensagem pedida.
+    var trav = adquirirTravaBoleto()
+    if (!trav.ok) {
+      console.warn(TAG + ' Run manual recusado: ' + trav.msg)
+      return e.json(409, { success: false, error: trav.msg })
+    }
 
     // ===== NÚCLEO INLINE (cópia idêntica do cron — nada vem de fora do callback) =====
     function executarRunBoletoMensal(origem, competenciaYm, TAG) {
@@ -1549,16 +1798,22 @@ routerAdd('POST', '/backend/v1/asaas/boleto-mensal', (e) => {
       }
     }
 
-    // 0.0.469: núcleo resolvido INLINE (definido acima, dentro deste callback).
-    const resumo = executarRunBoletoMensal('manual', competencia, TAG)
+    // 0.0.470: núcleo resolvido INLINE (definido acima, dentro deste callback) e envolto
+    // em try/finally para LIBERAR a trava ao final do run — sucesso OU erro.
+    try {
+      const resumo = executarRunBoletoMensal('manual', competencia, TAG)
 
-    if (resumo.fatal) {
-      return e.json(500, { success: false, error: resumo.fatal, resumo: resumo })
+      if (resumo.fatal) {
+        return e.json(500, { success: false, error: resumo.fatal, resumo: resumo })
+      }
+
+      return e.json(200, { success: true, resumo: resumo })
+    } finally {
+      liberarTravaBoleto()
     }
-
-    return e.json(200, { success: true, resumo: resumo })
   } catch (err) {
     console.error(TAG + ' Erro fatal na rota manual:', err)
+    liberarTravaBoleto()
     return e.json(500, { success: false, error: String(err && err.message ? err.message : err) })
   }
 })
